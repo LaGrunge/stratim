@@ -13,8 +13,7 @@ services:
   - "3306"
 steps:
 - commands:
-  - mkdir -p web/dist/ web-next/dist/
-  - echo "test" > web/dist/index.html
+  - mkdir -p web-next/dist/
   - echo "test" > web-next/dist/index.html
   environment:
     GOPROXY: https://proxy.golang.org|direct

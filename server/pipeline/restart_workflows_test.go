@@ -27,7 +27,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/constraint"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
@@ -453,7 +452,7 @@ func TestEffectiveWorkflows(t *testing.T) {
 // workflows get the error status, written to the status columns only.
 func TestFailRestartedPipeline(t *testing.T) {
 	q := queue.NewMemoryQueue(t.Context())
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), nil, q, memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 	t.Cleanup(func() { server.Config.Services.Scheduler = nil })
 
 	repo := &model.Repo{ID: 1, FullName: "owner/repo"}
@@ -502,7 +501,7 @@ func TestFailRestartedPipeline(t *testing.T) {
 }
 
 func TestFailRestartedPipelineWriteFails(t *testing.T) {
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), nil, queue.NewMemoryQueue(t.Context()), memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(queue.NewMemoryQueue(t.Context()))
 	t.Cleanup(func() { server.Config.Services.Scheduler = nil })
 
 	pl := &model.Pipeline{ID: 7, Number: 7, Status: model.StatusPending}

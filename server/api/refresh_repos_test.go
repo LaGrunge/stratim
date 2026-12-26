@@ -240,29 +240,3 @@ func TestReposToTurnOn(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"on", "off-admin", "new-admin"}, names)
 }
-
-// TestReadRepos: the events of the repos a user may read are streamed to them, not
-// those of one the forge tells they have no rights on.
-func TestReadRepos(t *testing.T) {
-	s := newTestStore(t)
-	user := &model.User{Login: "me", ForgeRemoteID: "u", Hash: "h"}
-	require.NoError(t, s.CreateUser(user))
-	for name, is := range map[string]struct{ active, pull, public bool }{
-		"mine": {active: true, pull: true}, "denied": {active: true}, "off": {pull: true}, "public": {active: true, public: true},
-	} {
-		repo := repoNamed(t, s, name)
-		repo.IsActive, repo.ForgeVisibility = is.active, model.VisibilityPrivate
-		if is.public {
-			repo.ForgeVisibility = model.VisibilityPublic
-		}
-		require.NoError(t, s.UpdateRepo(repo))
-		require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: is.pull, Synced: 1}))
-	}
-	repos, err := readRepos(s, user)
-	require.NoError(t, err)
-	var names []string
-	for _, repo := range repos {
-		names = append(names, repo.Name)
-	}
-	assert.Equal(t, []string{"mine", "public"}, names)
-}

@@ -15,7 +15,6 @@
 package pipeline
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -34,9 +33,8 @@ import (
 // recordedEvents is a publisher recording the pipelines it was told of.
 type recordedEvents struct{ pipelines []*model.Pipeline }
 
-func (r *recordedEvents) PublishPipelineEvent(_ context.Context, _ *model.Repo, pipeline *model.Pipeline) error {
+func (r *recordedEvents) PublishPipelineEvent(_ *model.Repo, pipeline *model.Pipeline) {
 	r.pipelines = append(r.pipelines, pipeline)
-	return nil
 }
 
 // recordedStepJobs are the steps whose jobs were queued; it fails with err.

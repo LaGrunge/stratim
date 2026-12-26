@@ -3,10 +3,8 @@
   "recommendations": [
     "golang.go",
     "EditorConfig.EditorConfig",
-    "dbaeumer.vscode-eslint",
     "esbenp.prettier-vscode",
     "bradlc.vscode-tailwindcss",
-    "Vue.volar",
     "redhat.vscode-yaml",
     "davidanson.vscode-markdownlint",
     "stivo.tailwind-fold"

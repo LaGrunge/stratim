@@ -213,12 +213,8 @@ type Store interface {
 	// DeletePipeline deletes a pipeline.
 	DeletePipeline(*model.Pipeline) error
 
-	// Feeds
-	UserFeed(*model.User) ([]*model.Feed, error)
-
 	// Repositories
 	RepoList(user *model.User, owned, active bool, filter *model.RepoFilter) ([]*model.Repo, error)
-	RepoListLatest(*model.User) ([]*model.Feed, error)
 	RepoListAll(active bool, p *model.ListOptionsWithAll) ([]*model.Repo, error)
 
 	// Permissions

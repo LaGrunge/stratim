@@ -10,7 +10,7 @@ GO-2026-5932
 # Remove once upstream ships a fix: https://github.com/micromatch/braces/issues/70
 CVE-2026-93687
 
-# picomatch 2.3.2 (docs/) and 4.0.7 (web/) has a DoS on repeated extglob
+# picomatch 2.3.2 (docs/) and 4.0.7 (web-next/) has a DoS on repeated extglob
 # patterns and no fixed release yet. It only matches the build's own globs,
 # never user input.
 # Remove once upstream ships a fix.

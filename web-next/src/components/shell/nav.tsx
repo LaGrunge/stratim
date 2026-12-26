@@ -63,15 +63,15 @@ export function NavLink({
   title?: string;
   'aria-label'?: string;
 }) {
-  const common = {
-    className: on ? 'on' : undefined,
-    'aria-current': on ? ('page' as const) : undefined,
-    onClick,
-    title,
-    'aria-label': name,
-  };
   return (
-    <Link to={item.to} {...common}>
+    <Link
+      to={item.to}
+      className={on ? 'on' : undefined}
+      aria-current={on ? 'page' : undefined}
+      onClick={onClick}
+      title={title}
+      aria-label={name}
+    >
       {children}
     </Link>
   );

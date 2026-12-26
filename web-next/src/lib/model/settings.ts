@@ -33,14 +33,6 @@ export interface Section {
   held?: HeldKind;
 }
 
-/** A section of the old UI. */
-export interface OldSection {
-  title: string;
-  about: string;
-  /** from the settings of its level there */
-  path: string;
-}
-
 export const TITLES: Record<Level, string> = {
   repo: 'Settings',
   org: 'Settings of the organization',
@@ -76,19 +68,6 @@ export const SECTIONS: Record<Level, readonly Section[]> = {
 /** Those the reader sees. */
 export const sectionsOf = (level: Level, s: LevelSettings | undefined) =>
   SECTIONS[level].filter((of) => !of.needs || (s && of.needs in s.settings));
-
-const OLD: Record<Level, readonly OldSection[]> = {
-  repo: [],
-  org: [],
-  you: [{ title: 'Language and theme', about: 'Of the old UI', path: '' }],
-  server: [],
-};
-
-export const oldSections = (level: Level) => OLD[level];
-
-/** The settings of a level in the old UI, under its base. */
-export const oldPath = (level: Level, id?: number) =>
-  'legacy/' + { repo: `repos/${id}/settings`, org: `orgs/${id}/settings`, you: 'user', server: 'admin' }[level];
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

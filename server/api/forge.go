@@ -67,36 +67,6 @@ func GetForges(c *gin.Context) {
 	c.JSON(http.StatusOK, forges)
 }
 
-// GetForge
-//
-//	@Summary	Get a forge
-//	@Router		/forges/{forge_id} [get]
-//	@Produce	json
-//	@Success	200	{object}	Forge
-//	@Tags		Forges
-//	@Param		Authorization	header	string	false	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		forge_id		path	int		true	"the forge's id"
-func GetForge(c *gin.Context) {
-	forgeID, err := strconv.ParseInt(c.Param("forge_id"), 10, 64)
-	if err != nil {
-		_ = c.AbortWithError(http.StatusBadRequest, err)
-		return
-	}
-
-	forge, err := store.FromContext(c).ForgeGet(forgeID)
-	if err != nil {
-		handleDBError(c, err)
-		return
-	}
-
-	user := session.User(c)
-	if user != nil && user.Admin {
-		writeForge(c, forge)
-	} else {
-		c.JSON(http.StatusOK, forge.PublicCopy())
-	}
-}
-
 // PatchForge
 //
 //	@Summary		Update a forge

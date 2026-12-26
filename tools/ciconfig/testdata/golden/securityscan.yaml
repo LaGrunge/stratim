@@ -14,7 +14,7 @@ steps:
   name: backend
   settings:
     server: server
-    skip-dirs: web/,docs/
+    skip-dirs: web-next/,docs/
 - depends_on: []
   image: docker.io/woodpeckerci/plugin-trivy:1.6.1
   name: docs
@@ -26,7 +26,7 @@ steps:
   image: docker.io/woodpeckerci/plugin-trivy:1.6.1
   name: web
   settings:
-    dir: web/
+    dir: web-next/
     server: server
     skip-dirs: node_modules/
 when:

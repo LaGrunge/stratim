@@ -18,7 +18,6 @@ package model
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"strings"
 )
 
@@ -185,28 +184,6 @@ func (r *Repo) Update(from *Repo) {
 	}
 }
 
-// RepoPatch represents a repository patch object.
-type RepoPatch struct {
-	Config                       *string                    `json:"config_file,omitempty"`
-	RequireApproval              *string                    `json:"require_approval,omitempty"`
-	ApprovalAllowedUsers         *[]string                  `json:"approval_allowed_users,omitempty"`
-	Timeout                      *int64                     `json:"timeout,omitempty"`
-	Visibility                   *string                    `json:"visibility,omitempty"`
-	AllowPull                    *bool                      `json:"allow_pr,omitempty"`
-	AllowDeploy                  *bool                      `json:"allow_deploy,omitempty"`
-	CancelPreviousPipelineEvents *[]WebhookEvent            `json:"cancel_previous_pipeline_events"`
-	CancelPreviousDefaultBranch  *bool                      `json:"cancel_previous_default_branch,omitempty"`
-	NetrcTrusted                 *[]string                  `json:"netrc_trusted"`
-	Trusted                      *TrustedConfigurationPatch `json:"trusted"`
-	ConfigExtensionEndpoint      *string                    `json:"config_extension_endpoint,omitempty"`
-	ConfigExtensionExclusive     *bool                      `json:"config_extension_exclusive"`
-	ConfigExtensionNetrc         *bool                      `json:"config_extension_netrc"`
-	RegistryExtensionEndpoint    *string                    `json:"registry_extension_endpoint,omitempty"`
-	RegistryExtensionNetrc       *bool                      `json:"registry_extension_netrc"`
-	SecretExtensionEndpoint      *string                    `json:"secret_extension_endpoint,omitempty"`
-	SecretExtensionNetrc         *bool                      `json:"secret_extension_netrc,omitempty"`
-} //	@name	RepoPatch
-
 type ForgeRemoteID string
 
 func (r ForgeRemoteID) IsValid() bool {
@@ -217,12 +194,6 @@ type TrustedConfiguration struct {
 	Network  bool `json:"network"`
 	Volumes  bool `json:"volumes"`
 	Security bool `json:"security"`
-}
-
-type TrustedConfigurationPatch struct {
-	Network  *bool `json:"network"`
-	Volumes  *bool `json:"volumes"`
-	Security *bool `json:"security"`
 }
 
 // APIRepo is a repo as API v1 tells of it: with the settings that hold for it
@@ -272,41 +243,6 @@ func NewAPIRepo(repo *Repo, is SettingsInForce, right SettingRight) *APIRepo {
 		RegistryExtensionNetrc:       RegistryExtensionNetrc.Told(is, right),
 		SecretExtensionEndpoint:      SecretExtensionURL.Told(is, right),
 		SecretExtensionNetrc:         SecretExtensionNetrc.Told(is, right),
-	}
-}
-
-// Changes are those of the patch as settings: a field that is sent is a choice, and is
-// set also where the same holds already. A form is to send what was changed in it alone.
-func (p *RepoPatch) Changes() SettingsPatch {
-	changes := make(SettingsPatch)
-	sent(changes, ConfigFile, p.Config)
-	sent(changes, ApprovalRequiredFor, (*ApprovalMode)(p.RequireApproval))
-	sent(changes, ApprovalNeverFor, p.ApprovalAllowedUsers)
-	sent(changes, TimeoutMinutes, p.Timeout)
-	sent(changes, Visibility, (*RepoVisibility)(p.Visibility))
-	sent(changes, AcceptPulls, p.AllowPull)
-	sent(changes, AcceptDeployments, p.AllowDeploy)
-	sent(changes, CancelPreviousEvents, p.CancelPreviousPipelineEvents)
-	sent(changes, CancelPreviousMain, p.CancelPreviousDefaultBranch)
-	sent(changes, GitCredentialsFor, p.NetrcTrusted)
-	if p.Trusted != nil {
-		sent(changes, TrustedNetwork, p.Trusted.Network)
-		sent(changes, TrustedVolumes, p.Trusted.Volumes)
-		sent(changes, TrustedSecurity, p.Trusted.Security)
-	}
-	sent(changes, ConfigExtensionURL, p.ConfigExtensionEndpoint)
-	sent(changes, ConfigExtensionOnly, p.ConfigExtensionExclusive)
-	sent(changes, ConfigExtensionNetrc, p.ConfigExtensionNetrc)
-	sent(changes, RegistryExtensionURL, p.RegistryExtensionEndpoint)
-	sent(changes, RegistryExtensionNetrc, p.RegistryExtensionNetrc)
-	sent(changes, SecretExtensionURL, p.SecretExtensionEndpoint)
-	sent(changes, SecretExtensionNetrc, p.SecretExtensionNetrc)
-	return changes
-}
-
-func sent[T any](changes SettingsPatch, of Setting[T], to *T) {
-	if to != nil {
-		maps.Copy(changes, of.Patch(*to))
 	}
 }
 

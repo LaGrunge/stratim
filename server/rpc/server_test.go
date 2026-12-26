@@ -37,7 +37,7 @@ import (
 // store.
 func newTestServer(t *testing.T, store *store_mocks.MockStore) *WoodpeckerServer {
 	t.Helper()
-	server, ok := NewWoodpeckerServer(nil, nil, store, pipeline.WorkflowEnd{}, nil, nil).(*WoodpeckerServer)
+	server, ok := NewWoodpeckerServer(nil, store, pipeline.WorkflowEnd{}, nil, nil).(*WoodpeckerServer)
 	require.True(t, ok)
 	return server
 }
@@ -49,7 +49,7 @@ func ctxWithAgentID(id int64) context.Context {
 func TestNewWoodpeckerServer(t *testing.T) {
 	t.Parallel()
 
-	srv := NewWoodpeckerServer(nil, nil, store_mocks.NewMockStore(t), pipeline.WorkflowEnd{}, nil, nil)
+	srv := NewWoodpeckerServer(nil, store_mocks.NewMockStore(t), pipeline.WorkflowEnd{}, nil, nil)
 	assert.NotNil(t, srv)
 	assert.IsType(t, &WoodpeckerServer{}, srv)
 }

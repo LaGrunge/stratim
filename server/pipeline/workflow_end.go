@@ -22,7 +22,6 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
@@ -52,15 +51,14 @@ type StepJobs interface {
 // WorkflowEnd is what follows the end of a workflow, once written, whoever
 // ended it (its agent's Done, its settle, a cancel, the sweep): the end of
 // its pipeline when it was the last one running, unless that ended already
-// (a cancel kills a pipeline at once), the forge's status, its steps' log
-// streams closed, the pipeline's subscribers told and the metrics.
+// (a cancel kills a pipeline at once), the forge's status, the
+// pipeline's observers told and the metrics.
 type WorkflowEnd struct {
 	Store     store.Store
 	Publisher interface {
-		PublishPipelineEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error
+		PublishPipelineEvent(repo *model.Repo, pipeline *model.Pipeline)
 	}
-	// Logs, Statuses, Metrics, Jobs and StepJobs are left out when nil.
-	Logs     logging.Log
+	// Statuses, Metrics, Jobs and StepJobs are left out when nil.
 	Statuses WorkflowStatuses
 	Metrics  WorkflowEndMetrics
 	Jobs     PipelineJobs
@@ -148,31 +146,9 @@ func (e WorkflowEnd) Ended(c context.Context, logger zerolog.Logger, repo *model
 
 	e.MarkStatuses(event, workflow.PipelineID, workflow.ID)
 
-	if e.Logs != nil {
-		// make sure writes to pubsub are non blocking (https://github.com/woodpecker-ci/woodpecker/blob/c919f32e0b6432a95e1a6d3d0ad662f591adf73f/server/logging/log.go#L9)
-		go func() {
-			for _, step := range workflow.Children {
-				if step.State == model.StatusSkipped {
-					continue
-				}
-				if err := e.Logs.Close(c, step.ID); err != nil {
-					// A step killed before it ran never opened a stream.
-					if errors.Is(err, logging.ErrNotFound) {
-						logger.Debug().Err(err).Msgf("no log stream to close for step %d", step.ID)
-					} else {
-						logger.Error().Err(err).Msgf("cannot close log stream for step %d", step.ID)
-					}
-				}
-			}
-		}()
-	}
-
-	pubErr := e.Publisher.PublishPipelineEvent(c, repo, currentPipeline)
+	e.Publisher.PublishPipelineEvent(repo, currentPipeline)
 	// the restarts that took the workflow over may only wait for it
 	e.endTakers(c, logger, repo, currentPipeline)
-	if pubErr != nil {
-		return pubErr
-	}
 
 	if e.Metrics != nil {
 		if pipelineEnded {
@@ -266,7 +242,7 @@ func (e WorkflowEnd) EndPipeline(c context.Context, logger zerolog.Logger, repo 
 	}
 	if !won {
 		if refreshed {
-			return e.Publisher.PublishPipelineEvent(c, repo, ended)
+			e.Publisher.PublishPipelineEvent(repo, ended)
 		}
 		return nil
 	}
@@ -277,7 +253,8 @@ func (e WorkflowEnd) EndPipeline(c context.Context, logger zerolog.Logger, repo 
 	if e.Metrics != nil {
 		e.Metrics.PipelineEnded(repo, ended)
 	}
-	return e.Publisher.PublishPipelineEvent(c, repo, ended)
+	e.Publisher.PublishPipelineEvent(repo, ended)
+	return nil
 }
 
 // endTakers follows the end of workflows of the pipeline in the restarts that

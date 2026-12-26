@@ -880,7 +880,7 @@ Comma-separated list of approved organizations. For GitLab forges this is the `f
 
 Example: `org1,org2`
 
-This setting applies to all [forges](./12-forges/11-overview.md). A forge can allow further organizations in addition, configured in the admin UI (`Settings` -> `Forges` -> `Advanced options`). As organization names are only unique within a single forge, someone could create an organization with a name from this setting on another connected forge to gain access.
+This setting applies to all [forges](./12-forges/11-overview.md). A forge can allow further organizations in addition, configured in the admin UI (`Settings` -> `Server` -> `Forges`). As organization names are only unique within a single forge, someone could create an organization with a name from this setting on another connected forge to gain access.
 If you connected more than one forge, you should therefore leave this setting empty and configure the allowed organizations per forge. See [restricting who can log in](./12-forges/11-overview.md#restricting-who-can-log-in) for details.
 
 ---
@@ -987,15 +987,6 @@ The time in minutes before a pipeline times out, for the repositories that do no
 - Default: 120
 
 The maximum time in minutes you can set in the repo settings before a pipeline times out
-
----
-
-### MAX_PIPELINE_LOG_LINE_COUNT
-
-- Name: `WOODPECKER_MAX_PIPELINE_LOG_LINE_COUNT`
-- Default: `5000`
-
-Maximum number of lines to show in a pipeline log.
 
 ---
 
@@ -1397,15 +1388,6 @@ The most commit statuses sent again on start, see [`FORGE_STATUS_RESEND_SINCE`](
 - Default: true
 
 Enable the Swagger UI for API documentation.
-
----
-
-### DISABLE_VERSION_CHECK
-
-- Name: `WOODPECKER_DISABLE_VERSION_CHECK`
-- Default: false
-
-Disable version check in admin web UI.
 
 ---
 

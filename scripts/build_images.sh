@@ -31,7 +31,7 @@ Usage: ${0##*/} [options]
 
   -n, --no-push     build the images locally (linux/amd64 only), push nothing
       --prefix NAME image name prefix (default: $REPO_PREFIX)
-      --skip-ui     reuse the UIs already built in web/dist and web-next/dist
+      --skip-ui     reuse the UI already built in web-next/dist
   -h, --help        this help
 EOF
   exit "${1:-0}"
@@ -55,28 +55,32 @@ MODULE="go.woodpecker-ci.org/woodpecker/v3"
 
 STAGE="$(mktemp -d)"
 SMOKE_TAG="$REPO_PREFIX-server:smoke-$SHA"
-trap 'rm -rf "$STAGE"; docker image rm -f "$SMOKE_TAG" >/dev/null 2>&1 || true' EXIT
+# the containers of smoke_ui, and their network
+SMOKE_NAME="stratim-smoke-$SHA-$$"
+cleanup() {
+  rm -rf "$STAGE"
+  docker rm -f -v "$SMOKE_NAME-server" "$SMOKE_NAME-db" >/dev/null 2>&1 || true
+  docker network rm "$SMOKE_NAME" >/dev/null 2>&1 || true
+  docker image rm -f "$SMOKE_TAG" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
-# the old UI, which the server serves under /legacy/, and web-next, at the root
+# the web UI, which the server embeds
 if (( SKIP_UI )); then
-  for ui in web web-next; do
-    [[ -f $ui/dist/index.html && "$(cat $ui/dist/index.html)" != "test" ]] || die "no built UI in $ui/dist"
-  done
+  [[ -f web-next/dist/index.html && "$(cat web-next/dist/index.html)" != "test" ]] || die "no built UI in web-next/dist"
   # a production build has the base the server replaces; a fixture build
   # (base /) would load nothing under a root path
   grep -q '"/BASE_PATH/assets/' web-next/dist/index.html ||
     die "web-next/dist is not a production build (no /BASE_PATH/assets/ in its index.html): pnpm build"
 else
-  # the node image of CI, so that the UIs are built as CI builds them
+  # the node image of CI, so that the UI is built as CI builds it
   NODE_IMAGE="$(sed -n "s/^ *node: '\([^']*\)',\$/\1/p" .woodpecker/ci.libsonnet)"
   [[ -n $NODE_IMAGE ]] || die "no node image in .woodpecker/ci.libsonnet"
-  for ui in web web-next; do
-    log "building $ui ($VERSION) in $NODE_IMAGE"
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-      -v "$SRC/$ui:/$ui" -w "/$ui" "$NODE_IMAGE" \
-      sh -c 'npx --yes get-pnpm && export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm/bin:$PATH" &&
-        pnpm install --frozen-lockfile && pnpm build'
-  done
+  log "building web-next ($VERSION) in $NODE_IMAGE"
+  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "$SRC/web-next:/web-next" -w /web-next "$NODE_IMAGE" \
+    sh -c 'npx --yes get-pnpm && export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm/bin:$PATH" &&
+      pnpm install --frozen-lockfile && pnpm build'
 fi
 
 build() { # build <binary> <package> <ldflags> <arch>...
@@ -125,7 +129,37 @@ smoke_jsonnet() {
   [[ "$out" == *'"steps"'* ]] || die "unexpected jsonnet output from the server image: $out"
 }
 
+# The server has no other web UI than the one it embeds; make sure the image
+# serves it, page and script, before anything is pushed. The server needs a
+# database to start.
+smoke_ui() {
+  local db="$SMOKE_NAME-db" server="$SMOKE_NAME-server" url="" page script
+  log "checking the web UI of the server image"
+  docker network create "$SMOKE_NAME" >/dev/null
+  docker run -d --name "$db" --network "$SMOKE_NAME" --tmpfs /var/lib/mysql \
+    -e MARIADB_DATABASE=stratim -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes docker.io/mariadb:13.0 >/dev/null
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  timeout 120 bash -c 'until docker exec "$1" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; do sleep 1; done' _ "$db" ||
+    die "the database to check the server image with does not start: $(docker logs --tail 20 "$db" 2>&1)"
+  docker run -d --name "$server" --network "$SMOKE_NAME" -p 127.0.0.1::8000 \
+    -e WOODPECKER_HOST=http://127.0.0.1:8000 -e WOODPECKER_AGENT_SECRET=smoke \
+    -e WOODPECKER_GITHUB=true -e WOODPECKER_FORGE_CLIENT=smoke -e WOODPECKER_FORGE_SECRET=smoke \
+    -e WOODPECKER_DATABASE_DRIVER=mysql -e WOODPECKER_DATABASE_DATASOURCE="root@tcp($db:3306)/stratim?parseTime=true" \
+    "$SMOKE_TAG" >/dev/null
+  url="http://$(docker port "$server" 8000/tcp)"
+  page="$(curl -fsS --retry 60 --retry-delay 1 --retry-all-errors --max-time 5 "$url/" 2>/dev/null)" ||
+    die "the server image does not serve its web UI: $(docker logs --tail 20 "$server" 2>&1)"
+  [[ "$page" == "$(sed 's#/BASE_PATH##g' web-next/dist/index.html)" ]] ||
+    die "the server image serves at / what is not the page of web-next/dist: ${page:0:500}"
+  script="$(grep -o '/assets/[^"]*\.js' <<<"$page" | head -n 1)"
+  curl -fsS --max-time 5 -o /dev/null "$url${script:-/assets/none.js}" ||
+    die "the server image does not serve the script of its web UI: $script"
+  docker rm -f -v "$server" "$db" >/dev/null
+  docker network rm "$SMOKE_NAME" >/dev/null
+}
+
 smoke_jsonnet
+smoke_ui
 image server linux/amd64
 image agent linux/amd64,linux/arm64
 image autoscaler linux/amd64

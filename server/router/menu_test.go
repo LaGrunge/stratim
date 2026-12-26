@@ -34,7 +34,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -66,7 +65,7 @@ func TestMenuRights(t *testing.T) {
 	require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{workflow}))
 	q := queue_mocks.NewMockQueue(t)
 	q.EXPECT().PrioritizeAtOnce(mock.Anything, []string{fmt.Sprint(workflow.ID)}, mock.Anything).Return([]string{fmt.Sprint(workflow.ID)}, nil)
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), env.store, q, memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 
 	now := time.Now().Unix()
 	stranger := env.person(t, "stranger", false, &model.Perm{Synced: now})
@@ -135,7 +134,7 @@ func TestPrioritizeV2(t *testing.T) {
 	env := newBotRouterEnv(t)
 	root := sessionAuth(t, env.person(t, "root", true, nil))
 	q := queue_mocks.NewMockQueue(t)
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), env.store, q, memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 	made := func(status model.StatusValue, states ...model.StatusValue) (int64, []string) {
 		p := &model.Pipeline{RepoID: env.mine.ID, Status: status}
 		require.NoError(t, env.store.CreatePipeline(p))
@@ -189,7 +188,7 @@ func TestPrioritizeTellsAtOnce(t *testing.T) {
 	root := sessionAuth(t, env.person(t, "root", true, nil))
 	ctx := t.Context()
 	q := queue.NewMemoryQueue(ctx)
-	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, env.store, q, memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", env.store) })
 	agent := &model.Agent{Name: "a", Capacity: 1, LastContact: time.Now().Unix(), ProtoVersion: proto.Version, OrgID: model.IDNotSet, OwnerID: model.IDNotSet}
 	require.NoError(t, env.store.AgentCreate(agent))
@@ -368,7 +367,7 @@ func TestStepLogDownloadV2(t *testing.T) {
 // TestCanceledV2: a pipeline tells who canceled it, and with which token.
 func TestCanceledV2(t *testing.T) {
 	env := newBotRouterEnv(t)
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), env.store, queue_mocks.NewMockQueue(t), memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(queue_mocks.NewMockQueue(t))
 	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) {
 		c.Set("store", env.store)
 		c.Set(pipeline.WorkflowEndKey, pipeline.WorkflowEnd{Store: env.store, Publisher: server.Config.Services.Scheduler})

@@ -50,7 +50,7 @@ func withCancelScheduler(t *testing.T) {
 	t.Helper()
 	scheduler := scheduler_mocks.NewMockScheduler(t)
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 	previous := server.Config.Services.Scheduler
 	server.Config.Services.Scheduler = scheduler
 	t.Cleanup(func() { server.Config.Services.Scheduler = previous })
@@ -184,7 +184,7 @@ func TestCancelV2After(t *testing.T) {
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, ids []string, _ bool) ([]string, error) { return ids, nil },
 	)
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 	previous := server.Config.Services.Scheduler
 	server.Config.Services.Scheduler = scheduler
 	t.Cleanup(func() { server.Config.Services.Scheduler = previous })

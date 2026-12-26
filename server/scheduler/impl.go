@@ -17,26 +17,17 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
-	"github.com/oklog/ulid/v2"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
-	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 type impl struct {
-	ctx context.Context
-
-	store store.Store
-	q     queue.Queue
-	ps    pubsub.PubSub
+	q queue.Queue
 
 	// observers take every published pipeline snapshot too.
 	observers []PipelineObserver
@@ -126,87 +117,18 @@ func (p *impl) WaitKilled(c context.Context, holder queue.Holder, id string) err
 }
 
 //
-// PubSub.
-//
-
-func (p *impl) Subscribe(c context.Context, t pubsub.Topics, r pubsub.Receiver) error {
-	return p.ps.Subscribe(c, t, r)
-}
-
-//
 // Scheduler.
 //
 
-// PublishPipelineEvent builds a pipeline state-change event and publishes it
-// to the repo topic (and the public topic for public repos).
-func (p *impl) PublishPipelineEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error {
+func (p *impl) PublishPipelineEvent(repo *model.Repo, pipeline *model.Pipeline) {
 	for _, o := range p.observers {
 		o.Observe(repo, pipeline)
 	}
-	return p.publish(c, repo, pipeline)
 }
 
-// PublishWorkflowEvent gives the observers the pipeline with the workflows
-// that changed, as they take a snapshot of part of it, and reads the whole
-// tree only for the WebUI's subscribers: a step's change in a pipeline of
-// thousands reads its workflow, not the thousands.
-func (p *impl) PublishWorkflowEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tree func() ([]*model.Workflow, error)) error {
-	for _, o := range p.observers {
-		o.Observe(repo, pipeline)
-	}
-	if !p.ps.Listened(topicsOf(repo)) {
-		return nil
-	}
-	whole := *pipeline
-	var err error
-	if whole.Workflows, err = tree(); err != nil {
-		return err
-	}
-	return p.publish(c, repo, &whole)
-}
-
-// topicsOf are the topics of the changes of the pipelines of a repo: its
-// own, and the public one for a public repo.
-func topicsOf(repo *model.Repo) pubsub.Topics {
-	topics := pubsub.Topics{pubsub.GetRepoTopic(repo): struct{}{}}
-	if repo.Visibility() == model.VisibilityPublic {
-		topics[pubsub.PublicTopic] = struct{}{}
-	}
-	return topics
-}
-
-// publish sends the pipeline to the WebUI's subscribers of its repo.
-func (p *impl) publish(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error {
-	// ToAPIModel rewrites some fields of the pipeline it wraps: give it a copy.
-	apiPipeline := *pipeline
-	if p.store != nil {
-		restarts.Annotate(p.store, &apiPipeline)
-	}
-	data, err := json.Marshal(model.Event{
-		Repo:     *repo,
-		Pipeline: *apiPipeline.ToAPIModel(),
-	})
-	if err != nil {
-		return fmt.Errorf("can't marshal JSON: %w", err)
-	}
-
-	message := pubsub.Message{
-		ID:   ulid.Make().String(),
-		Data: data,
-		Key:  pubsub.PipelineKey(pipeline.ID),
-	}
-
-	return p.ps.Publish(c, topicsOf(repo), message)
-}
-
-// StartPipeline announces a new pipeline to UI subscribers and enqueues its
-// workflow tasks. The pubsub notification is best-effort and only logged on
-// failure, matching the previous behavior where a failed announcement did not
-// prevent the pipeline from being queued.
+// StartPipeline tells the observers of a new pipeline and enqueues its workflow tasks.
 func (p *impl) StartPipeline(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tasks []*model.Task) error {
-	if err := p.PublishPipelineEvent(c, repo, pipeline); err != nil {
-		log.Error().Err(err).Msg("could not push pipeline status change to pubsub provider")
-	}
+	p.PublishPipelineEvent(repo, pipeline)
 
 	return p.q.PushAtOnce(c, tasks)
 }

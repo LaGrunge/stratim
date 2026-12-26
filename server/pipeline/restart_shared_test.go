@@ -45,10 +45,10 @@ type lockedEvents struct {
 	recordedEvents
 }
 
-func (e *lockedEvents) PublishPipelineEvent(ctx context.Context, repo *model.Repo, p *model.Pipeline) error {
+func (e *lockedEvents) PublishPipelineEvent(repo *model.Repo, p *model.Pipeline) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.recordedEvents.PublishPipelineEvent(ctx, repo, p)
+	e.recordedEvents.PublishPipelineEvent(repo, p)
 }
 
 // sharedPipelines are an original pipeline whose flaky failed and whose slow

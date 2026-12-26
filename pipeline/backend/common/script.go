@@ -20,7 +20,7 @@ import (
 )
 
 // CommandMarker prefixes the echoed command line before each step command runs.
-// The web UI (PipelineLog.vue) uses it to detect and collapse command output,
+// The web UI uses it to detect and collapse command output,
 // and plugins are documented to print it too, so every backend must use it.
 const CommandMarker = "▶  "
 

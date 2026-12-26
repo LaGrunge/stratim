@@ -39,6 +39,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
@@ -147,48 +148,8 @@ func TestCronsChanged(t *testing.T) {
 	off := false
 	call(PatchCron, http.MethodPatch, "changed", strItoa(crons["changed"].ID), &model.CronPatch{Enabled: &off})
 	call(DeleteCron, http.MethodDelete, "deleted", strItoa(crons["deleted"].ID), nil)
-	call(PostCron, http.MethodPost, "made", "", &model.Cron{Name: "made", Schedule: "@daily", Branch: "main", Enabled: true})
+	call(makeCron, http.MethodPost, "made", "", &model.Cron{Name: "made", Schedule: "@daily", Branch: "main", Enabled: true})
 	require.Eventually(t, broken("made"), 20*time.Second, 5*time.Millisecond)
-}
-
-func TestGetCron(t *testing.T) {
-	s := newTestStore(t)
-	repo, _ := cronFixture(t, s)
-
-	t.Run("happy path returns cron", func(t *testing.T) {
-		cron := seedCron(t, s, repo.ID, "nightly")
-		tc := newTestContext(t, s)
-		withRepo(repo, &model.Perm{})(tc)
-		withParam("cron", strItoa(cron.ID))(tc)
-
-		GetCron(tc.Ctx)
-
-		require.Equal(t, http.StatusOK, tc.Recorder.Code)
-		var got model.Cron
-		tc.decodeJSON(t, &got)
-		assert.Equal(t, cron.ID, got.ID)
-		assert.Equal(t, "nightly", got.Name)
-	})
-
-	t.Run("invalid id returns bad request", func(t *testing.T) {
-		tc := newTestContext(t, s)
-		withRepo(repo, &model.Perm{})(tc)
-		withParam("cron", "not-a-number")(tc)
-
-		GetCron(tc.Ctx)
-
-		assert.Equal(t, http.StatusBadRequest, tc.Recorder.Code)
-	})
-
-	t.Run("missing cron returns not found", func(t *testing.T) {
-		tc := newTestContext(t, s)
-		withRepo(repo, &model.Perm{})(tc)
-		withParam("cron", "9999")(tc)
-
-		GetCron(tc.Ctx)
-
-		assert.Equal(t, http.StatusNotFound, tc.Recorder.Code)
-	})
 }
 
 func TestGetCronList(t *testing.T) {
@@ -260,7 +221,21 @@ func TestDeleteCron(t *testing.T) {
 	})
 }
 
-func TestPostCron(t *testing.T) {
+// makeCron makes a cron of the body, and answers as the routes that change one do.
+func makeCron(c *gin.Context) {
+	in := new(model.CronPatch)
+	if err := c.Bind(in); err != nil {
+		return
+	}
+	cron, err := createCron(c, session.Repo(c), in)
+	if err != nil {
+		writeCronError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, cron)
+}
+
+func TestCreateCron(t *testing.T) {
 	s := newTestStore(t)
 	repo, user := cronFixture(t, s)
 
@@ -271,7 +246,7 @@ func TestPostCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withRequest(http.MethodPost, &model.Cron{Name: "build", Schedule: "@every 1h"})(tc)
 
-		PostCron(tc.Ctx)
+		makeCron(tc.Ctx)
 
 		require.Equal(t, http.StatusOK, tc.Recorder.Code)
 		var got model.Cron
@@ -288,7 +263,7 @@ func TestPostCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withRequest(http.MethodPost, map[string]any{"name": "no-enabled", "schedule": "@every 1h"})(tc)
 
-		PostCron(tc.Ctx)
+		makeCron(tc.Ctx)
 
 		require.Equal(t, http.StatusOK, tc.Recorder.Code)
 		var got model.Cron
@@ -303,7 +278,7 @@ func TestPostCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withRequest(http.MethodPost, map[string]any{"name": "disabled", "schedule": "@every 1h", "enabled": false})(tc)
 
-		PostCron(tc.Ctx)
+		makeCron(tc.Ctx)
 
 		require.Equal(t, http.StatusOK, tc.Recorder.Code)
 		var got model.Cron
@@ -318,21 +293,9 @@ func TestPostCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withRequest(http.MethodPost, &model.Cron{Schedule: "@every 1h"})(tc)
 
-		PostCron(tc.Ctx)
+		makeCron(tc.Ctx)
 
 		assert.Equal(t, http.StatusUnprocessableEntity, tc.Recorder.Code)
-	})
-
-	t.Run("malformed body returns bad request", func(t *testing.T) {
-		cronForgeManager(t)
-		tc := newTestContext(t, s)
-		withUser(user)(tc)
-		withRepo(repo, &model.Perm{})(tc)
-		withRawBody(http.MethodPost, "application/json", []byte("{not json"))(tc)
-
-		PostCron(tc.Ctx)
-
-		assert.Equal(t, http.StatusBadRequest, tc.Recorder.Code)
 	})
 
 	t.Run("unparseable schedule fails validation", func(t *testing.T) {
@@ -342,7 +305,7 @@ func TestPostCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withRequest(http.MethodPost, &model.Cron{Name: "x", Schedule: "totally-invalid"})(tc)
 
-		PostCron(tc.Ctx)
+		makeCron(tc.Ctx)
 
 		assert.Equal(t, http.StatusUnprocessableEntity, tc.Recorder.Code)
 	})
@@ -356,7 +319,7 @@ func TestPostCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withRequest(http.MethodPost, &model.Cron{Name: "br", Schedule: "@every 1h", Branch: "feature"})(tc)
 
-		PostCron(tc.Ctx)
+		makeCron(tc.Ctx)
 
 		require.Equal(t, http.StatusOK, tc.Recorder.Code)
 		forge.AssertCalled(t, "BranchHead", mock.Anything, user, mock.Anything, "feature")
@@ -370,7 +333,7 @@ func TestPostCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withRequest(http.MethodPost, &model.Cron{Name: "dup", Schedule: "@every 1h"})(tc)
 
-		PostCron(tc.Ctx)
+		makeCron(tc.Ctx)
 
 		assert.Equal(t, http.StatusConflict, tc.Recorder.Code)
 	})
@@ -703,7 +666,7 @@ func TestCronNameWithSlash(t *testing.T) {
 	withUser(user)(tc)
 	withRepo(repo, &model.Perm{})(tc)
 	withRequest(http.MethodPost, &model.Cron{Name: "test/nightly", Schedule: "@daily"})(tc)
-	PostCron(tc.Ctx)
+	makeCron(tc.Ctx)
 	assert.Equal(t, http.StatusUnprocessableEntity, tc.Recorder.Code)
 
 	cron := seedCron(t, s, repo.ID, "plain")

@@ -32,12 +32,11 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
-	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 )
 
 // basePathPlaceholder is what the build of web-next has where the root path
 // goes: Vite builds it with base /BASE_PATH/. The server replaces it in its
-// text files as they are served, as it does for the old UI.
+// text files as they are served.
 const basePathPlaceholder = "/BASE_PATH"
 
 // textTypes are the extensions of the files of web-next whose placeholder is
@@ -79,22 +78,22 @@ type nextUI struct {
 	rootPath string
 	// files are the files read, by path; a file is read once.
 	files sync.Map
-	// index is index.html; nil when web-next has none.
+	// index is index.html.
 	index *nextFile
 }
 
-func newNextUI(httpFS http.FileSystem, rootPath string) *nextUI {
+// newNextUI fails when web-next has no index.html: it is not built.
+func newNextUI(httpFS http.FileSystem, rootPath string) (*nextUI, error) {
 	n := &nextUI{fs: httpFS, rootPath: rootPath}
 	index, err := n.file("/index.html")
 	if err != nil {
-		log.Warn().Err(err).Msgf("web-next is not built: the old UI is served at %s%s/", rootPath, links.LegacyPath)
-		return n
+		return nil, err
 	}
 	n.index = withCustomFiles(index, rootPath)
-	return n
+	return n, nil
 }
 
-// The operator's own CSS and JS, which both UIs load when they are set.
+// The operator's own CSS and JS, which the UI loads when they are set.
 const (
 	customCSS = "/assets/custom.css"
 	customJS  = "/assets/custom.js"
@@ -156,10 +155,6 @@ func (n *nextUI) serve(c *gin.Context, name string) {
 			n.write(c, f, "no-cache")
 			return
 		}
-	}
-	if n.index == nil {
-		c.Status(http.StatusNotFound)
-		return
 	}
 	n.write(c, n.index, "no-cache")
 }
@@ -246,8 +241,7 @@ func matches(header, etag string) bool {
 	return false
 }
 
-// serveCustom answers the operator's own file, or nothing when none is set,
-// as the old UI does.
+// serveCustom answers the operator's own file, or nothing when none is set.
 func serveCustom(c *gin.Context, file, name string) {
 	c.Header("Cache-Control", "no-cache")
 	if file != "" {

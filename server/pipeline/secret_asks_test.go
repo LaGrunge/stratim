@@ -158,7 +158,7 @@ func TestApproveKeepsSecretAsks(t *testing.T) {
 		require.NoError(t, p.store.UpdatePipeline(p.pipeline))
 		p.services(t)
 		sched := scheduler_mocks.NewMockScheduler(t)
-		sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+		sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 		withScheduler(t, sched)
 		s := atOrg{p.store, func() {}} // it starts nothing
 		_, err := Approve(t.Context(), s, p.pipeline, owner, p.repo)

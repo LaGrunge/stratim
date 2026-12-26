@@ -53,12 +53,9 @@ An _agent token_ is a token that is used by only one particular agent. This uniq
 
 To get an _agent token_ you have to register the agent manually in the server using the UI:
 
-1. The administrator registers a new agent manually at `Settings -> Agents -> Add agent`
-   ![Agent creation](./new-agent-registration.png)
-   ![Agent created](./new-agent-created.png)
+1. The administrator registers a new agent manually at `Settings -> Server -> Agents -> Add an agent`
 1. The generated token from the previous step has to be provided to the agent using `WOODPECKER_AGENT_SECRET`
-1. The agent will connect to the server using the provided token and will update its status in the UI:
-   ![Agent connected](./new-agent-connected.png)
+1. The agent will connect to the server using the provided token and will update its status in the UI
 
 ## Agent filters
 
@@ -72,11 +69,11 @@ Filters use the same syntax as agent labels:
 - `key=*` matches workflows with any value for `key`
 - `!key=value` additionally requires the workflow to have that label set and matched
 
-Filters are managed as a key-value list in the UI when creating or editing an agent:
+Filters are the `Labels set by the server` in the UI when creating or editing an agent:
 
-- instance-wide agents at `Settings -> Agents`
-- organization agents at `Organization settings -> Agents`
-- personal agents at `User settings -> Agents`
+- instance-wide agents at `Settings -> Server -> Agents`
+- organization agents at `Settings of the organization -> Agents`
+- personal agents at `Your settings -> Agents`
 
 If a filter uses the same key as a label reported by the agent, the filter wins.
 
@@ -90,8 +87,8 @@ Organization and personal agents always get the `org-id` filter enforced on top 
 
 By default, instance-wide agents can also pick up workflows of an organization. To run them only on the organization's own agents, enable the option at:
 
-- `Organization settings -> Agents` for organizations
-- `User settings -> Agents` for personal repositories
+- `Settings of the organization -> Agents` for organizations
+- `Your settings -> Agents` for personal repositories
 
 Instance-wide agents and agents of other organizations then never pick up these workflows. If no organization agent is online, the workflows stay pending.
 

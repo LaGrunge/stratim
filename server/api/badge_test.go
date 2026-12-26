@@ -28,36 +28,28 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/ccmenu"
-	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// TestGetCCWebURL: the CCMenu feed links the newest pipeline's page, in the
-// new UI when it is served, else in the old one, under the root path.
+// TestGetCCWebURL: the CCMenu feed links the newest pipeline's page, under
+// the root path.
 func TestGetCCWebURL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	host := server.Config.Server.Host
-	t.Cleanup(func() {
-		server.Config.Server.Host = host
-		links.SetNextServed(true)
-	})
+	t.Cleanup(func() { server.Config.Server.Host = host })
 	repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r", ForgeVisibility: model.VisibilityPublic}
 	for _, tc := range []struct {
-		name   string
-		host   string
-		served bool
-		want   string
+		name string
+		host string
+		want string
 	}{
-		{"new UI", "https://ci.example.test", true, "https://ci.example.test/r/o/r/p/42"},
-		{"old UI", "https://ci.example.test", false, "https://ci.example.test/legacy/repos/7/pipeline/42"},
-		{"new UI under a root path", "https://example.test/ci", true, "https://example.test/ci/r/o/r/p/42"},
-		{"old UI under a root path", "https://example.test/ci", false, "https://example.test/ci/legacy/repos/7/pipeline/42"},
+		{"at the root", "https://ci.example.test", "https://ci.example.test/r/o/r/p/42"},
+		{"under a root path", "https://example.test/ci", "https://example.test/ci/r/o/r/p/42"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server.Config.Server.Host = tc.host
-			links.SetNextServed(tc.served)
 			st := store_mocks.NewMockStore(t)
 			st.On("GetRepo", int64(7)).Return(repo, nil)
 			st.On("GetPipelineList", repo, mock.Anything, mock.Anything).

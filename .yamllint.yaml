@@ -5,8 +5,6 @@ ignore-from-file:
   - docs/plugins/woodpecker-plugins/.gitignore
   - .gitignore
   - server/store/datastore/migration/test-files/.gitignore
-  - web/.gitignore
-  - web/.yamlignore
 
 rules:
   line-length: disable

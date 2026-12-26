@@ -92,9 +92,6 @@ type Service struct {
 	// Host is the address of this server with its root path, for the links to
 	// its pages.
 	Host string
-	// OldUI tells whether the links to pages lead to the old UI, as when
-	// the new one is not served; to the new one if nil.
-	OldUI func() bool
 	// Board keeps the rows of the open pull requests and the heads of the
 	// repos asked for; without one they are read for each request.
 	Board *Board
@@ -525,7 +522,7 @@ func (s *Service) head() int64 {
 
 // links are the links of the pipelines of a repo.
 func (s *Service) links(repo *model.Repo) repoLinks {
-	l := repoLinks{host: s.Host, old: s.OldUI != nil && s.OldUI()}
+	l := repoLinks{host: s.Host}
 	if s.ForgeOf == nil {
 		return l
 	}

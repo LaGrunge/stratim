@@ -30,25 +30,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
-// TestRecordEvents checks the harness's event subscription: the events the
-// server publishes for a pipeline reach the recorder, including its start and
-// its end.
-func TestRecordEvents(t *testing.T) {
-	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
-		{Name: ".woodpecker.yaml", Data: []byte("skip_clone: true\nsteps:\n  - name: build\n    image: dummy\n    commands: [echo building]\n")},
-	})
-	agent := setup.StartAgent(t, env.GRPCAddr)
-	setup.WaitForAgentRegistered(t, env.Store, agent)
-	events := env.RecordEvents(t)
-
-	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
-	require.NoError(t, err, "create pipeline")
-
-	finished := events.WaitFor(t, 30*time.Second, setup.PipelineStatus(created.ID, model.StatusSuccess))
-	assert.Equal(t, env.Fixtures.Repo.ID, finished.Repo.ID, "event repo")
-	events.WaitFor(t, time.Second, setup.PipelineStatus(created.ID, model.StatusRunning))
-}
-
 // TestWorkflowTimeoutInSeconds checks the harness's timeout unit: with the
 // agent counting in seconds, a repository timeout of 2 stops a step that
 // would sleep for 30 seconds. The step is stopped as a canceled one is (exit

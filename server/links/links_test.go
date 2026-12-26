@@ -42,29 +42,6 @@ func TestPipelineURL(t *testing.T) {
 	}
 }
 
-func TestOldPipelineURL(t *testing.T) {
-	assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42", OldPipelineURL("https://ci.example.com", 5, 42, 0))
-	assert.Equal(t, "https://example.com/ci/legacy/repos/5/pipeline/42/3", OldPipelineURL("https://example.com/ci", 5, 42, 3))
-}
-
-func TestPipelinePageURL(t *testing.T) {
-	t.Cleanup(func() { SetNextServed(true) })
-
-	assert.True(t, NextServed(), "the new UI is taken to be served until told otherwise")
-	assert.Equal(t, "https://ci.example.com/r/octo/hello/p/42?workflow=3",
-		PipelinePageURL("https://ci.example.com", 5, "octo", "hello", 42, 3))
-
-	SetNextServed(false)
-	assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42/3",
-		PipelinePageURL("https://ci.example.com", 5, "octo", "hello", 42, 3))
-	assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42",
-		PipelinePageURL("https://ci.example.com", 5, "octo", "hello", 42, 0))
-
-	SetNextServed(true)
-	assert.Equal(t, "https://ci.example.com/r/octo/hello/p/42",
-		PipelinePageURL("https://ci.example.com", 5, "octo", "hello", 42, 0))
-}
-
 // TestPipelineURLMatchesTheRoute checks the link leads to a route web-next
 // has: the pipeline page, which reads the workflow search param.
 func TestPipelineURLMatchesTheRoute(t *testing.T) {

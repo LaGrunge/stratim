@@ -193,9 +193,7 @@ func endWhole(ctx context.Context, end WorkflowEnd, p *model.Pipeline, ended []*
 	if end.Statuses != nil {
 		end.Statuses.Pipeline(p.ID)
 	}
-	if err := end.Publisher.PublishPipelineEvent(ctx, repo, p); err != nil {
-		log.Error().Err(err).Int64("pipeline_id", p.ID).Msg("cannot tell of the end of a pipeline that did not start")
-	}
+	end.Publisher.PublishPipelineEvent(repo, p)
 	return nil
 }
 

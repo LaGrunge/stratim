@@ -19,13 +19,6 @@
   .stg .sn a {
     height: 44px;
   }
-  .stg .sn a:has(small) {
-    height: auto;
-    min-height: 44px;
-  }
-  .stg .sn p {
-    padding-block: 12px;
-  }
 
   /* what is done with a tracker is under its address */
   @media (width < 1000px) {
@@ -159,11 +152,6 @@
       color: var(--ink);
       font-size: 16px;
     }
-    .stg .sn a:has(small) {
-      height: auto;
-      min-height: 52px;
-      padding-block: 8px;
-    }
     .stg .sn a + a {
       border-top: 1px solid var(--line);
     }
@@ -179,9 +167,6 @@
     }
     .stg .sn .own + .ic {
       margin-left: 0;
-    }
-    .stg .sn p {
-      padding: 16px 0 6px;
     }
 
     /* a section, a page of its own */

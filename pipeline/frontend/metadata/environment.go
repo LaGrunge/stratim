@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -96,7 +97,7 @@ func (m *Metadata) Environ() map[string]string {
 	step := m.Step
 	setNonEmptyEnvVar(params, "CI_STEP_NAME", step.Name)
 	setNonEmptyEnvVar(params, "CI_STEP_NUMBER", strconv.Itoa(step.Number))
-	setNonEmptyEnvVar(params, "CI_STEP_URL", m.getPipelineWebURL(pipeline, step.Number))
+	setNonEmptyEnvVar(params, "CI_STEP_URL", m.getPipelineWebURL(pipeline, workflow.Number))
 	// CI_STEP_STARTED will be set by agent
 
 	commit := pipeline.Commit
@@ -180,12 +181,15 @@ func (m *Metadata) Environ() map[string]string {
 	return params
 }
 
-func (m *Metadata) getPipelineWebURL(pipeline Pipeline, stepNumber int) string {
-	if stepNumber == 0 {
-		return fmt.Sprintf("%s/repos/%d/pipeline/%d", m.Sys.URL, m.Repo.ID, pipeline.Number)
+// getPipelineWebURL is the link of a pipeline's page in the web UI, opened on the
+// workflow with the number if it is not 0.
+func (m *Metadata) getPipelineWebURL(pipeline Pipeline, workflowNumber int) string {
+	link := fmt.Sprintf("%s/r/%s/%s/p/%d", m.Sys.URL, url.PathEscape(m.Repo.Owner), url.PathEscape(m.Repo.Name), pipeline.Number)
+	if workflowNumber == 0 {
+		return link
 	}
 
-	return fmt.Sprintf("%s/repos/%d/pipeline/%d/%d", m.Sys.URL, m.Repo.ID, pipeline.Number, stepNumber)
+	return fmt.Sprintf("%s?workflow=%d", link, workflowNumber)
 }
 
 // SourceTargetBranches are the branch a pull request is from and the one it

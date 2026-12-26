@@ -205,7 +205,7 @@ func GetCC(c *gin.Context) {
 		return
 	}
 
-	url := links.PipelinePageURL(server.Config.Server.Host, repo.ID, repo.Owner, repo.Name, pipelines[0].Number, 0)
+	url := links.PipelineURL(server.Config.Server.Host, repo.Owner, repo.Name, pipelines[0].Number, 0)
 	cc := ccmenu.New(repo, pipelines[0], url)
 	c.XML(http.StatusOK, cc)
 }

@@ -147,7 +147,7 @@ func TestPullReviews(t *testing.T) {
 		Status: model.StatusSuccess, Started: 300, Finished: 400,
 	}
 	require.NoError(t, env.Store.CreatePipeline(p))
-	require.NoError(t, server.Config.Services.Scheduler.PublishPipelineEvent(t.Context(), repo, p))
+	server.Config.Services.Scheduler.PublishPipelineEvent(repo, p)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	for {
@@ -283,7 +283,7 @@ func TestPullWebhook(t *testing.T) {
 
 	p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, PullRequest: "7", Ref: "refs/pull/7/head", Commit: "a7", Status: model.StatusPending}
 	require.NoError(t, env.Store.CreatePipeline(p))
-	require.NoError(t, server.Config.Services.Scheduler.PublishPipelineEvent(t.Context(), repo, p))
+	server.Config.Services.Scheduler.PublishPipelineEvent(repo, p)
 	assert.Equal(t, events.PullUpdated, next().Type, "before the event of the pipeline")
 	assert.Equal(t, p.ID, row().HeadPipelineID)
 	assert.Equal(t, p.ID, next().PipelineID)

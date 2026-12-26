@@ -26,9 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -133,9 +131,8 @@ func TestServerSettlesCanceledWorkflow(t *testing.T) {
 	pipelineChecked := make(chan struct{})
 	mockStore.On("PipelineFinish", mock.Anything).Run(func(mock.Arguments) { close(pipelineChecked) }).Return(false, nil).Once()
 
-	sched := scheduler.NewScheduler(t.Context(), mockStore, q, memory.New())
-	logs := logging.New()
-	NewWoodpeckerServer(sched, logs, mockStore, testWorkflowEnd(mockStore, sched, logs), nil, nil)
+	sched := scheduler.NewScheduler(q)
+	NewWoodpeckerServer(sched, mockStore, testWorkflowEnd(mockStore, sched), nil, nil)
 
 	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "30", PipelineID: 20}}))
 	task, err := q.Poll(t.Context(), 1, false, func(*model.Task) (bool, int) { return true, 1 })

@@ -546,7 +546,7 @@ func TestRestartOfOneNobodyApproved(t *testing.T) {
 	require.NoError(t, p.store.UpdatePipeline(p.pipeline))
 	p.services(t)
 	sched := scheduler_mocks.NewMockScheduler(t)
-	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 	withScheduler(t, sched)
 	_, err := RestartFailed(t.Context(), p.store, p.pipeline, &model.User{ID: 1}, p.repo, FailedRestart{PlanKey: "x"})
 	require.ErrorIs(t, err, &ErrConflict{})
@@ -580,7 +580,7 @@ func (p *planned) sweeper(t *testing.T) func() {
 	p.services(t)
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
-	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 	withScheduler(t, sched)
 	end := WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}, Statuses: &recordedStatuses{}, Jobs: &recordedJobs{}}
 	var sweep unstartedSweep

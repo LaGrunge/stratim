@@ -32,10 +32,16 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
+
+// canRead is perm.CanRead, where a permission is called perm.
+func canRead(user *model.User, repo *model.Repo, stored *model.Perm) bool {
+	return perm.CanRead(user, repo, stored)
+}
 
 func TestSetPerm(t *testing.T) {
 	s := datastore.NewTestStore(t)
@@ -238,7 +244,7 @@ func TestLoadPerm(t *testing.T) {
 
 		perm, err := LoadPerm(t.Context(), s, func() (forge.Forge, error) { return _forge, nil }, user, repo, now)
 		require.NoError(t, err)
-		assert.False(t, CanRead(user, repo, perm))
+		assert.False(t, canRead(user, repo, perm))
 
 		stored, err := s.PermFind(user, repo)
 		require.NoError(t, err)
@@ -259,7 +265,7 @@ func TestLoadPerm(t *testing.T) {
 
 		perm, err := LoadPerm(t.Context(), failing, noForge, user, repo, now)
 		require.NoError(t, err)
-		assert.False(t, CanRead(user, repo, perm))
+		assert.False(t, canRead(user, repo, perm))
 	})
 
 	t.Run("what the forge told and cannot be stored is an error", func(t *testing.T) {

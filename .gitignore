@@ -22,14 +22,10 @@ __debug_bin*
 *.out
 
 ### Frontend ###
-web/dist/**
-!web/dist/.gitkeep
 web-next/dist/**
 !web-next/dist/.gitkeep
 web-next/dist-fixtures/
-web/node_modules/
-web/*.log
-web/.env
+web-next/node_modules/
 .pnpm-store
 
 ### Docker ###

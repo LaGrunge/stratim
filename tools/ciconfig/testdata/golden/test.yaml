@@ -73,11 +73,10 @@ services:
 steps:
 - commands:
   - ./.woodpecker/retry.sh go mod vendor
-  - mkdir -p web/dist/ web-next/dist/
-  - echo "test" > web/dist/index.html
+  - mkdir -p web-next/dist/
   - echo "test" > web-next/dist/index.html
   - tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --use-compress-program='gzip
-    -1n' -cf deps.tgz vendor web/dist web-next/dist
+    -1n' -cf deps.tgz vendor web-next/dist
   depends_on: []
   environment:
     GOPROXY: https://proxy.golang.org|direct

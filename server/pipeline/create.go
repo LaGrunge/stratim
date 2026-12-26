@@ -219,13 +219,13 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		return nil, ErrFiltered
 	}
 
-	publishPipeline(ctx, pipeline, repo)
+	publishPipeline(pipeline, repo)
 
 	if pipeline.Status == model.StatusBlocked {
 		return pipeline, nil
 	}
 
-	if err := updatePipelinePending(ctx, _store, pipeline, repo); err != nil {
+	if err := updatePipelinePending(_store, pipeline, repo); err != nil {
 		return nil, err
 	}
 
@@ -247,12 +247,12 @@ func updatePipelineWithErr(ctx context.Context, _store store.Store, pipeline *mo
 	// update value in ref
 	*pipeline = *_pipeline
 
-	publishPipeline(ctx, pipeline, repo)
+	publishPipeline(pipeline, repo)
 
 	return nil
 }
 
-func updatePipelinePending(ctx context.Context, _store store.Store, pipeline *model.Pipeline, repo *model.Repo) error {
+func updatePipelinePending(_store store.Store, pipeline *model.Pipeline, repo *model.Repo) error {
 	_pipeline, err := UpdateToStatusPending(_store, *pipeline)
 	if err != nil {
 		return err
@@ -260,7 +260,7 @@ func updatePipelinePending(ctx context.Context, _store store.Store, pipeline *mo
 	// update value in ref
 	*pipeline = *_pipeline
 
-	publishPipeline(ctx, pipeline, repo)
+	publishPipeline(pipeline, repo)
 
 	return nil
 }

@@ -6,7 +6,7 @@
 # tree fills (TestPerfGates). A base without TestPerfSeed yet fills nothing:
 # this tree fills the store it migrates.
 #
-# Needs Go, git with the base fetchable from origin, and the dist directories
+# Needs Go, git with the base fetchable from origin, and the dist directory
 # the server embeds. Writes the measures to $PERF_OUT. BASE tunes it,
 # PERF_SCALE=full makes the nightly scale.
 
@@ -34,8 +34,9 @@ git -C "$SRC" fetch --quiet --depth=1 origin "$BASE"
 git -C "$SRC" worktree add --quiet --detach "$WORK/base" FETCH_HEAD
 if grep -qs 'func TestPerfSeed' "$WORK"/base/e2e/perf/*_test.go; then
   echo "the store filled by $BASE"
-  for d in web/dist web-next/dist; do
-    mkdir -p "$WORK/base/$d" && echo test >"$WORK/base/$d/index.html"
+  # the UI of the base, or both of a base that still has two
+  for d in "$WORK"/base/web*/; do
+    mkdir -p "$d/dist" && echo test >"$d/dist/index.html"
   done
   # it may need other modules than this tree: the download is tried again, the seed is not
   (cd "$WORK/base" && "$SRC/.woodpecker/retry.sh" go list -deps -test -tags 'test perf' ./e2e/perf/ >/dev/null)

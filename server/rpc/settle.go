@@ -83,7 +83,7 @@ func (s *RPC) settleWorkflow(task *model.Task) {
 }
 
 // attemptEnded follows the end of an attempt of a workflow whose agent is
-// gone, before it is given to another: the live logs of its steps end, and
+// gone, before it is given to another: the logs of its steps are finalized, and
 // what changed is told.
 func (s *RPC) attemptEnded(lost *model.Task, workflow *model.Workflow) {
 	ctx := context.Background()
@@ -94,9 +94,6 @@ func (s *RPC) attemptEnded(lost *model.Task, workflow *model.Workflow) {
 	attemptsLost.WithLabelValues(lostRunsAgain).Inc()
 
 	for _, step := range workflow.Children {
-		if s.logger == nil || s.logger.Close(ctx, step.ID) != nil {
-			continue // it logged nothing
-		}
 		past := *step
 		past.Attempt--
 		s.stepFinished(ctx, &past)
@@ -113,7 +110,7 @@ func (s *RPC) attemptEnded(lost *model.Task, workflow *model.Workflow) {
 		logger.Error().Err(err).Msg("cannot load the repo of a workflow that runs again")
 		return
 	}
-	if err := s.publishStep(ctx, repo, p, workflow); err != nil {
+	if err := s.publishStep(repo, p, workflow); err != nil {
 		logger.Error().Err(err).Msg("cannot tell of a workflow that runs again")
 	}
 }

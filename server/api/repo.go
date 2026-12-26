@@ -249,44 +249,6 @@ func PostRepo(c *gin.Context) {
 	answerRepo(c, repo)
 }
 
-// PatchRepo
-//
-//	@Summary		Update a repository
-//	@Description	Send only the fields to change: each that is sent is set for the repository, though it held already.
-//	@Router			/repos/{repo_id} [patch]
-//	@Produce		json
-//	@Success		200	{object}	Repo
-//	@Tags			Repositories
-//	@Param			Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param			repo_id			path	int			true	"the repository id"
-//	@Param			repo			body	RepoPatch	true	"the repository's information"
-func PatchRepo(c *gin.Context) {
-	repo := session.Repo(c)
-
-	in := new(model.RepoPatch)
-	if err := c.Bind(in); err != nil {
-		_ = c.AbortWithError(http.StatusBadRequest, err)
-		return
-	}
-
-	// only an admin of the repo comes here
-	_, after, err := changeSettings(c, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName, &SettingsChange{Settings: in.Changes()})
-	if refused, ok := errors.AsType[*view.Error](err); ok {
-		msg := refused.Msg
-		if refused.Kind == view.Forbidden {
-			msg += ". Send only the fields to change"
-		}
-		c.String(apiv2.StatusOf(refused.Kind), msg)
-		return
-	}
-	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, model.NewAPIRepo(repo, model.ResolveSettings(after), settingRight(session.User(c), true)))
-}
-
 // ChownRepo
 //
 //	@Summary	Change a repository's owner to the currently authenticated user
@@ -398,102 +360,6 @@ func LookupRepo(c *gin.Context) {
 //	@Param		repo_id			path	int		true	"the repository id"
 func GetRepo(c *gin.Context) {
 	answerRepo(c, session.Repo(c))
-}
-
-// GetRepoPermissions
-//
-//	@Summary		Check current authenticated users access to the repository
-//	@Description	The repository permission, according to the used access token.
-//	@Router			/repos/{repo_id}/permissions [get]
-//	@Produce		json
-//	@Success		200	{object}	Perm
-//	@Tags			Repositories
-//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param			repo_id			path	int		true	"the repository id"
-func GetRepoPermissions(c *gin.Context) {
-	perm := session.Perm(c)
-	c.JSON(http.StatusOK, perm)
-}
-
-// GetRepoBranches
-//
-//	@Summary	Get branches of a repository
-//	@Router		/repos/{repo_id}/branches [get]
-//	@Produce	json
-//	@Success	200	{array}	string
-//	@Tags		Repositories
-//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		repo_id			path	int		true	"the repository id"
-//	@Param		page			query	int		false	"for response pagination, page offset number"	default(1)
-//	@Param		perPage			query	int		false	"for response pagination, max items per page"	default(50)
-func GetRepoBranches(c *gin.Context) {
-	_store := store.FromContext(c)
-	repo := session.Repo(c)
-	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
-	if err != nil {
-		log.Error().Err(err).Msg("Cannot get forge from repo")
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
-		return
-	}
-
-	repoUser, err := pipeline.RepoUser(_store, repo)
-	if err != nil {
-		handleDBError(c, err)
-		return
-	}
-
-	forge.Refresh(c, _forge, _store, repoUser)
-
-	branches, err := _forge.Branches(c, repoUser, repo, session.Pagination(c))
-	if errors.Is(err, forge_types.ErrNotImplemented) {
-		log.Debug().Msg("Could not fetch repo branch list as forge adapter did not implement it")
-	} else if err != nil {
-		log.Error().Err(err).Msg("failed to load branches")
-		c.String(http.StatusInternalServerError, "failed to load branches: %s", err)
-		return
-	}
-
-	c.JSON(http.StatusOK, branches)
-}
-
-// GetRepoPullRequests
-//
-//	@Summary	List active pull requests of a repository
-//	@Router		/repos/{repo_id}/pull_requests [get]
-//	@Produce	json
-//	@Success	200	{array}	PullRequest
-//	@Tags		Repositories
-//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		repo_id			path	int		true	"the repository id"
-//	@Param		page			query	int		false	"for response pagination, page offset number"	default(1)
-//	@Param		perPage			query	int		false	"for response pagination, max items per page"	default(50)
-func GetRepoPullRequests(c *gin.Context) {
-	_store := store.FromContext(c)
-	repo := session.Repo(c)
-	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
-	if err != nil {
-		log.Error().Err(err).Msg("Cannot get forge from repo")
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
-		return
-	}
-
-	repoUser, err := pipeline.RepoUser(_store, repo)
-	if err != nil {
-		handleDBError(c, err)
-		return
-	}
-
-	forge.Refresh(c, _forge, _store, repoUser)
-
-	prs, err := _forge.PullRequests(c, repoUser, repo, session.Pagination(c))
-	if errors.Is(err, forge_types.ErrNotImplemented) {
-		log.Debug().Msg("Could not fetch repo pull-request list as forge adapter did not implement it")
-	} else if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, prs)
 }
 
 // DeleteRepo
@@ -655,7 +521,7 @@ func deleteStoredRepoLogs(ctx context.Context, _store store.Store, repo *model.R
 //	@Param		repo_id			path	int		true	"the repository id"
 func RepairRepo(c *gin.Context) {
 	repo := session.Repo(c)
-	err := repairRepo(c, repo, true)
+	err := repairRepo(c, repo)
 	if err != nil {
 		log.Error().Err(err).Msgf("repair repo '%s' failed", repo.FullName)
 		if _, ok := errors.AsType[*webhook.OwnerRefused](err); ok {
@@ -776,73 +642,7 @@ func MoveRepo(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// GetAllRepos
-//
-//	@Summary		List all repositories on the server
-//	@Description	Returns a list of all repositories. Requires admin rights.
-//	@Router			/repos [get]
-//	@Produce		json
-//	@Success		200	{array}	Repo
-//	@Tags			Repositories
-//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param			active			query	bool	false	"only list active repos"
-//	@Param			page			query	int		false	"for response pagination, page offset number"	default(1)
-//	@Param			perPage			query	int		false	"for response pagination, max items per page"	default(50)
-func GetAllRepos(c *gin.Context) {
-	_store := store.FromContext(c)
-
-	active, _ := strconv.ParseBool(c.Query("active"))
-
-	repos, err := _store.RepoListAll(active, session.Pagination(c).All())
-	if err != nil {
-		c.String(http.StatusInternalServerError, "Error fetching repository list. %s", err)
-		return
-	}
-
-	answerRepos(c, repos)
-}
-
-// RepairAllRepos
-//
-//	@Summary		Repair all repositories on the server
-//	@Description	Executes a repair process on all repositories. Requires admin rights.
-//	@Router			/repos/repair [post]
-//	@Produce		plain
-//	@Success		204
-//	@Tags			Repositories
-//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-func RepairAllRepos(c *gin.Context) {
-	_store := store.FromContext(c)
-
-	repos, err := _store.RepoListAll(true, &model.ListOptionsWithAll{All: true})
-	if err != nil {
-		c.String(http.StatusInternalServerError, "Error fetching repository list. %s", err)
-		return
-	}
-
-	failedRepos := make([]int64, 0)
-	for _, r := range repos {
-		// updatePermissions is false as RepoListAll does not load permissions
-		updatePermissions := false
-		err := repairRepo(c, r, updatePermissions)
-		if err != nil {
-			failedRepos = append(failedRepos, r.ID)
-			_ = c.Error(err)
-			log.Error().Err(err).Msgf("failed to repair repo '%s'", r.FullName)
-		}
-	}
-
-	if len(failedRepos) > 0 {
-		c.JSON(http.StatusInternalServerError, map[string]any{
-			"error":        "failed to repair some repos",
-			"failed_repos": failedRepos,
-		})
-	} else {
-		c.Status(http.StatusNoContent)
-	}
-}
-
-func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error {
+func repairRepo(c *gin.Context, repo *model.Repo) error {
 	_store := store.FromContext(c)
 	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
 	if err != nil {
@@ -892,14 +692,12 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	}
 	repo.Update(from)
 
-	if updatePermissions {
-		repo.Perm = from.Perm
-		repo.Perm.Synced = asked.Unix()
-		repo.Perm.UserID = repoUser.ID
-		repo.Perm.RepoID = repo.ID
-		if err := _store.PermUpsert(repo.Perm); err != nil {
-			return err
-		}
+	repo.Perm = from.Perm
+	repo.Perm.Synced = asked.Unix()
+	repo.Perm.UserID = repoUser.ID
+	repo.Perm.RepoID = repo.ID
+	if err := _store.PermUpsert(repo.Perm); err != nil {
+		return err
 	}
 
 	repo.WebhookSecret = base32.StdEncoding.EncodeToString(random.GetRandomBytes(32))

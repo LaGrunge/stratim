@@ -27,7 +27,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -66,58 +65,6 @@ func GetOrgs(c *gin.Context) {
 func GetOrg(c *gin.Context) {
 	org := session.Org(c)
 	c.JSON(http.StatusOK, org)
-}
-
-// GetOrgPermissions
-//
-//	@Summary	Get the permissions of the currently authenticated user for the given organization
-//	@Router		/orgs/{org_id}/permissions [get]
-//	@Produce	json
-//	@Success	200	{array}	OrgPerm
-//	@Tags		Organization permissions
-//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		org_id			path	string	true	"the organization's id"
-func GetOrgPermissions(c *gin.Context) {
-	user := session.User(c)
-	org := session.Org(c)
-
-	if user == nil {
-		c.JSON(http.StatusOK, &model.OrgPerm{})
-		return
-	}
-
-	_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
-	if err != nil {
-		log.Error().Err(err).Msg("Cannot get forge from user")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
-	if (org.IsUser && perm.OwnOrg(user, org)) || (user.Admin && !org.IsUser) {
-		c.JSON(http.StatusOK, &model.OrgPerm{
-			Member: true,
-			Admin:  true,
-		})
-		return
-	} else if org.IsUser {
-		c.JSON(http.StatusOK, &model.OrgPerm{})
-		return
-	}
-
-	// orgs of other forges can share a name with orgs of the user's forge,
-	// so a membership looked up on the user's forge proves nothing about them
-	if org.ForgeID != user.ForgeID {
-		c.JSON(http.StatusOK, &model.OrgPerm{})
-		return
-	}
-
-	perm, err := server.Config.Services.Membership.Get(c, _forge, user, org.Name)
-	if err != nil {
-		c.String(http.StatusInternalServerError, "Error getting membership for %d. %s", org.ID, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, perm)
 }
 
 // LookupOrg

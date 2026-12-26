@@ -467,7 +467,7 @@ func TestSettingsToldByRight(t *testing.T) {
 	token := env.token(t, allScopes, env.mine.ID)
 	id := env.mine.ID
 	ways := []string{
-		fmt.Sprintf("/api/repos/%d", id), "/api/repos/lookup/owner/mine", "/api/user/repos", "/api/repos", fmt.Sprintf("/api/repos/%d/pipelines", id),
+		fmt.Sprintf("/api/repos/%d", id), "/api/repos/lookup/owner/mine", "/api/user/repos", fmt.Sprintf("/api/repos/%d/pipelines", id),
 		fmt.Sprintf("/api/v2/repos/%d/settings", id), "/api/v2/repos", "/api/v2/repos/state?repo=owner/mine", "/api/v2/heads", "/api/v2/pipelines?repo=owner/mine", "/api/v2/settings/schema",
 	}
 	told := func(auth http.Header) (all []string) {
@@ -553,9 +553,9 @@ func TestSettingsOverV1(t *testing.T) {
 	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	path := fmt.Sprintf("/api/repos/%d", env.mine.ID)
-	patch := func(body, stored string) {
+	patch := func(settings, stored string) {
 		t.Helper()
-		w := env.doBody(http.MethodPatch, path, body, auth)
+		w := env.doBody(http.MethodPatch, fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), `{"settings":`+settings+`}`, auth)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		repo, err := env.store.GetRepo(env.mine.ID)
 		require.NoError(t, err)
@@ -566,12 +566,12 @@ func TestSettingsOverV1(t *testing.T) {
 		assert.JSONEq(t, stored, repo.Settings)
 	}
 	patch(`{}`, "")
-	patch(`{"timeout":7,"allow_pr":true}`, `{"timeout_minutes":7,"accept.pull_requests":true}`)
+	patch(`{"timeout_minutes":7,"accept.pull_requests":true}`, `{"timeout_minutes":7,"accept.pull_requests":true}`)
 
 	w := env.doBody(http.MethodPatch, fmt.Sprintf("/api/v2/orgs/%d/settings", env.mine.OrgID), `{"settings":{"approval.required_for":"all_events"}}`, auth)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Contains(t, env.do(http.MethodGet, path, auth).Body.String(), `"require_approval":"all_events"`)
-	patch(`{"require_approval":"all_events"}`, `{"timeout_minutes":7,"accept.pull_requests":true,"approval.required_for":"all_events"}`)
+	patch(`{"approval.required_for":"all_events"}`, `{"timeout_minutes":7,"accept.pull_requests":true,"approval.required_for":"all_events"}`)
 }
 
 // TestSettingsOverV1ByRight: each way API v1 tells of a repo has all the settings the user
@@ -625,7 +625,7 @@ func TestSettingsOfManyRepos(t *testing.T) {
 	}
 	asked := func() map[string]int {
 		n := make(map[string]int)
-		for _, path := range []string{"/api/v2/repos", "/api/v2/heads", "/api/user/repos", "/api/repos"} {
+		for _, path := range []string{"/api/v2/repos", "/api/v2/heads", "/api/user/repos"} {
 			env.do(http.MethodGet, path, auth) // what is kept of the user is there then
 			queries.Take()
 			w := env.do(http.MethodGet, path, auth)

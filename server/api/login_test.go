@@ -732,7 +732,6 @@ func TestHandleAuthAllowedOrgs(t *testing.T) {
 func TestSignInTakesTheOwnOrg(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	server.Config.Server.SessionExpires = time.Hour
-	const refused = "is of another user or organization here"
 	secret := func(t *testing.T, s store.Store, org *model.Org) {
 		require.NoError(t, s.SecretCreate(&model.Secret{OrgID: org.ID, Name: "s", Value: "1", Events: []model.WebhookEvent{model.EventPush}}, model.ChangedBy{}))
 	}
@@ -840,7 +839,7 @@ func TestSignInTakesTheOwnOrg(t *testing.T) {
 			}
 			if test.refused {
 				assert.Equal(t, "name_taken", to.Query().Get("error"))
-				assert.Contains(t, to.Query().Get("error_description"), refused)
+				assert.Equal(t, "ann", to.Query().Get("login"))
 				assert.Empty(t, w.Header().Get("Set-Cookie"))
 				if test.user == nil {
 					require.ErrorIs(t, err, types.ErrRecordNotExist)
@@ -942,7 +941,7 @@ func TestSignInWithoutAnAnswer(t *testing.T) {
 			f.EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, fails).Once()
 			to := signInAnn(t, s).Query()
 			assert.Equal(t, "forge_unanswered", to.Get("error"))
-			assert.Contains(t, to.Get("error_description"), "Try again later")
+			assert.Equal(t, "ann", to.Get("login"))
 			_, err := s.GetUserByRemoteID(1, "9")
 			require.ErrorIs(t, err, types.ErrRecordNotExist)
 		})
@@ -1022,7 +1021,7 @@ func TestSignInRenamedToAUser(t *testing.T) {
 	}
 	to := signInAnn(t, s).Query()
 	assert.Equal(t, "name_taken", to.Get("error"))
-	assert.Contains(t, to.Get("error_description"), "is of another user or organization here")
+	assert.Equal(t, "ann", to.Get("login"))
 	unchanged()
 
 	// or the other got the name since it was looked for
@@ -1070,7 +1069,7 @@ func TestSignInWhileTheForgeMoves(t *testing.T) {
 
 			to := signInAnn(t, s).Query()
 			assert.Equal(t, "forge_changed", to.Get("error"))
-			assert.Contains(t, to.Get("error_description"), "Sign in again")
+			assert.Equal(t, "ann", to.Get("login"))
 			user, err := s.GetUserByRemoteID(1, "9")
 			require.NoError(t, err)
 			assert.Empty(t, user.AccessToken+user.RefreshToken)

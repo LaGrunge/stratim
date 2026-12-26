@@ -225,6 +225,31 @@ func streamEvents(c *gin.Context, hub *events.Hub) {
 	}
 }
 
+// eventWriteTimeout is how long writing one event to a client may take before
+// the stream is given up. A variable for tests.
+var eventWriteTimeout = time.Second * 30
+
+// extendWriteDeadline gives the next write to the client eventWriteTimeout, so
+// a client that stopped reading ends its stream. Writers that can't set a
+// deadline (e.g. in tests) are left as they are.
+func extendWriteDeadline(rc *http.ResponseController) {
+	if err := rc.SetWriteDeadline(time.Now().Add(eventWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		log.Debug().Err(err).Msg("cannot set write deadline")
+	}
+}
+
+// writeEvent writes the parts of one event to the client within
+// eventWriteTimeout and flushes it.
+func writeEvent(rc *http.ResponseController, w io.Writer, parts ...string) error {
+	extendWriteDeadline(rc)
+	for _, part := range parts {
+		if _, err := io.WriteString(w, part); err != nil {
+			return err
+		}
+	}
+	return rc.Flush()
+}
+
 // writeStreamEvent writes an event about the stream itself, with the id
 // given if any.
 func writeStreamEvent(rc *http.ResponseController, w io.Writer, id, name string, data any) error {

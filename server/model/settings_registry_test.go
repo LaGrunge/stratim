@@ -19,7 +19,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -275,56 +274,6 @@ func TestRepoVisibility(t *testing.T) {
 	server := new(ServerSettings)
 	server.Below(nil, &Repo{})
 	assert.Equal(t, Settings{}, server.Defaults, "what is of one repo is not left for the next")
-}
-
-// TestRepoPatchChanges: each field that is sent is set, and none else.
-func TestRepoPatchChanges(t *testing.T) {
-	is := ResolveSettings(new(ServerSettings).Below(nil, &Repo{}))
-	told, err := json.Marshal(NewAPIRepo(&Repo{ID: 1}, is, SettingForAdmins))
-	require.NoError(t, err)
-	patch := new(RepoPatch)
-	require.NoError(t, json.Unmarshal(told, patch))
-	changes := patch.Changes()
-	for _, of := range settings {
-		if of.spec.Section == sectionPulls { // not of API v1
-			assert.NotContains(t, changes, of.spec.Key)
-		} else {
-			assert.Contains(t, changes, of.spec.Key)
-		}
-	}
-
-	// each field alone sets its setting, and none else
-	v := reflect.ValueOf(patch).Elem()
-	fields := make(map[string]RepoPatch)
-	for i := range v.NumField() {
-		if field := v.Type().Field(i); field.Name != "Trusted" {
-			var alone RepoPatch
-			reflect.ValueOf(&alone).Elem().Field(i).Set(v.Field(i))
-			fields[field.Name] = alone
-		}
-	}
-	fields["Network"] = RepoPatch{Trusted: &TrustedConfigurationPatch{Network: new(true)}}
-	fields["Volumes"] = RepoPatch{Trusted: &TrustedConfigurationPatch{Volumes: new(true)}}
-	fields["Security"] = RepoPatch{Trusted: &TrustedConfigurationPatch{Security: new(true)}}
-	set := make(map[string]string)
-	for name, alone := range fields {
-		for key := range alone.Changes() {
-			set[name] += key
-		}
-	}
-	assert.Equal(t, map[string]string{
-		"Config": "config_file", "RequireApproval": "approval.required_for", "ApprovalAllowedUsers": "approval.never_for", "Timeout": "timeout_minutes",
-		"Visibility": "visibility", "AllowPull": "accept.pull_requests", "AllowDeploy": "accept.deployments",
-		"CancelPreviousPipelineEvents": "cancel_previous.events", "CancelPreviousDefaultBranch": "cancel_previous.default_branch",
-		"NetrcTrusted": "git_credentials.images", "Network": "trusted.network", "Volumes": "trusted.volumes", "Security": "trusted.security",
-		"ConfigExtensionEndpoint": "extensions.config.url", "ConfigExtensionExclusive": "extensions.config.only", "ConfigExtensionNetrc": "extensions.config.netrc",
-		"RegistryExtensionEndpoint": "extensions.registry.url", "RegistryExtensionNetrc": "extensions.registry.netrc",
-		"SecretExtensionEndpoint": "extensions.secrets.url", "SecretExtensionNetrc": "extensions.secrets.netrc",
-	}, set)
-
-	assert.Empty(t, new(RepoPatch).Changes())
-	patch = &RepoPatch{Timeout: new(int64(60)), Trusted: &TrustedConfigurationPatch{Volumes: new(true)}}
-	assert.Equal(t, SettingsPatch{TimeoutMinutes.Key(): []byte("60"), TrustedVolumes.Key(): []byte("true")}, patch.Changes())
 }
 
 // TestSettingsUnread: where what is stored cannot be read the repo is hidden, everything

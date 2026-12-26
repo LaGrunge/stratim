@@ -40,11 +40,9 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -61,22 +59,19 @@ import (
 func newTestRPC(t *testing.T, mockStore *store_mocks.MockStore, q queue.Queue) RPC {
 	t.Helper()
 
-	sched := scheduler.NewScheduler(t.Context(), mockStore, q, memory.New())
-	logs := logging.New()
+	sched := scheduler.NewScheduler(q)
 	return RPC{
 		store:     mockStore,
 		scheduler: sched,
-		logger:    logs,
-		end:       testWorkflowEnd(mockStore, sched, logs),
+		end:       testWorkflowEnd(mockStore, sched),
 	}
 }
 
 // testWorkflowEnd is the server's end of workflows, without metrics.
-func testWorkflowEnd(store store.Store, sched scheduler.Scheduler, logs logging.Log) pipeline.WorkflowEnd {
+func testWorkflowEnd(store store.Store, sched scheduler.Scheduler) pipeline.WorkflowEnd {
 	return pipeline.WorkflowEnd{
 		Store:     store,
 		Publisher: sched,
-		Logs:      logs,
 		Statuses:  server.Config.Services.Statuses,
 	}
 }
@@ -530,7 +525,7 @@ func TestRPCInit(t *testing.T) {
 		mockStore.On("PipelineStart", mock.Anything).Return(true, nil).Once()
 		// pipeline.UpdateWorkflowStatusToRunning -> WorkflowStart
 		mockStore.On("WorkflowStart", mock.Anything).Return(true, nil).Once()
-		// pubsub deferred -> WorkflowGetTree
+		// the deferred publishing -> WorkflowGetTree
 		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
 		// updateAgentLastWork -> AgentSeen
 		mockStore.On("AgentSeen", mock.Anything).Return(nil)
@@ -1015,19 +1010,19 @@ func TestRPCLog(t *testing.T) {
 	})
 
 	// The log store does not take the lines: the agent is told, and whether to
-	// send them again. They are shown live once it does not.
+	// send them again.
 	t.Run("log store errors", func(t *testing.T) {
 		for _, tc := range []struct {
-			name        string
-			err         error
-			code        codes.Code
-			full, shown bool
+			name string
+			err  error
+			code codes.Code
+			full bool
 		}{
-			{"stored", nil, codes.OK, false, true},
-			{"away", mysql.ErrInvalidConn, codes.Unavailable, false, false},
-			{"disk full", &os.PathError{Op: "write", Path: "1.json", Err: syscall.ENOSPC}, codes.Unavailable, true, false},
-			{"broken disk", &os.PathError{Op: "write", Path: "1.json", Err: syscall.EIO}, codes.Internal, false, true},
-			{"read-only disk", &os.PathError{Op: "open", Path: "1.json", Err: syscall.EROFS}, codes.Internal, false, true},
+			{"stored", nil, codes.OK, false},
+			{"away", mysql.ErrInvalidConn, codes.Unavailable, false},
+			{"disk full", &os.PathError{Op: "write", Path: "1.json", Err: syscall.ENOSPC}, codes.Unavailable, true},
+			{"broken disk", &os.PathError{Op: "write", Path: "1.json", Err: syscall.EIO}, codes.Internal, false},
+			{"read-only disk", &os.PathError{Op: "open", Path: "1.json", Err: syscall.EROFS}, codes.Internal, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				mockStore := store_mocks.NewMockStore(t)
@@ -1047,12 +1042,7 @@ func TestRPCLog(t *testing.T) {
 				mockLogStore.On("LogAppend", mock.Anything, mock.Anything, mock.Anything).Return(tc.err)
 
 				rpcInst := newTestRPC(t, mockStore, nil)
-				require.NoError(t, rpcInst.logger.Open(t.Context(), step.ID))
-				shown := make(logging.LogChan, 10)
 				ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-				tail, stop := context.WithCancelCause(ctx)
-				defer stop(nil)
-				go func() { _ = rpcInst.logger.Tail(tail, step.ID, shown) }()
 				for range 3 { // sent again
 					_, err := answerStoreErrors(ctx, nil, &grpc.UnaryServerInfo{}, func(ctx context.Context, _ any) (any, error) {
 						return nil, rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{{StepUUID: "step-uuid-123", Line: 0, Data: []byte("x")}})
@@ -1062,11 +1052,6 @@ func TestRPCLog(t *testing.T) {
 					assert.Equal(t, tc.code != codes.OK, is)
 					assert.Equal(t, tc.full, full)
 				}
-				if tc.shown {
-					assert.Eventually(t, func() bool { return len(shown) == 1 }, time.Second, time.Millisecond)
-				}
-				time.Sleep(20 * time.Millisecond)
-				assert.Len(t, shown, map[bool]int{true: 1}[tc.shown])
 			})
 		}
 	})
@@ -1629,11 +1614,6 @@ func TestLogOfDeleted(t *testing.T) {
 			rpcInst := newTestRPC(t, mockStore, nil)
 			queued := &recordedJobs{}
 			rpcInst.stepJobs = queued
-			require.NoError(t, rpcInst.logger.Open(t.Context(), step.ID))
-			shown := make(logging.LogChan, 10)
-			tail, stop := context.WithCancelCause(t.Context())
-			defer stop(nil)
-			go func() { _ = rpcInst.logger.Tail(tail, step.ID, shown) }()
 
 			batch := []*rpc.LogEntry{{StepUUID: step.UUID, Data: []byte("a")}, {StepUUID: step.UUID, Line: 1, Data: []byte("b")}}
 			require.NoError(t, stored.LogAppend(t.Context(), step, []*model.LogEntry{{StepID: step.ID, Data: []byte("a")}}))
@@ -1667,8 +1647,6 @@ func TestLogOfDeleted(t *testing.T) {
 				assert.Len(t, kept, 2, "the new attempt has its log")
 				return
 			}
-			time.Sleep(20 * time.Millisecond)
-			assert.Empty(t, shown)
 		})
 	}
 }

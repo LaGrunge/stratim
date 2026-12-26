@@ -478,7 +478,7 @@ func TestSettingsSchema(t *testing.T) {
 				for _, at := range section.Levels {
 					of, change := map[model.SettingsLevel]string{
 						model.SettingsRepo: fmt.Sprintf("/api/repos/%d", env.mine.ID), model.SettingsOrg: fmt.Sprintf("/api/orgs/%d", acme.ID), model.SettingsServer: "/api",
-					}[at.Level]+"/"+map[string]string{"crons": "cron"}[section.Key], http.MethodPost
+					}[at.Level]+"/", http.MethodPost
 					switch section.Key {
 					case "pull_requests", "builds", "access", "extensions":
 						of = map[model.SettingsLevel]string{
@@ -486,19 +486,24 @@ func TestSettingsSchema(t *testing.T) {
 						}[at.Level]
 						change = http.MethodPatch
 					case "crons":
+						of = fmt.Sprintf("/api/v2/repos/%d/crons", env.mine.ID)
 					default:
 						of += section.Key
 					}
 					for _, who := range people {
 						right, some := who.rights[at.Level]
 						name := fmt.Sprintf("%s of %s, %q", section.Key, at.Level, right)
-						sees := allowed(http.MethodGet, of, who.auth)
+						seen := of
+						if section.Key == "agents" && at.Level == model.SettingsOrg {
+							seen = fmt.Sprintf("/api/v2/orgs/%d/agents", acme.ID)
+						}
+						sees := allowed(http.MethodGet, seen, who.auth)
 						if i := slices.IndexFunc(schema.Settings, func(s model.SettingSpec) bool {
 							return s.Section == section.Key && s.Sees(at.Level, model.SettingForServerAdmins)
 						}); i >= 0 {
 							sees = strings.Contains(env.do(http.MethodGet, of, who.auth).Body.String(), `"`+schema.Settings[i].Key+`"`)
 						}
-						assert.Equal(t, some && at.See.Within(right), sees, "see %s: %s", name, of)
+						assert.Equal(t, some && at.See.Within(right), sees, "see %s: %s", name, seen)
 						assert.Equal(t, some && at.Change.Within(right), allowed(change, of, who.auth), "change %s: %s", name, of)
 					}
 				}

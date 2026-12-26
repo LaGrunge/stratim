@@ -169,7 +169,7 @@ func followCancel(ctx context.Context, store store.Store, end WorkflowEnd, repo 
 		end.endTakers(ctx, log.Logger, repo, killed)
 	}
 
-	err = publishCanceled(ctx, store, repo, killed)
+	err = publishCanceled(store, repo, killed)
 	if err == nil && !model.IsThereRunningStage(killed.Workflows) {
 		// no workflow's end may follow: they were pending, or none was made
 		end.endedWhole(log.Logger, killed.ID)
@@ -206,18 +206,16 @@ func stopFinalizers(ctx context.Context, store store.Store, end WorkflowEnd, rep
 			}
 		}
 	}
-	return publishCanceled(ctx, store, repo, pipeline)
+	return publishCanceled(store, repo, pipeline)
 }
 
-// publishCanceled tells the subscribers of a pipeline canceled.
-func publishCanceled(ctx context.Context, store store.Store, repo *model.Repo, pipeline *model.Pipeline) error {
+// publishCanceled tells the observers of a pipeline canceled.
+func publishCanceled(store store.Store, repo *model.Repo, pipeline *model.Pipeline) error {
 	var err error
 	if pipeline.Workflows, err = store.WorkflowGetTree(pipeline); err != nil {
 		return err
 	}
-	if err := server.Config.Services.Scheduler.PublishPipelineEvent(ctx, repo, pipeline); err != nil {
-		log.Error().Err(err).Msg("could not push pipeline status change to pubsub provider")
-	}
+	server.Config.Services.Scheduler.PublishPipelineEvent(repo, pipeline)
 	return nil
 }
 

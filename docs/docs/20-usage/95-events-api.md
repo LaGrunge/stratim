@@ -7,7 +7,7 @@ curl -N -H "Authorization: Bearer $TOKEN" \
   "$SERVER/api/v2/events?repo=owner/name&branch=main"
 ```
 
-The web UI keeps using `/api/stream/events`. The CLI follows a pipeline over this API with [`woodpecker-cli pipeline watch`](../40-cli/30-watch.md).
+The web UI lives by it, and the CLI follows a pipeline over this API with [`woodpecker-cli pipeline watch`](../40-cli/30-watch.md).
 
 :::warning
 API v2 is unstable until it is released: fields, routes and values may still change in ways that break clients. Every answer of it carries `X-Stratim-API-Stability: unstable`; see [Compatibility](#compatibility).
@@ -197,7 +197,7 @@ The condition is checked against the pipeline as it is when the request comes, s
         "duration_s": 31
       }
     ],
-    "url": "https://ci.example.com/repos/7/pipeline/345",
+    "url": "https://ci.example.com/r/owner/name/p/345",
     "commit_url": "https://github.com/owner/name/commit/4f1c…",
     "pull_request_url": "https://github.com/owner/name/pull/57"
   },

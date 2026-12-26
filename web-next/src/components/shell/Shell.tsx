@@ -102,6 +102,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </NavLink>
     );
   };
+  const toggle = narrow ? 'Widen the rail' : 'Narrow the rail';
   const rail = (
     <>
       <div className="brand">
@@ -140,8 +141,8 @@ export function Shell({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="btn sm icon quiet rail-toggle"
-            title={narrow ? 'Widen the rail' : 'Narrow the rail'}
-            aria-label={narrow ? 'Widen the rail' : 'Narrow the rail'}
+            title={toggle}
+            aria-label={toggle}
             aria-pressed={narrow}
             onClick={() => setRail(narrow ? 'wide' : 'narrow')}
             data-testid="rail-toggle"

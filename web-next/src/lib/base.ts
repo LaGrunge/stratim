@@ -15,8 +15,7 @@
 // Where the app and the API live. The production build is made with the base
 // /BASE_PATH/ and the Go server replaces the literal /BASE_PATH with its root
 // path (empty, or e.g. /ci) in index.html and the assets as it serves them,
-// so BASE_URL is the runtime base here: / or /ci/. The new UI owns the root;
-// the old one is at {root}/legacy/. Dev and fixture builds use the base /.
+// so BASE_URL is the runtime base here: / or /ci/. Dev and fixture builds use the base /.
 
 /** The base of the app, with a trailing slash: "/" or e.g. "/ci/". */
 export const APP_BASE: string = import.meta.env.BASE_URL;

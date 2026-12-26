@@ -32,32 +32,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// GetCron
-//
-//	@Summary	Get a cron job
-//	@Router		/repos/{repo_id}/cron/{cron} [get]
-//	@Produce	json
-//	@Success	200	{object}	Cron
-//	@Tags		Repository cron jobs
-//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		repo_id			path	int		true	"the repository id"
-//	@Param		cron			path	string	true	"the cron job id"
-func GetCron(c *gin.Context) {
-	repo := session.Repo(c)
-	id, err := strconv.ParseInt(c.Param("cron"), 10, 64)
-	if err != nil {
-		c.String(http.StatusBadRequest, "Error parsing cron id. %s", err)
-		return
-	}
-
-	cron, err := store.FromContext(c).CronFind(repo, id)
-	if err != nil {
-		handleDBError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, cron)
-}
-
 // RunCron
 //
 //	@Summary	Start a cron job now
@@ -143,30 +117,6 @@ func startCron(c *gin.Context, cron *model.Cron, request *model.RequestKey) (int
 		log.Error().Err(err).Str("repo", repo.FullName).Str("cron", cron.Name).Msg("cannot save that a cron ran")
 	}
 	return id, nil
-}
-
-// PostCron
-//
-//	@Summary	Create a cron job
-//	@Router		/repos/{repo_id}/cron [post]
-//	@Produce	json
-//	@Success	200	{object}	Cron
-//	@Tags		Repository cron jobs
-//	@Param		Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		repo_id			path	int			true	"the repository id"
-//	@Param		cronJob			body	CronPatch	true	"the new cron job"
-func PostCron(c *gin.Context) {
-	in := new(model.CronPatch)
-	if err := c.Bind(in); err != nil {
-		c.String(http.StatusBadRequest, "Error parsing request. %s", err)
-		return
-	}
-	cron, err := createCron(c, session.Repo(c), in)
-	if err != nil {
-		writeCronError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, cron)
 }
 
 // writeCronError answers a change of a cron that was refused, or failed.

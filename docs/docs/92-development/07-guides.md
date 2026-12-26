@@ -29,7 +29,7 @@ All official default images, are saved in [shared/constant/constant.go](https://
 ```sh
 ### build web component
 make vendor
-cd web/
+cd web-next/
 pnpm install --frozen-lockfile
 pnpm build
 cd ..

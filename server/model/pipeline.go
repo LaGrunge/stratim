@@ -401,12 +401,6 @@ type PipelineOptions struct {
 	Workflow  string            `json:"workflow,omitempty"` // only run this workflow and its hard dependencies
 } //	@name	PipelineOptions
 
-// WorkflowInfo describes a workflow a pipeline config would run, without its compiled config.
-type WorkflowInfo struct {
-	Name      string   `json:"name"`
-	DependsOn []string `json:"depends_on,omitempty"`
-} //	@name	WorkflowInfo
-
 type Release struct {
 	Title        string `json:"title,omitempty"`
 	IsPrerelease bool   `json:"is_prerelease,omitempty"`

@@ -30,12 +30,11 @@ local goStep(commands, extra={}) = ci.prepared(ci.withGo({ image: ci.images.gola
 local coverage = { outputs: { coverage: ci.kept('coverage') } };
 
 local steps = {
-  // the Go build embeds web/dist and web-next/dist; the tests need no UI
+  // the Go build embeds web-next/dist; the tests need no UI
   prepare: ci.prepare([
-    'mkdir -p web/dist/ web-next/dist/',
-    'echo "test" > web/dist/index.html',
+    'mkdir -p web-next/dist/',
     'echo "test" > web-next/dist/index.html',
-  ], ['web/dist', 'web-next/dist']) {
+  ], ['web-next/dist']) {
     // whenever a step after it runs
     when: { path: paths + onBlobs[0].path + ['.woodpecker/**'] },
   },

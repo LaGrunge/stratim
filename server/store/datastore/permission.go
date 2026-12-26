@@ -122,18 +122,6 @@ func checkPerm(perm *model.Perm) error {
 	return nil
 }
 
-// userPushOrAdminCondition return condition where user must have push or admin rights
-// if used make sure to have permission table ("perms") joined.
-//
-// It picks what is the user's own of all they may read, and lets them do nothing: so
-// it goes by the permission as it is stored, however old, as reading does. What lets
-// somebody act goes by perm.ToActBy.
-func userPushOrAdminCondition(userID int64) builder.Cond {
-	return builder.Eq{"perms.user_id": userID}.
-		And(builder.Eq{"perms.push": true}.
-			Or(builder.Eq{"perms.admin": true}))
-}
-
 func userIDAndRepoIDCond(perm *model.Perm) builder.Cond {
 	return builder.Eq{"user_id": perm.UserID, "repo_id": perm.RepoID}
 }

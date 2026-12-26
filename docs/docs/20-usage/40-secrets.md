@@ -89,7 +89,7 @@ However, if the same image appears several times in the list, the least privileg
 For example, an image without a tag will allow all tags, even if it contains another entry with a tag attached.
 :::
 
-![plugins filter](./secrets-plugins-filter.png)
+In the UI it is the field `Only for these images` of the secret.
 
 ## Which secrets hold
 

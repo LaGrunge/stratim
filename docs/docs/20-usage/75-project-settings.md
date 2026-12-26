@@ -2,8 +2,6 @@
 
 As the owner of a project in Woodpecker you can change project related settings via the web interface.
 
-![project settings](./project-settings.png)
-
 :::note
 Woodpecker's permission handling is linked to the forge. A user on your forge that has admin access to the repo will also get admin permissions for the repository in Woodpecker and can then change the settings here.
 :::

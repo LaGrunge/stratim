@@ -1,18 +1,14 @@
-// The web UI: install, lint, format, typecheck, test. And web-next, the new
-// UI: typecheck, format, unit tests, build and its size budgets, and the
-// Playwright tests of its pages (its Playwright speed budgets join CI in U4).
+// The web UI, web-next: typecheck, format, unit tests, build and its size
+// budgets, and the Playwright tests of its pages.
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 
-local onChange = { path: ci.config(std.thisFile) + ci.paths.web };
 // Each step installs the packages itself and needs nothing of another: they run
 // side by side, each in a folder of its own, and a restart runs only those that
 // failed. An install takes seconds, less than to bring one's node_modules.
 local install = 'pnpm install --frozen-lockfile';
-local step(name, command) = ci.pnpmStep(name, 'web/', [install, command], ci.alone { when: onChange });
-
-local onChangeNext = { path: ci.config(std.thisFile) + ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'] };
-local next(name, command) = ci.pnpmStep(name, 'web-next/', [install, command], ci.alone { when: onChangeNext });
+local onChange = { path: ci.config(std.thisFile) + ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'] };
+local next(name, command) = ci.pnpmStep(name, 'web-next/', [install, command], ci.alone { when: onChange });
 // Every file of tests/ but these, so that a new one runs without a word here:
 // budgets are timed, by perf-ui (perf.jsonnet), which fails by their measures
 // only: a test without one belongs in another file.
@@ -24,10 +20,6 @@ local e2eParts = 5;
   when: [s.when.pull_request(), s.when.push(['release/*'])],
 
   steps: [
-    step('lint', 'pnpm lint'),
-    step('format-check', 'pnpm format:check'),
-    step('typecheck', 'pnpm typecheck'),
-    step('test', 'pnpm test'),
     next('next-typecheck', 'pnpm typecheck'),
     next('next-format-check', 'pnpm format:check'),
     next('next-test', 'pnpm test'),
@@ -44,7 +36,7 @@ local e2eParts = 5;
       install,
       'pnpm build:fixtures',
       "scripts/e2e-part.sh %d %d '%s'" % [part, e2eParts, e2eFiles],
-    ]), ci.alone { directory: 'web-next/', when: onChangeNext })
+    ]), ci.alone { directory: 'web-next/', when: onChange })
     for part in std.range(1, e2eParts)
   ],
 }

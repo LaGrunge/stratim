@@ -305,7 +305,7 @@ func (m *madeRestart) replaced(ctx context.Context) (*model.Pipeline, error) {
 }
 
 func (m *madeRestart) start(ctx context.Context, items []*builder.Item, depStatus map[string]map[string]model.StatusValue) (*model.Pipeline, error) {
-	publishPipeline(ctx, m.pipeline, m.repo)
+	publishPipeline(m.pipeline, m.repo)
 	if m.pipeline.Status == model.StatusBlocked {
 		return m.pipeline, nil
 	}
@@ -396,7 +396,7 @@ func failUnstartedPipeline(ctx context.Context, store store.Store, pl *model.Pip
 	if pl.Workflows, err = store.WorkflowGetTree(pl); err != nil {
 		pl.Workflows = nil
 	}
-	publishPipeline(ctx, pl, repo)
+	publishPipeline(pl, repo)
 	return nil
 }
 

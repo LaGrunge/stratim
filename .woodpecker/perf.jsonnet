@@ -27,10 +27,9 @@ local base = ci.config(std.thisFile) + [ci.retryScript, 'scripts/perf-*.sh', 'to
 // onPull(paths): a pull request that changes one of paths, or the gates
 local onPull(paths) = [s.when.pull_request() + { path: base + paths }];
 
-// the dist directories the server embeds; the gates need no UI
+// the dist directory the server embeds; the gates need no UI
 local dummyWeb = ci.goStep('dummy-web', [
-  'mkdir -p web/dist/ web-next/dist/',
-  'echo "test" > web/dist/index.html',
+  'mkdir -p web-next/dist/',
   'echo "test" > web-next/dist/index.html',
 ]);
 

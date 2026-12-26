@@ -297,15 +297,13 @@ test('an organization of another forge opens by its forge too: its name may be o
   await expect(row(page, 31)).toContainText('attic');
 });
 
-test('the user has the agents next to the tokens, and one page of the old UI is left', async ({ page }) => {
+test('the user has the agents next to the tokens', async ({ page }) => {
   await page.goto('/settings/you/agents');
   await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveText([
     /^Tokens/,
     /^Agents/,
     /^Secrets/,
     /^Registries/,
-    // in the old UI
-    /^Language and theme/,
   ]);
 });
 

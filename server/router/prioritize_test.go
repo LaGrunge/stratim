@@ -27,7 +27,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -70,7 +69,7 @@ func TestPrioritizeRouteAdminOnly(t *testing.T) {
 			manager := manager_mocks.NewMockManager(t)
 			manager.EXPECT().ForgeFromRepo(repo).Return(forge_mocks.NewMockForge(t), nil)
 			server.Config.Services.Manager = manager
-			server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), s, q, memory.New())
+			server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 
 			e := gin.New()
 			e.Use(func(c *gin.Context) {

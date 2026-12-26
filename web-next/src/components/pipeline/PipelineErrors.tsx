@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The errors of a pipeline itself, as the old UI's "Parse errors" told them:
+// The errors of a pipeline itself:
 // why it did not run, and the warnings of its config.
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';

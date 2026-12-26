@@ -6,22 +6,6 @@ steps:
   - pnpm install --frozen-lockfile
   - pnpm build
   depends_on: []
-  directory: web/
-  image: docker.io/node:26-alpine
-  inputs: []
-  name: build-web
-  outputs:
-    dist:
-      keep: 3d
-      path: web/dist
-      when: success
-- commands:
-  - npx get-pnpm
-  - export PNPM_HOME='/root/.local/share/pnpm'
-  - export PATH="$PNPM_HOME/bin:$PATH"
-  - pnpm install --frozen-lockfile
-  - pnpm build
-  depends_on: []
   directory: web-next/
   image: docker.io/node:26-alpine
   inputs: []
@@ -58,7 +42,6 @@ steps:
   image: docker.io/techknowlogick/xgo:go-1.27.x
   inputs:
   - prepare/deps
-  - build-web/dist
   - build-web-next/dist
   name: cross-compile-server
   outputs:
@@ -79,7 +62,6 @@ steps:
   image: docker.io/golang:1.27
   inputs:
   - prepare/deps
-  - build-web/dist
   - build-web-next/dist
   name: build-tarball
   outputs:
@@ -161,7 +143,6 @@ when:
   event: pull_request
   path:
   - Makefile
-  - web/**
   - web-next/**
   - .woodpecker/retry.sh
   - .woodpecker/binaries.jsonnet

@@ -17,6 +17,7 @@ package router
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -33,7 +34,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/header"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/token"
-	"go.woodpecker-ci.org/woodpecker/v3/server/web"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // Load loads the router.
@@ -78,12 +79,10 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 	login := session.NewLoginRoutes(own)
 	e.Use(token.Refresh(login))
 
-	e.NoRoute(gin.WrapF(noRouteHandler))
+	e.NoRoute(noAPIRoute(server.Config.Server.RootPath+"/api"), gin.WrapF(noRouteHandler))
 
 	base := e.Group(server.Config.Server.RootPath)
 	{
-		login.Handle(base, http.MethodGet, "/web-config.js", web.Config)
-
 		login.Handle(base, http.MethodGet, "/logout", api.GetLogout)
 		login.Handle(base, http.MethodGet, "/authorize", api.HandleAuth)
 		login.Handle(base, http.MethodPost, "/authorize", api.HandleAuth)
@@ -100,6 +99,16 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 	}
 
 	return e, bots
+}
+
+// noAPIRoute answers a request to an address of the API that there is not, which the
+// web UI would take for one of its pages. The root is that of the API.
+func noAPIRoute(root string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if p := c.Request.URL.Path; p == root || strings.HasPrefix(p, root+"/") {
+			apiv2.Abort(c, view.Errorf(view.NotFound, "the API has no %s %s", c.Request.Method, p))
+		}
+	}
 }
 
 func setupSwaggerConfigAndRoutes(e *gin.Engine) {

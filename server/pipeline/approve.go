@@ -128,7 +128,7 @@ func Approve(ctx context.Context, store store.Store, blocked *model.Pipeline, re
 	}
 	approved.Workflows = workflows
 	setPipelineItemWorkflowIDs(items, workflows)
-	publishPipeline(ctx, &approved, repo)
+	publishPipeline(&approved, repo)
 
 	started, err := start(ctx, _forge, store, &approved, owner, repo, is, items)
 	if err != nil {

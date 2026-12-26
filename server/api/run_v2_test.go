@@ -155,7 +155,7 @@ func newRunEnv(t *testing.T) *runEnv {
 	server.Config.Services.Manager = manager
 
 	env.scheduler = scheduler_mocks.NewMockScheduler(t)
-	env.scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	env.scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 	env.scheduler.EXPECT().StartPipeline(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *model.Repo, _ *model.Pipeline, _ []*model.Task) error {
 			env.started++

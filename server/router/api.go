@@ -25,7 +25,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/debug"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
-	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -48,7 +47,6 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 		{
 			user.Use(session.MustUser())
 			user.GET("", api.GetSelf)
-			user.GET("/feed", api.GetFeed)
 			// a personal token is made and reset in a web browser only
 			user.POST("/token", session.MustSession(), api.PostToken)
 			user.DELETE("/token", session.MustSession(), api.DeleteToken)
@@ -78,7 +76,6 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			{
 				orgBase.Use(session.SetOrg())
 				orgBase.Use(session.MustOrg())
-				orgBase.GET("/permissions", api.GetOrgPermissions)
 				orgBase.GET("", session.MustOrgMember(false), api.GetOrg)
 
 				org := orgBase.Group("")
@@ -100,7 +97,6 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 					org.DELETE("/registries/:registry", api.DeleteOrgRegistry)
 
 					if !server.Config.Agent.DisableUserRegisteredAgentRegistration {
-						org.GET("/agents", api.GetOrgAgents)
 						org.POST("/agents", api.PostOrgAgent)
 						org.GET("/agents/:agent_id", api.GetOrgAgent)
 						org.PATCH("/agents/:agent_id", api.PatchOrgAgent)
@@ -114,14 +110,10 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 		{
 			repo.GET("/lookup/*repo_full_name", session.SetRepo(), session.SetPerm(), session.MustPull, api.LookupRepo)
 			repo.POST("", session.MustUser(), api.PostRepo)
-			repo.GET("", session.MustAdmin(), api.GetAllRepos)
-			repo.POST("/repair", session.MustAdmin(), api.RepairAllRepos)
 			repoBase := repo.Group("/:repo_id")
 			{
 				repoBase.Use(session.SetRepo())
 				repoBase.Use(session.SetPerm())
-
-				repoBase.GET("/permissions", api.GetRepoPermissions)
 
 				repo := repoBase.Group("")
 				{
@@ -129,15 +121,10 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 
 					repo.GET("", api.GetRepo)
 
-					repo.GET("/branches", api.GetRepoBranches)
-					repo.GET("/pull_requests", api.GetRepoPullRequests)
-
 					repo.GET("/pipelines", api.GetPipelines)
 					repo.POST("/pipelines", session.MustPush, api.CreatePipeline(keys))
-					repo.GET("/workflows", session.MustPush, api.GetRepoWorkflows)
 					repo.DELETE("/pipelines/:pipeline_number", session.MustRepoAdmin(), session.SetPipeline(), api.DeletePipeline)
 					repo.GET("/pipelines/:pipeline_number", api.GetPipeline)
-					repo.GET("/pipelines/:pipeline_number/config", session.SetPipeline(), api.GetPipelineConfig)
 					repo.GET("/pipelines/:pipeline_number/metadata", session.MustPush, session.SetPipeline(), api.GetPipelineMetadata)
 
 					// requires push permissions
@@ -170,14 +157,11 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 
 					// requires push permissions
 					repo.GET("/cron", session.MustPush, api.GetCronList)
-					repo.POST("/cron", session.MustPush, api.PostCron)
-					repo.GET("/cron/:cron", session.MustPush, api.GetCron)
 					repo.POST("/cron/:cron", session.MustPush, api.RunCron(keys))
 					repo.PATCH("/cron/:cron", session.MustPush, api.PatchCron)
 					repo.DELETE("/cron/:cron", session.MustPush, api.DeleteCron)
 
 					// requires admin permissions
-					repo.PATCH("", session.MustRepoAdmin(), api.PatchRepo)
 					repo.DELETE("", session.MustRepoAdmin(), api.DeleteRepo)
 					repo.POST("/chown", session.MustRepoAdmin(), api.ChownRepo)
 					repo.POST("/repair", session.MustRepoAdmin(), api.RepairRepo)
@@ -262,7 +246,6 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 		}
 
 		login.Handle(apiBase, http.MethodGet, "/forges", api.GetForges)
-		apiBase.GET("/forges/:forge_id", api.GetForge)
 		forgeBase := apiBase.Group("/forges")
 		{
 			forgeBase.Use(session.MustAdmin())
@@ -274,17 +257,6 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 		apiBase.GET("/signature/public-key", api.GetSignaturePublicKey)
 
 		own.Handle(apiBase, http.MethodPost, "/hook", api.PostHook)
-
-		stream := apiBase.Group("/stream")
-		{
-			stream.Use(middleware.LongLived)
-			stream.GET("/logs/:repo_id/:pipeline/:step_id",
-				session.SetRepo(),
-				session.SetPerm(),
-				session.MustPull,
-				api.LogStreamSSE)
-			stream.GET("/events", api.EventStreamSSE)
-		}
 
 		v2 := apiBase.Group("/v2")
 		v2.Use(middleware.ServerTiming(time.Now))
@@ -302,7 +274,6 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			ForgeOf:   forgeOf,
 			Host:      server.Config.Server.Host,
 			Board:     server.Config.Services.Board,
-			OldUI:     func() bool { return !links.NextServed() },
 			Memberships: func(user *model.User, org string) (*model.OrgPerm, time.Time, bool) {
 				return server.Config.Services.Membership.Known(user, org)
 			},
