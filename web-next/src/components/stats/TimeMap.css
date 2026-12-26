@@ -51,7 +51,11 @@
   .stats .tm-h nav {
     display: contents;
   }
-  .stats :is(nav + *, .tm-b + .tm-b, .tm-w + b)::before {
+  /* by name: with nav + * the whole screen has its styles worked out anew when the ways out come */
+  .stats .tm-h nav + .tm-w::before,
+  .stats .tm-h nav + b::before,
+  .stats .tm-b + .tm-b::before,
+  .stats .tm-w + b::before {
     content: '/';
     /* not a part of the name of a button */
     content: '/' / '';
@@ -368,7 +372,8 @@
       flex: 1 0 100%;
       gap: 8px;
     }
-    .stats nav + *::before {
+    .stats .tm-h nav + .tm-w::before,
+    .stats .tm-h nav + b::before {
       content: none;
     }
     .stats .tm-h.in {
