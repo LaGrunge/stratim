@@ -31,6 +31,8 @@ export function Logo() {
     <button
       type="button"
       className="logo"
+      // an ornament: the keys go past it
+      tabIndex={-1}
       aria-label="Flap the wings of the Stratim bird"
       onPointerEnter={() => still() || void read().catch(none)}
       onClick={() => still() || void read().then(setBird, none)}
