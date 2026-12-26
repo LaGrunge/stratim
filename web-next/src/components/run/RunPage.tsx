@@ -318,7 +318,8 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
   const only = form.vars.filter((v) => v.name && unsaid(v, base)).map((v) => v.name);
   const address = only.length ? undefined : searchOf(form, base, from);
   const loses = useRef(false);
-  useEffect(() => void (loses.current = only.length > 0));
+  // without the right to start there is no form to stay in, and what was sent is not lost
+  useEffect(() => void (loses.current = only.length > 0 && status !== 403 && !starting));
   const started = useRef(false);
   const asksToLeave = useCallback(() => loses.current && !started.current, []);
   const leaving = useBlocker({

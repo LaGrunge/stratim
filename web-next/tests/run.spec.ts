@@ -357,6 +357,22 @@ test('a value that is not in the address is asked about before the form is left,
   await expect(page).toHaveURL(/\/settings\/secrets$/);
 });
 
+test('who may no longer start leaves without a question', async ({ page }) => {
+  await page.goto(RUN);
+  await told(page, 4);
+  await page.route('**/pipelines/preview', (r) =>
+    r.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'no push access' } } }),
+  );
+  await page.getByTestId('run-add').click();
+  await expect(page.getByLabel('Name').last()).toBeFocused();
+  await page.keyboard.type('MY_TOKEN');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('hush');
+  await expect(page.getByTestId('run-start')).toHaveCount(0);
+  await page.getByRole('main').getByRole('link').first().click();
+  await expect(page).not.toHaveURL(/\/run(\?|$)/);
+});
+
 test('what looks like a secret is in no address, history entry or link that is copied', async ({ page }) => {
   await page.addInitScript(() => {
     const seen: string[] = [];
