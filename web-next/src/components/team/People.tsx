@@ -21,7 +21,8 @@ import { nobodyWhy, type Person } from '../../lib/model/team';
 import { waitedFor } from '../../lib/model/teamRows';
 import { Icon } from '../glyphs';
 import { Details, PullsDetails } from './Details';
-import { BOTS, Dots, Face, Hole, Name, NOBODY, Token, WaitToken, type ViewProps } from './parts';
+import { Face, Hole } from '../Names';
+import { BOTS, Dots, Name, NOBODY, Token, WaitToken, type ViewProps } from './parts';
 
 /** From here on one number stands for the rest of them. */
 const SHOWN = 4;

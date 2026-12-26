@@ -136,9 +136,9 @@ test('when the new pipeline comes to a list by itself, nothing is to be pressed 
   await page.goto('/');
   const row = page.getByTestId('pull-3301');
   await row.getByTestId('restart-failed').click();
-  await expect(row).toContainText(/Running|Waiting/);
-  await expect(row.getByTestId('restart-again')).toHaveCount(0);
-  await expect(row.getByRole('alert')).toHaveCount(0);
+  // no move of theirs any more: it waits for CI
+  await expect(page.getByTestId('waits-for').locator('.wl', { hasText: '#3301' })).toBeVisible();
+  await expect(row).toHaveCount(0);
   await page.goto(REPO + '/pull/3312');
   lost.sent.length = 0;
   await page.getByTestId('pull-restart').click();
@@ -185,7 +185,9 @@ for (const width of [1440, 360]) {
     const sent = page.waitForRequest((r) => r.url().endsWith('/restart'));
     await row.getByTestId('restart-again').click();
     expect((await sent).headers()['idempotency-key']).not.toBe('k');
-    await expect(row.getByTestId('restarted')).toBeVisible();
+    // it runs: what it waits for is CI
+    await expect(page.getByTestId('waits-for').locator('.wl', { hasText: '#3301' })).toBeVisible();
+    await expect(row).toHaveCount(0);
   });
 
   test(`a row that was refused tells why, at ${width}`, async ({ page }) => {

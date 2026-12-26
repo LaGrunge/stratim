@@ -36,13 +36,14 @@ function turn(p: PullView, group: string, since: string | undefined, owner?: str
   const role = ROLE[group] ?? 'author';
   const owed = (p.reviewers ?? []).filter((r) => r.task).map((r) => r.login);
   const movers = { author: p.author_bot || !p.author ? [] : [p.author], reviewer: owed, main_owner: [owner!] }[role];
-  const orphan = role === 'author' && !movers?.length ? (p.author_bot ? 'bot_author' : 'no_author') : undefined;
+  const authors = role === 'author' || group === 'dnm' || group === 'ci_only';
+  const orphan = authors && p.author_bot ? 'bot_author' : authors && !p.author ? 'no_author' : undefined;
   return {
     group,
     mover_role: role,
     movers: movers?.length ? movers : undefined,
     waiting_since: since,
-    orphan: group === 'dnm' ? 'parked' : orphan,
+    orphan: orphan ?? (group === 'dnm' ? 'parked' : undefined),
     reviews: p.reviews ?? 'read',
   };
 }
@@ -83,12 +84,29 @@ export function withTurn(p: PullView): PullView {
   return { ...q, ...turn(q, group, p.since) };
 }
 
-/** In how many the user owes a review or has the move, as the server counts them (server/pulls/moves.go). */
-export const movesIn = (pulls: readonly PullView[]): number =>
-  pulls.filter(
-    (p) =>
-      p.reviewers?.some((r) => r.task && r.login === ME) || (p.mover_role !== 'main_owner' && p.movers?.includes(ME)),
-  ).length;
+const moveOf = (p: PullView, login: string) =>
+  p.reviewers?.some((r) => r.task && r.login === login) || (p.mover_role !== 'main_owner' && p.movers?.includes(login));
+
+/** What the server tells of all in scope, whatever is asked for (server/view/pulls.go). */
+export const toldOf = (pulls: readonly PullView[]) => {
+  const count = (is: (p: PullView) => unknown) => pulls.filter(is).length;
+  const part = (n: number) => n || undefined;
+  return {
+    moves: count((p) => moveOf(p, ME)),
+    nobody: part(count((p) => p.orphan)),
+    reviews_unread: part(count((p) => p.reviews === 'unread')),
+    reviews_unsupported: part(count((p) => p.reviews === 'unsupported')),
+  };
+};
+
+/** Those of an author, or that a person has to do with; all when neither is asked for. */
+export const askedFor = (author: string, person: string) => (p: PullView) =>
+  (!author || p.author === author) &&
+  (!person ||
+    p.author === person ||
+    p.movers?.includes(person) ||
+    moveOf(p, person) ||
+    p.unanswered?.some((r) => r.login === person));
 
 /** Who takes part in the pull requests of the other fixtures. */
 const PEOPLE = ['anna', 'denis', 'drrtuy', 'kchen', ME, 'roman', 'rsergeev', 'susil'];
@@ -102,7 +120,9 @@ export type TeamMode =
   | 'partial' // some are not
   | 'ci' // a forge that does not tell of reviews
   | 'none' // nothing is open
-  | 'alone'; // one person
+  | 'alone' // one person
+  | 'moves' // the user has every kind of move
+  | 'calm'; // nothing is the user's to do
 let mode: TeamMode | undefined;
 /** After the change a test waits for: one review given, another asked for. */
 let changed = false;
@@ -132,6 +152,11 @@ interface Made {
   owner?: string;
   /** beside its group */
   also?: string[];
+  into?: string;
+  branch?: string;
+  /** open threads, and who asked */
+  threads?: number;
+  asked?: string[];
 }
 const review = (...logins: string[]) => logins.map((login) => ({ login, task: 'review' as const }));
 const said = (login: string, state = 'approved') => ({ login, state });
@@ -511,8 +536,288 @@ const DENSE: Made[] = CROWD.map((p, i) => {
   };
 });
 
+/** Every kind of move of the user, whom they wait for, and others. */
+const MOVES: Made[] = [
+  // the user's own
+  {
+    repo: COL,
+    n: 5121,
+    title: 'MCOL-5722 Spill window frames to disk past the memory limit',
+    author: ME,
+    ci: RED,
+    group: 'ready_red',
+    since: 5,
+    branch: 'window-spill',
+    cause: ['mtr: columnstore/basic', 'columnstore/basic.window_frames [ fail ], result mismatch'],
+    revs: review('oskar-lind').map((r) => ({ login: r.login })),
+  },
+  {
+    repo: STR,
+    n: 223,
+    title: 'feat(mcp): wait for one step of a pipeline',
+    author: ME,
+    ci: OK,
+    group: 'awaiting_author',
+    since: 26,
+    branch: 'mcp-wait-step',
+    threads: 3,
+    also: ['behind'],
+    revs: [said('ines-corte', 'changes_requested'), said('astrid-vale')],
+    asked: ['ines-corte'],
+  },
+  {
+    repo: COL,
+    n: 5113,
+    title: 'MCOL-5713 Vectorised IN lists on short strings',
+    author: ME,
+    ci: OK,
+    group: 'conflicts',
+    since: 4 * D + 5,
+    branch: 'in-lists-simd',
+    revs: [said('dagny')],
+  },
+  {
+    repo: COL,
+    n: 5109,
+    title: 'MCOL-5698 Push LIMIT below the exchange',
+    author: ME,
+    ci: OK,
+    group: 'reviewers_silent',
+    since: 8 * D + 2,
+    branch: 'limit-pushdown',
+    revs: review('oskar-lind'),
+  },
+  {
+    repo: STR,
+    n: 221,
+    title: 'feat(api): artifacts by path',
+    author: ME,
+    ci: OK,
+    group: 'approved_merge',
+    since: 3,
+    branch: 'artifacts-by-path',
+    revs: [said('astrid-vale')],
+  },
+  {
+    repo: COL,
+    n: 5116,
+    title: 'MCOL-5715 Count the row groups a filter skipped',
+    author: ME,
+    ci: 'running',
+    group: 'in_progress',
+    since: 0.4,
+    branch: 'skipped-groups',
+  },
+  {
+    repo: STR,
+    n: 225,
+    title: 'perf(store): one query for the open pull requests',
+    author: ME,
+    ci: OK,
+    group: 'awaiting_review',
+    since: 28,
+    branch: 'pulls-one-query',
+    revs: review('yuki-arai', 'tomasz-bir'),
+  },
+  {
+    repo: COL,
+    n: 5118,
+    title: 'MCOL-5716 Tell a full disk apart from a lost one',
+    author: ME,
+    ci: OK,
+    group: 'awaiting_review',
+    since: 6,
+    branch: 'full-disk',
+    revs: review('oskar-lind'),
+  },
+  // reviews the user owes
+  {
+    repo: COL,
+    n: 5104,
+    title: 'MCOL-5690 Cost of a cross-engine join by sampled rows',
+    author: 'jonas-wilde',
+    ci: OK,
+    group: 'reviewers_silent',
+    since: 3 * D + 6,
+    branch: 'join-cost-sample',
+    revs: [{ login: ME, task: 're_review', state: 'changes_requested' }],
+  },
+  {
+    repo: COL,
+    n: 5126,
+    title: 'MCOL-5725 Dictionary pages by column family',
+    author: 'dagny',
+    ci: OK,
+    group: 'awaiting_review',
+    since: 30,
+    branch: 'dict-pages',
+    revs: review(ME, 'kavya-rn'),
+  },
+  {
+    repo: STR,
+    n: 217,
+    title: 'fix(agent): stop the log upload on a lost lease',
+    author: 'astrid-vale',
+    ci: OK,
+    group: 'awaiting_review',
+    since: 4,
+    branch: 'lost-lease',
+    revs: review(ME),
+  },
+  // the others
+  {
+    repo: COL,
+    n: 5098,
+    title: 'MCOL-5671 Fix decimal scale in UNION ALL',
+    author: 'emeka-obi',
+    ci: RED,
+    group: 'ready_red',
+    since: 3 * D + 4,
+    branch: 'union-scale',
+    also: ['open_threads'],
+    threads: 1,
+    cause: ['gtest', 'DecimalUnion.ScaleKept failed at tests/decimal_union.cpp:141'],
+    revs: [said('dagny', 'commented')],
+  },
+  {
+    repo: COL,
+    n: 5125,
+    title: 'MCOL-5724 Aggregate pushdown over UNION ALL',
+    author: 'kavya-rn',
+    ci: RED,
+    group: 'main_red',
+    since: 5,
+    owner: ME,
+    branch: 'agg-union',
+    cause: ['mtr: columnstore/devregression', 'devregression.mcs7224_regr_avgx [ fail ], result mismatch'],
+    revs: [],
+  },
+  {
+    repo: COL,
+    n: 5102,
+    title: 'MCOL-5702 Spill hash aggregates to disk by partition',
+    author: 'dagny',
+    ci: OK,
+    group: 'reviewers_silent',
+    since: 6 * D + 2,
+    branch: 'agg-spill',
+    revs: review('oskar-lind', 'tomasz-bir'),
+  },
+  {
+    repo: STR,
+    n: 214,
+    title: 'feat(queue): fair share between repositories',
+    author: 'yuki-arai',
+    ci: OK,
+    group: 'awaiting_review',
+    since: 30,
+    branch: 'fair-share',
+    revs: [{ login: 'oskar-lind', task: 're_review', state: 'changes_requested' }, said('astrid-vale')],
+  },
+  {
+    repo: STR,
+    n: 212,
+    title: 'refactor(store): one place that writes a step',
+    author: 'jonas-wilde',
+    ci: OK,
+    group: 'conflicts',
+    since: 5 * D,
+    branch: 'one-writer',
+    revs: [said('yuki-arai')],
+  },
+  {
+    repo: COL,
+    n: 5099,
+    title: 'MCOL-5660 Report the row group size in calGetStats()',
+    author: 'benoit-k',
+    ci: OK,
+    group: 'approved_behind',
+    since: 9,
+    branch: 'rowgroup-stats',
+    into: 'stable-23.02',
+    revs: [said('dagny')],
+  },
+  {
+    repo: COL,
+    n: 5107,
+    title: 'MCOL-5688 Keep min and max of an extent through a bulk import',
+    author: 'kavya-rn',
+    ci: 'none',
+    group: 'awaiting_review',
+    since: 20,
+    also: ['ci_outdated'],
+    branch: 'extent-minmax',
+    revs: review('ines-corte'),
+  },
+  {
+    repo: COL,
+    n: 5106,
+    title: 'MCOL-5697 A shorter lock on the extent map',
+    author: 'ines-corte',
+    ci: OK,
+    group: 'no_reviewer',
+    since: 2 * D + 1,
+    branch: 'em-lock',
+  },
+  {
+    repo: STR,
+    n: 219,
+    title: 'perf(ui): draw only the rows in view',
+    author: 'oskar-lind',
+    ci: 'running',
+    group: 'in_progress',
+    since: 0.2,
+    branch: 'virtual-rows',
+    revs: [said('yuki-arai')],
+  },
+  {
+    repo: STR,
+    n: 205,
+    title: 'feat(cli): follow several pipelines',
+    author: 'yuki-arai',
+    draft: true,
+    ci: OK,
+    group: 'draft_green',
+    since: 4 * D,
+    branch: 'cli-follow',
+  },
+  {
+    repo: COL,
+    n: 5094,
+    title: 'WIP MCOL-5644 Another join order',
+    author: 'benoit-k',
+    ci: OK,
+    group: 'dnm',
+    since: 80,
+    branch: 'join-order',
+  },
+  {
+    repo: STR,
+    n: 218,
+    title: 'chore(deps): update vite to 8.4.1',
+    author: 'renovate[bot]',
+    bot: true,
+    ci: OK,
+    group: 'no_reviewer',
+    since: 3 * D + 1,
+    branch: 'renovate/vite',
+  },
+];
+/** The same, and nothing of it the user's to do. */
+const CALM: Made[] = MOVES.filter((p) => ![5121, 223, 5113, 5109, 221, 5118].includes(p.n)).map((p) =>
+  p.owner
+    ? { ...p, group: 'ready_red', owner: undefined }
+    : p.revs?.some((r) => r.login === ME)
+      ? { ...p, revs: review(p.n === 217 ? 'yuki-arai' : 'ines-corte') }
+      : p,
+);
+
 function made(m: TeamMode): Made[] {
   switch (m) {
+    case 'moves':
+      return MOVES;
+    case 'calm':
+      return CALM;
     case 'none':
       return [];
     case 'crowd':
@@ -570,7 +875,7 @@ function view(p: Made, now: number, picture: (login: string) => string | undefin
               workflow: 'test',
               workflow_id: 1,
               status: RED,
-              cause: { kind: 'test', title: p.cause[1], confidence: 'high' },
+              cause: { kind: /^(mtr|gtest)/.exec(p.cause[0])?.[0] ?? 'test', title: p.cause[1], confidence: 'high' },
             },
           ],
         };
@@ -585,8 +890,8 @@ function view(p: Made, now: number, picture: (login: string) => string | undefin
     author_avatar: picture(p.author),
     author_bot: p.bot,
     draft: !!p.draft,
-    source_branch: 'feat/' + p.n,
-    target_branch: 'main',
+    source_branch: p.branch ?? 'feat/' + p.n,
+    target_branch: p.into ?? 'main',
     head_sha: 'abcdef0',
     url: `https://github.com/${p.repo}/pull/${p.n}`,
     created_at: at,
@@ -596,7 +901,8 @@ function view(p: Made, now: number, picture: (login: string) => string | undefin
     attempt: head ? 1 : 0,
     head,
     workflows: [],
-    threads_open: p.group === 'awaiting_author' ? 2 : 0,
+    mergeable: p.group === 'approved_merge' ? 'yes' : undefined,
+    threads_open: p.threads ?? (p.group === 'awaiting_author' ? 2 : 0),
     reviewers: known
       ? p.revs?.map((r) => ({
           ...r,
@@ -613,7 +919,9 @@ function view(p: Made, now: number, picture: (login: string) => string | undefin
     also: p.also,
     unanswered:
       p.group === 'awaiting_author'
-        ? p.revs?.map((r) => ({ login: r.login, avatar: picture(r.login), since: at }))
+        ? p.revs
+            ?.filter((r) => !p.asked || p.asked.includes(r.login))
+            .map((r) => ({ login: r.login, avatar: picture(r.login), since: at }))
         : undefined,
   };
 }
@@ -622,6 +930,7 @@ function view(p: Made, now: number, picture: (login: string) => string | undefin
 export function teamPulls(
   repos: ReadonlySet<string>,
   author: string,
+  person: string,
   numbers: readonly number[],
   now: number,
   eventId: number,
@@ -652,9 +961,9 @@ export function teamPulls(
   const counts = { fix_ci: 0, rerun_ci: 0, approve: 0, running: 0, green: 0, total: every.length };
   for (const p of every) counts[p.bucket as keyof typeof counts]++;
   return {
-    items: every.filter((p) => (!author || p.author === author) && (!numbers.length || numbers.includes(p.number))),
+    items: every.filter((p) => askedFor(author, person)(p) && (!numbers.length || numbers.includes(p.number))),
     counts,
-    moves: movesIn(every),
+    ...toldOf(every),
     event_id: eventId,
     reviewers_silent_after_s: 2 * 86_400,
   };

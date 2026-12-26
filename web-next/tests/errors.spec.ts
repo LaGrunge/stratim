@@ -163,12 +163,9 @@ test('Actions: a head its config stopped offers its error, and r restarts nothin
   });
   await page.goto('/');
   const row = page.getByTestId('pull-3999');
-  await expect(row.getByTestId('open-error')).toHaveText('Open error');
+  await expect(row.getByTestId('open-error')).toHaveText('Fix CI');
   await expect(row.getByTestId('pull-error')).toContainText(SECRET);
-  // the first row after the one to approve, by the keys
-  await page.locator('[data-bucket="held"]').waitFor();
-  await page.keyboard.press('j');
-  await page.keyboard.press('j');
+  while (!(await row.evaluate((e) => e.classList.contains('sel')))) await page.keyboard.press('j');
   await expect(page.locator('.pr.sel')).toHaveAttribute('data-testid', 'pull-3999');
   await page.keyboard.press('r');
   await page.waitForTimeout(500);
@@ -180,10 +177,7 @@ test('Actions: a head in which no workflow ran, without an error, restarts all o
   await page.goto('/');
   const row = page.getByTestId('pull-3999');
   await expect(row.getByTestId('restart-failed')).toHaveText(/^\s*Restart$/);
-  // the first row after the one to approve, by the keys
-  await page.locator('[data-bucket="held"]').waitFor();
-  await page.keyboard.press('j');
-  await page.keyboard.press('j');
+  while (!(await row.evaluate((e) => e.classList.contains('sel')))) await page.keyboard.press('j');
   await expect(page.locator('.pr.sel')).toHaveAttribute('data-testid', 'pull-3999');
   const post = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/restart'));
   await page.keyboard.press('r');

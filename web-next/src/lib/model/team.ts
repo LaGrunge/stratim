@@ -47,7 +47,7 @@ export interface Wait extends Stand {
   /**
    * person: on is who; admin: whoever may approve a run; ci: it runs; unread:
    * what it waits for is not known yet; nobody: nobody will move it; rest: it
-   * waits for nothing that is known
+   * waits for nothing that is known here
    */
   kind: 'person' | 'admin' | 'ci' | 'unread' | 'nobody' | 'rest';
   on?: Person;
@@ -116,7 +116,7 @@ const UNREVIEWED: Record<string, string> = {
   approved_blocked: 'no review is required here, but a rule of its base wants more',
   approved_merge: 'green, no review is required',
 };
-const NO_RUN: Own = ['warn', 'sort', 'Run CI', 'to run', 'no run on its head commit'];
+const NO_RUN: Own = ['warn', 'sort', 'Run CI', 'to run', 'no build of this commit'];
 const MAIN: Own = ['bad', 'fix', 'Fix the base', 'to fix', 'its base branch is red'];
 
 function ownOf(p: PullView): Own {
@@ -184,6 +184,21 @@ export function moveOf(p: PullView): Move {
 /** Why it is their move, in words. */
 export const whyOf = (p: PullView): string =>
   p.mover_role === 'author' || p.mover_role === 'main_owner' ? ownOf(p)[4] : '';
+
+const ALSO: Record<string, string> = {
+  open_threads: 'open threads',
+  conflicts: 'conflict',
+  behind: 'behind',
+  no_reviewer: 'no reviewer',
+  base_gone: 'its base is gone',
+  dormant: 'author silent',
+  do_not_merge: 'do not merge',
+  ci_outdated: 'Run CI',
+};
+
+/** What stands in its way besides the move, in words. */
+export const alsoOf = (p: PullView): string[] =>
+  (p.also ?? []).flatMap((t) => (ALSO[t] && !(t === 'ci_outdated' && whyOf(p) === NO_RUN[4]) ? ALSO[t] : []));
 
 /**
  * Whether its author has been silent for weeks: told as its group, or beside
@@ -284,7 +299,12 @@ export function teamOf(
         });
 
     if (p.mover_role === 'admin') waits('admin', 'to approve');
-    else if (p.mover_role !== 'reviewer')
+    else if (p.mover_role === 'reviewer') {
+      // the move is theirs, also were no task told
+      for (const login of p.movers ?? [])
+        if (!p.reviewers?.some((r) => r.task && !r.team && personKey(r.login) === personKey(login)))
+          person(login).moves.push({ ...moveOf(p), words: 'to review' });
+    } else
       for (const login of p.movers ?? []) {
         const who = person(login);
         const [tone, slot, verb, words] = ownOf(p);
@@ -292,10 +312,11 @@ export function teamOf(
         if (who !== author) waits('person', p.mover_role === 'main_owner' ? 'fix the base' : 'move', who);
       }
 
-    if (!p.group || p.group === 'reviews_unread') waits('unread');
+    // first of all, as the server counts them
+    if (p.orphan) waits('nobody');
+    else if (!p.group || p.group === 'reviews_unread') waits('unread');
     else if (p.group === 'in_progress') waits('ci');
-    else if (p.orphan && p.orphan !== 'parked') waits('nobody');
-    else if (p.mover_role === 'none') waits('rest');
+    else if (!p.movers?.length && p.mover_role !== 'admin') waits('rest');
   }
 
   const all = [...by.values()];
@@ -403,4 +424,21 @@ export function waitsByPull(waits: readonly Wait[]): Wait[][] {
     else by.set(w.p, [w]);
   }
   return [...by.values()];
+}
+
+export const idOf = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`;
+
+const TO: Record<string, string> = {
+  review: 'to review',
+  're-review': 'to review again',
+  answer: 'to answer',
+  'fix the base': 'to fix the base',
+  move: 'to move it',
+};
+
+/** Who is to do what about one pull request, each thing once with everybody it is waited for of. */
+export function tasksOf(waits: readonly Wait[]): { to: string; who: Person[] }[] {
+  const by = new Map<string, Set<Person>>();
+  for (const { on, what } of waits) if (on) by.set(what, (by.get(what) ?? new Set()).add(on));
+  return [...by].map(([what, who]) => ({ to: TO[what] ?? what, who: [...who] }));
 }

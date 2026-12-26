@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-/* Actions (mockup F2/actions): moves by kind, the heads and the latest pipelines beside them. */
+/* Actions: whose move it is at the left, whom the user waits for and the heads at the right. */
 @layer components {
   .act {
     display: flex;
@@ -26,20 +26,11 @@
     color: var(--gold-ink);
     font-weight: 650;
   }
-  .act .act-hd .who {
-    margin-left: 10px;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 32px;
-    padding: 0 12px 0 6px;
-    border: 1px solid var(--line2);
-    border-radius: 8px;
-    color: var(--ink);
-    font-weight: 600;
-  }
   .act .act-cols {
-    grid-template-columns: minmax(0, 1fr) clamp(330px, 26vw, 480px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .act .act-cols:has(> .act-r) {
+    grid-template-columns: minmax(0, 1fr) clamp(330px, 27.8vw, 480px);
   }
   .act .act-l {
     container-type: inline-size;
@@ -61,12 +52,23 @@
     background: var(--s1);
     color: var(--ink2);
   }
+  .act .act-empty .btn {
+    margin-left: auto;
+    flex: none;
+  }
+  .act .act-empty .lnk {
+    display: table;
+    margin-top: 4px;
+  }
   .act .act-empty b {
     color: var(--ink);
     font-weight: 600;
   }
   .act .act-more {
     margin-top: 12px;
+  }
+  .act .act-notes {
+    margin-top: 14px;
   }
   .act .act-err {
     margin-top: 12px;
@@ -101,13 +103,6 @@
   .act .bk h2 {
     font: 650 14.5px/20px var(--sans);
   }
-  .act .bk .dotk {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    background: var(--c);
-    flex: none;
-  }
   .act .bk .n {
     font: 700 12.5px/18px var(--mono);
     border-radius: 5px;
@@ -129,7 +124,7 @@
   }
   .act .pr {
     display: grid;
-    grid-template-columns: 132px 18px minmax(0, 1fr) 118px 30px 40px;
+    grid-template-columns: 132px 18px minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 12px;
     padding: 0 16px 0 12px;
@@ -155,11 +150,15 @@
     box-shadow: inset 0 0 0 1px var(--sel-line);
   }
   .act .pr .t {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
     min-width: 0;
-  }
-  /* one line more, when the title is under its tickets */
-  .act .pr .t:has(.tks) {
     padding-block: 6px;
+  }
+  .act .pr .y {
+    grid-column: 1 / -1;
+    min-width: 0;
   }
   .act .pr .a {
     display: flex;
@@ -176,6 +175,9 @@
     font: 450 13.5px/18px var(--mono);
     color: var(--ink2);
     flex: none;
+  }
+  .act .pr .ln {
+    min-width: 0;
   }
   .act .pr .tt {
     overflow: hidden;
@@ -213,7 +215,7 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .act .pr .s .repo-n {
+  .act :is(.pr, .broke) .s .repo-n {
     flex: none;
     max-width: 30%;
   }
@@ -225,13 +227,6 @@
     font-weight: 600;
     flex: none;
   }
-  .act .pr .s .path {
-    color: var(--ink);
-    flex: none;
-    max-width: 50%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .act .pr .s .why {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -241,12 +236,21 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .act .pr .s .more,
-  .act .pr .s .by {
+  .act .pr .s :is(.more, .also) {
     flex: none;
   }
-  .act .pr .s .by {
+  .act .pr .s .also,
+  .act .pr .s .ot {
     color: var(--ink3);
+  }
+  .act .pr .s .nmi {
+    flex: none;
+  }
+  .act .pr .s .ot {
+    display: inline-flex;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
   }
   .act .pr .s .fail {
     color: var(--fail-ink);
@@ -260,47 +264,11 @@
   .act .pr .s.on-run {
     white-space: normal;
   }
-  .act .pb {
-    flex: 1;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--s3);
-    overflow: hidden;
-    max-width: 90px;
-    min-width: 40px;
-  }
-  .act .pb i {
-    display: block;
-    height: 100%;
-    background: var(--run);
-    border-radius: 3px;
-  }
-  .act .cks {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 0;
-  }
-  .act .ck {
-    display: flex;
-    gap: 3px;
-    align-items: center;
-    flex-wrap: wrap;
-    max-height: 14px;
-    overflow: hidden;
-  }
-  .act .cks .h {
-    font: 450 12.5px/16px var(--mono);
-    color: var(--ink3);
-    white-space: nowrap;
-  }
-  .act .rv {
-    display: flex;
-  }
-  .act .pr .age {
+  .act .age {
     color: var(--ink3);
     font: 450 13.5px/20px var(--mono);
     text-align: right;
+    white-space: nowrap;
   }
   .act .pr .btn {
     justify-self: stretch;
@@ -315,42 +283,164 @@
     font-weight: 500;
     padding-left: 14px;
   }
-  .act .pr .who.run {
-    color: var(--run-ink);
-  }
-  .act .pr .who.ok {
-    color: var(--ok-ink);
-  }
-  .act .pr .who.rdy {
-    font-weight: 600;
-  }
   .act .pr .who.err {
     color: var(--fail-ink);
   }
-  .act .list.sk .pr {
+  .act .sk .pr {
     cursor: default;
   }
-  .act .list.sk .pr i {
+  .act .sk .bk i {
+    width: 130px;
+  }
+  .act .sk.side .list {
+    height: 150px;
+  }
+  .act .sk .pr i {
     grid-column: 3 / -1;
     max-width: 60%;
   }
-  .act .list.sk .pr i.mv {
+  .act .sk .pr i.mv {
     grid-column: 1;
     height: 36px;
     border-radius: 8px;
     max-width: none;
   }
-  /* no room for the checks, nor for the bar of a running one: the words say more */
-  @container (max-width: 700px) {
-    .act .pr {
-      grid-template-columns: 132px 18px minmax(0, 1fr) 30px 40px;
-    }
-    .act .pr :is(.cks, .pb) {
-      display: none;
-    }
+  /* what the user broke: like a row, by itself and in its colour */
+  .act .broke {
+    display: grid;
+    grid-template-columns: 132px 18px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    margin-top: 12px;
+    padding: 0 16px 0 12px;
+    min-height: 70px;
+    border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--c) 13%, var(--s1));
+    cursor: pointer;
+  }
+  .act .broke.sel {
+    border-color: var(--sel-line);
+    box-shadow: inset 0 0 0 1px var(--sel-line);
+  }
+  .act .broke > .g {
+    color: var(--c);
+  }
+  .act .broke .btn {
+    justify-self: stretch;
+    justify-content: center;
+    height: 36px;
+    padding: 0 6px;
+    gap: 6px;
+  }
+  .act .broke .t {
+    min-width: 0;
+  }
+  .act .broke .a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 400 13.5px/20px var(--sans);
+    white-space: nowrap;
+  }
+  .act .broke .tt {
+    font: 650 14px/20px var(--sans);
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .act .broke .by {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .act .broke .tt:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .act .broke .s {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 3px;
+    color: var(--ink2);
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+  .act .broke .s.told {
+    display: block;
+    white-space: normal;
+  }
+  .act .broke .cl {
+    flex: none;
+    color: var(--gold-ink);
+    font-weight: 600;
+  }
+  .act .broke .why {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .act .broke .x {
+    display: grid;
+    justify-items: end;
+    gap: 5px;
+    font-size: 13px;
+    white-space: nowrap;
   }
 
   /* the right column */
+  .act .who1 {
+    display: flex;
+    gap: 12px;
+    padding: 12px 12px 8px 14px;
+    border-top: 1px solid var(--line);
+  }
+  .act .who1:first-child {
+    border-top: 0;
+  }
+  .act .who1 .w {
+    flex: 1;
+    min-width: 0;
+  }
+  .act .who1 h3 {
+    font: 600 14px/28px var(--sans);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .act .who1 h3 .i3 {
+    margin-left: 4px;
+    font-weight: 400;
+    font-size: 13.5px;
+  }
+  .act .wl {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: center;
+    min-height: 30px;
+    font-size: 13.5px;
+  }
+  .act .wl .n {
+    font: 450 13.5px/20px var(--mono);
+    color: var(--ink2);
+  }
+  .act .wl .x {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .act .wl:hover .x {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .act .wl .more {
+    grid-column: 2 / -1;
+    margin: -3px 0 5px;
+    font-size: 13px;
+  }
   .act .side-h .r:hover {
     color: var(--ink);
   }
@@ -426,31 +516,6 @@
     text-align: right;
     white-space: nowrap;
   }
-  .act .side .lt {
-    display: grid;
-    grid-template-columns: 40px 14px 48px minmax(0, 1fr) 20px;
-    column-gap: 10px;
-    align-items: center;
-    padding: 0 16px;
-    min-height: 42px;
-    border-top: 1px solid var(--line);
-  }
-  .act .side .lt:first-child {
-    border-top: 0;
-  }
-  .act .side .lt:hover {
-    background: color-mix(in srgb, var(--s2) 55%, transparent);
-  }
-  .act .side .lt .n {
-    font: 450 13.5px/20px var(--mono);
-    color: var(--ink2);
-  }
-  .act .side .lt .x {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .act .act-foot {
     display: flex;
     align-items: center;

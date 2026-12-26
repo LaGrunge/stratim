@@ -12,19 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A pipeline on Actions that waits for the user's approval: why, since when, and the
-// way to its page, which has the changes and the buttons.
+// A pipeline that waits for the user to approve it.
 import { memo } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline } from '../../lib/api/types';
 import { runLink } from '../../lib/links';
-import { shortAge } from '../../lib/time';
+import { markOfAge } from '../../lib/model/team';
 import { Avatar } from '../avatar';
-import { Glyph } from '../glyphs';
-import { openRow, PullTitle } from '../PullTitle';
-import { RepoName, RepoTag } from '../RepoTag';
+import { RepoName } from '../RepoTag';
+import { Row, titleId } from './Row';
 
-export const heldKey = (p: Pipeline) => 'held-' + p.id;
+export const heldKey = (p: Pick<Pipeline, 'id'>) => 'held-' + p.id;
 
 /** Why it waits, in the few words a row has room for: its page has the whole. */
 const WHY: Record<string, string> = {
@@ -47,46 +45,38 @@ export const HeldRow = memo(function HeldRow({
   selected: boolean;
 }) {
   const to = runLink(p.repo, p.number);
-  const id = 'title-' + heldKey(p);
+  const key = heldKey(p);
   return (
-    <div
-      role="listitem"
-      className={'pr' + (selected ? ' sel' : '')}
-      data-pull={heldKey(p)}
-      data-testid={heldKey(p)}
-      aria-current={selected ? 'true' : undefined}
-      onClick={openRow}
+    <Row
+      id={key}
+      test={key}
+      ci="pend"
+      repo={p.repo}
+      number={p.pull_request}
+      of={p}
+      to={to}
+      since={p.created_at}
+      mark={markOfAge(p.created_at, now)}
+      now={now}
+      selected={selected}
+      move={
+        <Link className="btn sm mv mv-acc" aria-describedby={titleId(key)} {...to}>
+          Approve the run
+        </Link>
+      }
     >
-      <Link className="btn sm mv mv-acc" aria-describedby={id} {...to}>
-        Review
-      </Link>
-      <Glyph kind="pend" size={16} label="Waits for approval" />
-      <div className="t">
-        <div className="a">
-          <span className="id">
-            <RepoTag repo={p.repo} />
-            {p.pull_request ? `#${p.pull_request}` : null}
+      <div className="s">
+        <RepoName repo={p.repo} names={names} />
+        {p.author && (
+          <span className="nmi">
+            <span className="face" aria-hidden="true">
+              <Avatar login={p.author} me={me} size={16} src={p.author_avatar} />
+            </span>
+            <span>{p.author}</span>
           </span>
-          <PullTitle p={p} to={to} id={id} />
-        </div>
-        <div className="s">
-          <RepoName repo={p.repo} names={names} />
-          <span>
-            {p.author && `by ${p.author} · `}
-            {WHY[p.approval?.required_for ?? ''] ?? p.approval?.reason}
-          </span>
-        </div>
+        )}
+        <span className="why">{WHY[p.approval?.required_for ?? ''] ?? p.approval?.reason}</span>
       </div>
-      <span className="cks">
-        <span className="h">pipeline #{p.number}</span>
-        <span className="h">{p.commit.slice(0, 7)}</span>
-      </span>
-      <span className="rv">
-        <Avatar login={p.author ?? ''} me={me} size={24} src={p.author_avatar} />
-      </span>
-      <span className="age" title="Waiting since">
-        {shortAge(p.created_at, now)}
-      </span>
-    </div>
+    </Row>
   );
 });

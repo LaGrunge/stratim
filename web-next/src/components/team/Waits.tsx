@@ -22,20 +22,8 @@ import { ageWords, oldest, type Person } from '../../lib/model/team';
 import { keepPlaces, keepRows } from '../../lib/model/places';
 import { whatOf } from '../../lib/model/teamRows';
 import { ADMIN, rowsOf, threadsOf, unasked, waiting, type Thread } from '../../lib/model/waits';
-import {
-  Age,
-  BOTS,
-  Face,
-  Hole,
-  Moves,
-  Name,
-  NOBODY,
-  useHeld,
-  useLate,
-  useName,
-  useTold,
-  type ViewProps,
-} from './parts';
+import { Face, Hole, useName, useTold } from '../Names';
+import { Age, BOTS, Moves, Name, NOBODY, useHeld, useLate, type ViewProps } from './parts';
 import './Waits.css';
 
 export function Waits(v: ViewProps) {

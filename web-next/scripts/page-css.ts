@@ -48,6 +48,7 @@ const PARTS: Record<string, RegExp> = {
   'Door.css': /^door$/,
   'Hint.css': /^how$/,
   'ListNotes.css': /^note$/,
+  'Names.css': /^(nmi|face|hole)$/,
   'Panel.css': /^panel$/,
   'Report.css': /^rp-/,
   'Segments.css': /^segs$/,

@@ -150,7 +150,7 @@ describe('who has the move and who waits for whom', () => {
       pull('dagny', 'later_group', 'none', { orphan: 'later_reason' }),
     ]);
     expect(t.nobody).toHaveLength(4);
-    expect(of(t, 'dagny').waits.map((w) => w.kind)).toEqual(['nobody', 'rest', 'nobody']);
+    expect(of(t, 'dagny').waits.map((w) => w.kind)).toEqual(['nobody', 'nobody', 'nobody']);
     expect(t.nobody.map(nobodyWhy)).toContain('later reason');
     expect(t.people).toHaveLength(1);
   });
@@ -199,7 +199,7 @@ describe('who has the move and who waits for whom', () => {
     expect([moveOf(no('no_ci')).verb, whyOf(no('no_ci'))]).toEqual(['Merge', 'approved, no CI ran']);
     expect(whyOf(no('no_ci', free))).toBe('no review is required, no CI ran');
     for (const p of [no('ci_outdated'), no('ci_outdated', free)])
-      expect([moveOf(p).verb, whyOf(p)]).toEqual(['Run CI', 'no run on its head commit']);
+      expect([moveOf(p).verb, whyOf(p)]).toEqual(['Run CI', 'no build of this commit']);
   });
 
   it('a head without a run is run, one whose run was stopped is run again', () => {

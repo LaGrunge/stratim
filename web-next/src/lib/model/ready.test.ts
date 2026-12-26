@@ -14,7 +14,6 @@
 
 import { describe, expect, it } from 'vitest';
 import type { PullView } from '../api/types';
-import { myMoves } from './moves';
 import { nextMove } from './pulls';
 import { isReady, READY, readyWhy } from './ready';
 
@@ -41,7 +40,6 @@ describe('ready to merge', () => {
       const p = pull('approved_merge', { unreviewed });
       expect(isReady(p)).toBe(true);
       expect(nextMove(p)).toEqual({ t: 'text', label: READY });
-      expect(myMoves([p])).toBe(1);
     }
     expect(readyWhy(pull('approved_merge', { unreviewed: true }))).toBe('No review is required here');
     expect(readyWhy(pull('approved_merge'))).toBe('Approved');
@@ -56,7 +54,6 @@ describe('ready to merge', () => {
       const p = pull(group, { unreviewed: group?.startsWith('approved') || undefined });
       expect(isReady(p), group).toBe(false);
       expect(nextMove(p).label).toBe('green');
-      expect(myMoves([p])).toBe(0);
     }
   });
 
@@ -68,7 +65,6 @@ describe('ready to merge', () => {
     expect(nextMove({ ...p, source_branch: undefined })).toEqual({ t: 'text', label: 'Waits for a push' });
     // the branch of a fork is not one of the repository: nothing here can start it
     expect(nextMove({ ...p, from_fork: true })).toEqual({ t: 'text', label: 'Waits for a push' });
-    expect(myMoves([p])).toBe(1);
     // one that never had any may be
     expect(isReady(pull('approved_merge', { bucket: 'rerun_ci', also: ['no_ci'] }))).toBe(true);
   });

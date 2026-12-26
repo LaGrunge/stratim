@@ -44,7 +44,7 @@
 // sends the events of what changed;
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode),
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
-// POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
+// POST /__fixture/heads?mode=&owner= how the branches and the crons stand (HeadsMode), and who broke those that are red,
 // POST /__fixture/secrets?mode=&external=&unsure=&gone=&made=&events= the secrets (SecretsMode), what others do,
 // POST /__fixture/tokens?mode=&as=&docs=&calls= the tokens of the user (TokensMode),
 // POST /__fixture/login?out=1&csrf=&forges=1|2|0|down&who=down nobody signed in, and the logins of the server,
@@ -1336,8 +1336,9 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const picture = (login: string) => avatarURL(req, login);
     if (path === '/api/v2/people') return send(req, res, 200, peopleList(scope, now, picture));
     const author = u.searchParams.get('author') ?? '';
+    const person = u.searchParams.get('person') ?? '';
     const numbers = u.searchParams.getAll('number').map(Number);
-    const team = path === '/api/v2/pulls' && teamPulls(scope, author, numbers, now, nextId - 1, picture);
+    const team = path === '/api/v2/pulls' && teamPulls(scope, author, person, numbers, now, nextId - 1, picture);
     if (team) return send(req, res, 200, team);
     if (path === '/api/v2/approvals') {
       const held = [...pipelines.values()]
@@ -1364,7 +1365,12 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
         event_id: nextId - 1,
       });
     }
-    return send(req, res, 200, pullList([...pipelines.values()], scope, author, view, now, nextId - 1, numbers));
+    return send(
+      req,
+      res,
+      200,
+      pullList([...pipelines.values()], scope, author, view, now, nextId - 1, numbers, person),
+    );
   }
   if ((m = /^\/api\/v2\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path))) {
     const repo = repoOf(decodeURIComponent(m[1]!));
@@ -1841,7 +1847,7 @@ createServer((req, res) => {
     return;
   }
   if (u.pathname === '/__fixture/heads' && req.method === 'POST') {
-    setHeads((u.searchParams.get('mode') ?? 'whole') as HeadsMode);
+    setHeads((u.searchParams.get('mode') ?? 'whole') as HeadsMode, u.searchParams.get('owner') ?? undefined);
     res.writeHead(204).end();
     return;
   }

@@ -17,12 +17,12 @@
 import { useId } from 'react';
 import { useMore } from '../../lib/focus';
 import { keepPlaces } from '../../lib/model/places';
-import type { LongWait } from '../../lib/model/team';
-import { idOf } from '../../lib/model/teamRows';
+import { idOf, type LongWait } from '../../lib/model/team';
 import { pullLink } from '../../lib/links';
 import { openRow, PullTitle } from '../PullTitle';
 import { RepoTag } from '../RepoTag';
-import { Age, Names, useHeld, useLast, useLate } from './parts';
+import { Names } from '../Names';
+import { Age, useHeld, useLast, useLate } from './parts';
 
 const WHO: Record<string, string> = {
   admin: 'an admin of the repository can approve it',

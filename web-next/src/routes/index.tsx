@@ -15,27 +15,31 @@ import { createFileRoute } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { q } from '../lib/api/client';
 import { askedRepos, loadKept, loadMe, loadScreen } from '../lib/routeData';
+import { lateLeft } from '../components/actions/late';
 import { ActionsPage } from '../components/actions/ActionsPage';
 import narrow from '../components/actions/ActionsPhone.css?url';
 
-/** The login, then the user's pull requests, what they are to approve and the heads, all at once. */
+/**
+ * The login, then the pull requests they have to do with, what they are to approve and the heads, all at once.
+ * The last two are not waited for as long as the first.
+ */
 async function loadActions(qc: QueryClient): Promise<{ me: string }> {
   let me = '';
   const read = async () => {
     const repo = askedRepos();
     me = await loadMe(qc);
     // without a login there are no pull requests of the user to ask for
-    await Promise.all([
-      me && loadKept(qc, q.pulls({ repo, author: me })),
-      loadKept(qc, q.approvals(repo)),
-      loadKept(qc, q.heads(repo)),
-    ]);
+    const pulls = q.pulls({ repo, person: me });
+    const rest = Promise.all([loadKept(qc, q.approvals(repo)), loadKept(qc, q.heads(repo))]);
+    if (me) await loadKept(qc, pulls);
+    const left = lateLeft(qc.getQueryState(pulls.queryKey)?.dataUpdatedAt ?? 0);
+    await Promise.race([rest, new Promise((done) => setTimeout(done, left))]);
   };
   await loadScreen(narrow, read());
   return { me };
 }
 
-// The home page: the user's pull requests by what CI asks of them (Actions v0).
+// The home page: whose move it is, for the user.
 export const Route = createFileRoute('/')({
   loader: ({ context }) => loadActions(context.queryClient),
   component: ActionsPage,

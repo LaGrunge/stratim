@@ -12,30 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The buckets of the pull requests and whose move each is: the rail counts by them on every page.
-import type { Bucket, PullView } from '../api/types';
-import { isReady } from './ready';
+// The moves as every screen has them: how they are coloured, and how many are the user's.
+import type { ApprovalList, HeadList, PullList } from '../api/types';
 
+/** How a move is coloured (UI-DECISIONS §4): fix = fail, review = accent, merge = ok, waiting = idle. */
 export type MoveTone = 'bad' | 'warn' | 'acc' | 'good' | 'run' | 'idle';
 
-export interface BucketMeta {
-  title: string;
-  tone: MoveTone;
-  /** the hint at the right of the bucket's head */
-  hint?: string;
-  /** whose move it is: the author's (counted as "yours" on Actions) */
-  mine: boolean;
-}
-
-export const BUCKET_META: Record<Bucket, BucketMeta> = {
-  fix_ci: { title: 'Fix CI', tone: 'bad', mine: true },
-  rerun_ci: { title: 'Rerun CI', tone: 'warn', hint: 'no run on the head commit, or it was stopped', mine: true },
-  approve: { title: 'Approve it', tone: 'acc', hint: 'waiting for approval to run', mine: false },
-  running: { title: 'Running', tone: 'run', hint: 'nothing to do here yet', mine: false },
-  green: { title: 'Green', tone: 'good', hint: 'CI passed on the head commit', mine: false },
-};
-
-/** The moves that are the author's: fix CI, rerun CI and merge what is ready. */
-export function myMoves(items: readonly PullView[]): number {
-  return items.filter((p) => BUCKET_META[p.bucket as Bucket]?.mine || isReady(p)).length;
-}
+/**
+ * How many moves are the user's, on Actions and in the menu alike: as the server
+ * counts them, with what they are to repair and to approve; none while a part of
+ * it is not known.
+ */
+export const countMoves = (
+  pulls: Pick<PullList, 'moves'> | undefined,
+  heads: Pick<HeadList, 'moves'> | undefined,
+  held: Pick<ApprovalList, 'total'> | undefined,
+): number | undefined => pulls && heads && held && pulls.moves + heads.moves + held.total;

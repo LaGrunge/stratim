@@ -14,7 +14,7 @@
 
 // What both views of Team are made of: a person, how long something waits, and
 // moves and waits in a few words.
-import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { kindOf, type Kind } from '../../lib/model/kind';
@@ -35,58 +35,13 @@ import {
 } from '../../lib/model/team';
 import { keepLast } from '../../lib/model/places';
 import { mixed, moveLines, pullsOf, whatOf } from '../../lib/model/teamRows';
-import { Avatar } from '../avatar';
-import { Glyph, Icon, type IconName } from '../glyphs';
+import { Glyph, Icon } from '../glyphs';
+import { Face, useName, useTold } from '../Names';
 import { Waited } from '../Waited';
 
 /** The rows that are of no person. */
 export const BOTS = '*bots';
 export const NOBODY = '*nobody';
-
-/** What every part of the screen is drawn with. */
-export interface Told {
-  me: string | undefined;
-  now: number;
-  /** the pictures by login: who is asked for a review is told with less than a person is */
-  person: (login: string) => Person | undefined;
-}
-export const TeamContext = createContext<Told>({ me: undefined, now: 0, person: () => undefined });
-export const useTold = () => useContext(TeamContext);
-
-/** The picture of somebody whose name stands beside it. */
-export function Face({ login, size }: { login: string; size: number }) {
-  const { me, person } = useTold();
-  return (
-    <span className="face" aria-hidden="true">
-      <Avatar login={login} me={me} size={size} src={person(login)?.avatar} />
-    </span>
-  );
-}
-
-/** In place of a picture where there is no person. */
-export function Hole({ size = 28, icon = 'more' }: { size?: number; icon?: IconName }) {
-  return (
-    <span className="hole" style={{ width: size, height: size }} aria-hidden="true">
-      <Icon name={icon} size={size > 24 ? 14 : 12} />
-    </span>
-  );
-}
-
-/** The login; the user's own by the word for it. */
-export function useName(): (login: string) => string {
-  const { me } = useTold();
-  return (login) => (me && personKey(login) === personKey(me) ? 'you' : login);
-}
-
-export function Names({ logins, size = 16 }: { logins: readonly string[]; size?: number }) {
-  const name = useName();
-  return logins.map((l) => (
-    <span key={l} className="nmi">
-      <Face login={l} size={size} />
-      <span title={l}>{name(l)}</span>
-    </span>
-  ));
-}
 
 /** The name of a person, and that it is the user. */
 export function Name({ login }: { login: string }) {

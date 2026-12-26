@@ -16,6 +16,7 @@
 // becomes of an answer; on a phone the buttons are in the bar below.
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import type { PullList } from '../src/lib/api/types';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const URL_ = `/r/${REPO}/p/4524`;
@@ -335,7 +336,7 @@ test('the list has all to approve first, one older than its first page too, as m
   await expect(page.locator('.pls-body .prow').first()).toBeVisible();
   await expect(page.locator('.grp', { hasText: 'To approve' })).toHaveCount(0);
   await page.goto('/');
-  await expect(page.locator('[data-bucket="held"]')).toContainText('10');
+  await expect(page.locator('[data-group="others"]')).toContainText('10');
 });
 
 test('where more wait than are told, each list says so', async ({ page }) => {
@@ -345,8 +346,8 @@ test('where more wait than are told, each list says so', async ({ page }) => {
   });
   const said = 'the 1 that wait longest of 240';
   await page.goto('/');
-  await expect(page.locator('[data-bucket="held"]')).toContainText('239 more, shown as these are decided');
-  await expect(page.locator('[data-bucket="held"] .n').first()).toHaveText('240');
+  await expect(page.locator('[data-group="others"]')).toContainText('239 more, shown as these are decided');
+  await expect(page.locator('[data-group="others"] .bk .n').first()).toHaveText('240');
   await page.goto('/pipelines');
   await expect(page.locator('.grp').first()).toContainText('To approve240');
   await expect(page.locator('.grp').first()).toContainText(said);
@@ -386,14 +387,20 @@ test('the forge is away: it waits on, and can be tried again', async ({ page }) 
 test('a pull request that waits leads to the page of its pipeline', async ({ page }) => {
   // of one who may not approve it: else it is among those to approve
   await page.request.post('/__fixture/rights?mode=pull');
-  // anna's too
-  await page.route('**/api/v2/pulls?author=*', async (route) =>
-    route.fulfill({ response: await route.fetch({ url: route.request().url().replace(/\?.*/, '') }) }),
-  );
+  // anna's as if it were the user's own
+  await page.route('**/api/v2/pulls?*', async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as PullList;
+    const all = (await (await page.request.get('/api/v2/pulls')).json()) as PullList;
+    const held = all.items.filter((p) => p.bucket === 'approve').map((p) => ({ ...p, author: 'LaGrunge' }));
+    await route.fulfill({ response, json: { ...list, items: [...list.items, ...held] } });
+  });
   await page.goto('/');
-  const move = page.getByTestId('open-approval').first();
-  await expect(move).toHaveAttribute('href', /\/p\/4524$/);
-  await move.click();
+  const admin = page.getByTestId('waits-for').locator('.who1', { hasText: 'an admin' });
+  await expect(admin).toContainText('to approve the run');
+  await admin.locator('.wl').click();
+  await expect(page).toHaveURL(/\/pull\/3318$/);
+  await page.getByRole('link', { name: /4524/ }).first().click();
   await expect(why(page)).toBeVisible();
 });
 
@@ -447,7 +454,7 @@ for (const width of [390, 360]) {
       await expect(row).not.toContainText('in line');
       await expect(row).not.toContainText('agent');
       await page.goto('/');
-      const link = page.locator('[data-bucket="held"]').getByRole('link', { name: 'Review' });
+      const link = page.locator('[data-group="others"]').getByRole('link', { name: 'Approve the run' });
       await expect(link).toBeVisible();
       expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

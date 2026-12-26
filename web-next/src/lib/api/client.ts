@@ -179,6 +179,8 @@ export function qs(params: Record<string, Param>): string {
 export interface PullsQuery {
   repo?: string[];
   author?: string;
+  /** whom they have to do with: their author, who has the move, owes a review or awaits an answer */
+  person?: string;
   /** only those with one of the numbers */
   number?: number[];
 }
