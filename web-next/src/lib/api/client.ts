@@ -286,12 +286,12 @@ export type Decision = 'approve' | 'decline';
  * before the first one, never before the page's content. Throws when it tells
  * of another user than the page is of.
  */
-export async function csrfOf(qc: QueryClient): Promise<string | undefined> {
+export async function csrfOf(qc: QueryClient, press = true): Promise<string | undefined> {
   // somebody may have signed in in another tab since
   if (signedOut()) await qc.invalidateQueries({ queryKey: keys.whoami, refetchType: 'none' });
   // no whoami: the POST goes without, and its answer says why it failed
   const who = await qc.fetchQuery(q.whoami()).catch(() => undefined);
-  const other = otherThan(who?.user);
+  const other = otherThan(who?.user, press);
   if (other) throw new AnotherUser(other);
   return who?.csrf || undefined;
 }
@@ -313,23 +313,32 @@ export class AnotherUser extends HttpError {
 /**
  * Sends a POST with the CSRF token. A 401 is what the server answers a stale
  * token with (the session was renewed since whoami was read): whoami is then
- * read again, and the POST sent once more if that gives another token.
+ * read again, and the POST sent once more if that gives another token. Not a
+ * press is one the page sends by itself, as a preview.
  */
-export const withCsrf = <T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> =>
+export const withCsrf = <T>(
+  qc: QueryClient,
+  send: (csrf: string | undefined) => Promise<T>,
+  press = true,
+): Promise<T> =>
   forChange(async () => {
-    const done = await sendTwice(qc, send);
+    const done = await sendTwice(qc, send, press);
     signedIn();
     return done;
   });
 
-async function sendTwice<T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> {
-  const csrf = await csrfOf(qc);
+async function sendTwice<T>(
+  qc: QueryClient,
+  send: (csrf: string | undefined) => Promise<T>,
+  press: boolean,
+): Promise<T> {
+  const csrf = await csrfOf(qc, press);
   try {
     return await send(csrf);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status !== 401) throw e;
     await qc.invalidateQueries({ queryKey: keys.whoami, refetchType: 'none' });
-    const fresh = await csrfOf(qc);
+    const fresh = await csrfOf(qc, press);
     if (fresh === csrf) throw e;
     return send(fresh);
   }

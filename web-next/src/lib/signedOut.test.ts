@@ -97,6 +97,8 @@ it('nothing is sent at once for who signed in after whoami had not told whose th
   who = () => new Response(JSON.stringify({ user: { id: 2, login: 'bob' }, csrf: 'b' }));
   await qc.fetchQuery(q.whoami());
   const send = vi.fn(async (csrf?: string) => csrf);
+  // what the page asks by itself settles nothing, however often
+  for (let i = 0; i < 2; i++) await expect(withCsrf(qc, send, false)).rejects.toBeInstanceOf(AnotherUser);
   await expect(withCsrf(qc, send)).rejects.toThrow('Now bob is signed in. If that is you, try again here.');
   expect(send).not.toHaveBeenCalled();
   expect(await withCsrf(qc, send)).toBe('b');

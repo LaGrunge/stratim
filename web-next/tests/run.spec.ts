@@ -17,6 +17,7 @@
 // cspell:ignore lostrun requestfailed tsan ubsan
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import { endsWhileAway, session, signsInElsewhere } from './session.ts';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 const RUN = REPO + '/run';
@@ -310,6 +311,50 @@ test('a variable of one’s own is added; one like a secret stays out of the add
   await page.goBack();
   await expect(page).toHaveURL(/v\.MTR_SUITE=main/);
   expect(page.url()).not.toMatch(/TOKEN|hush/);
+});
+
+test('a value that is not in the address is asked about before the form is left, and stays when the session ends', async ({
+  page,
+}) => {
+  await session(page);
+  await page.goto(RUN);
+  await told(page, 4);
+  const secrets = page.getByRole('main').getByRole('link', { name: 'Secrets', exact: true });
+  const leaving = page.getByRole('group', { name: 'Leave without starting it?' });
+  // all of it is in the address: back brings it
+  await page.getByTestId('run-add').click();
+  await expect(page.getByLabel('Name').last()).toHaveValue('');
+  await expect(page.getByLabel('Name').last()).toBeFocused();
+  await page.keyboard.type('MTR_SUITE');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('main');
+  await expect(page).toHaveURL(/v\.MTR_SUITE=main/);
+  await secrets.click();
+  await expect(page).toHaveURL(/\/settings\/secrets$/);
+  await page.goBack();
+  await told(page, 4);
+
+  await page.getByTestId('run-add').click();
+  await expect(page.getByLabel('Name').last()).toHaveValue('');
+  await expect(page.getByLabel('Name').last()).toBeFocused();
+  await page.keyboard.type('MY_TOKEN');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('hush');
+  await secrets.click();
+  await expect(leaving).toContainText('MY_TOKEN is not in the address, and lost with the page.');
+  await expect(leaving.getByRole('button', { name: 'Stay' })).toBeFocused();
+  const [stay, leave] = await Promise.all(
+    ['Stay', 'Leave'].map((name) => leaving.getByRole('button', { name }).boundingBox()),
+  );
+  expect([leave!.y, leave!.height]).toEqual([stay!.y, stay!.height]);
+  await page.keyboard.press('Enter');
+  await expect(leaving).toHaveCount(0);
+  await endsWhileAway(page);
+  await expect(page.getByLabel('Name').last()).toHaveValue('MY_TOKEN');
+  await signsInElsewhere(page);
+  await secrets.click();
+  await leaving.getByRole('button', { name: 'Leave' }).click();
+  await expect(page).toHaveURL(/\/settings\/secrets$/);
 });
 
 test('what looks like a secret is in no address, history entry or link that is copied', async ({ page }) => {
@@ -1273,7 +1318,8 @@ for (const [width, form] of [
         await r.continue();
       });
       await page.goto(RUN + form);
-      await expect(answer(page).getByRole('heading', { level: 2 })).toHaveText(/^It will start/);
+      // with their number: the files are read, and the button has its last label
+      await expect(answer(page).getByRole('heading', { level: 2 })).toHaveText(/^It will start \d/);
       const before = (await start(page).boundingBox())!;
       const at = [before.x + before.width / 2, before.y + before.height / 2] as const;
       await page.mouse.click(...at);

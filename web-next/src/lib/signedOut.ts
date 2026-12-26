@@ -48,11 +48,14 @@ export const notTold = () => void (unsure ||= !owner);
 /** A user whoami told. */
 export const ownedFirst = (user: User | undefined) => void (unsure || (owner ??= user));
 
-/** Why nothing is sent for the user who is signed in; none for the one the page is of. */
-export function otherThan(now: User | undefined): string | undefined {
+/**
+ * Why nothing is sent for the user who is signed in; none for the one the page is of. Told of
+ * a press, the page is of them from the next one on: what it asks by itself does not settle that.
+ */
+export function otherThan(now: User | undefined, press = false): string | undefined {
   if (!now?.id) return undefined;
   if (unsure) {
-    setOwner(now);
+    if (press) setOwner(now);
     const why = `Now ${now.login} is signed in. If that is you, try again here.`;
     set(why);
     return why;

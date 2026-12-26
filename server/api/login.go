@@ -141,11 +141,7 @@ func HandleAuth(c *gin.Context) {
 	_forge, forgeAsSet, err := server.Config.Services.Manager.ForgeAsSet(forgeID)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot get forge by id %d", forgeID)
-		code := "internal_error"
-		if errors.Is(err, types.ErrRecordNotExist) {
-			code = "forge_changed"
-		}
-		failSignIn(c, next, code)
+		failSignIn(c, next, codeOfNoForge(err))
 		return
 	}
 
@@ -174,7 +170,7 @@ func HandleAuth(c *gin.Context) {
 	forgeModel, err := _store.ForgeGet(forgeID)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot get forge by id %d", forgeID)
-		failSignIn(c, next, "internal_error")
+		failSignIn(c, next, codeOfNoForge(err))
 		return
 	}
 
@@ -386,6 +382,14 @@ func toLogin(c *gin.Context, next string, why url.Values) {
 		why.Set(returnToParam, next)
 	}
 	c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?"+why.Encode())
+}
+
+// codeOfNoForge is the code of a forge that cannot be read: one that is gone was deleted meanwhile.
+func codeOfNoForge(err error) string {
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return "forge_changed"
+	}
+	return "internal_error"
 }
 
 func failSignIn(c *gin.Context, next, code string) {

@@ -285,7 +285,7 @@ func TestHandleAuth(t *testing.T) {
 
 		_manager.On("ForgeAsSet", int64(1)).Return(_forge, &model.Forge{ID: 1}, nil)
 		// without the forge we cannot tell which orgs are allowed, so the login must fail
-		_store.On("ForgeGet", int64(1)).Return(nil, types.ErrRecordNotExist)
+		_store.On("ForgeGet", int64(1)).Return(nil, errors.New("no database"))
 		_forge.On("Login", mock.Anything, mock.Anything).Return(user, "", nil)
 
 		api.HandleAuth(c)
@@ -1082,6 +1082,22 @@ func TestSignInWhileTheForgeMoves(t *testing.T) {
 			assert.Equal(t, "of before", user.AccessToken)
 		})
 	}
+}
+
+// TestSignInWhileTheForgeIsDeleted: one that is gone once it has told who it is is told as changed.
+func TestSignInWhileTheForgeIsDeleted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	s := datastore.NewTestStoreOfEnv(t)
+	forge := &model.Forge{Type: model.ForgeTypeGitea, URL: "https://git.example.com"}
+	require.NoError(t, s.ForgeCreate(forge))
+	f, manager := forge_mocks.NewMockForge(t), manager_mocks.NewMockManager(t)
+	manager.EXPECT().ForgeAsSet(forge.ID).Return(f, forge, nil).Once()
+	server.Config.Services.Manager = manager
+	f.EXPECT().Login(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, *forge_types.OAuthRequest) (*model.User, string, error) {
+		require.NoError(t, s.ForgeDelete(forge))
+		return &model.User{Login: "ann", ForgeRemoteID: "9"}, "", nil
+	})
+	assert.Equal(t, "forge_changed", signInAnn(t, s).Query().Get("error"))
 }
 
 func TestSignInOfAnAdminMadeOneAgain(t *testing.T) {

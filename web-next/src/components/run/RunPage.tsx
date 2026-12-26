@@ -15,9 +15,9 @@
 // Start a pipeline by hand: the branch, the workflow, the parameters, and
 // beside them what will start. Or deploy one that passed: the target, the task,
 // the parameters, and the same beside them. Start works at once, whatever is still read.
-import { Fragment, useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, Link, useNavigate, useRouter } from '@tanstack/react-router';
+import { getRouteApi, Link, useBlocker, useNavigate, useRouter } from '@tanstack/react-router';
 import { HttpError, keys } from '../../lib/api/client';
 import { forget, useKept, type Kept } from '../../lib/api/kept';
 import { repeated, runQ, startRun, startsOf, startSlot, valuesMissing } from '../../lib/api/run';
@@ -63,6 +63,7 @@ import { Unread } from '../Unread';
 import { Answer, type StartFault } from './Answer';
 import { isRefusal, SUBMIT_KEYS, submitKeys, useAsked, useWaited } from './asking';
 import { BranchPick } from './BranchPick';
+import { Leaving } from './Leaving';
 import { Params } from './Params';
 import narrow from './RunPhone.css?url';
 import './RunPage.css';
@@ -313,7 +314,19 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
   const req: RunRequest = { ...requestOf(form), ...(message.trim() && { message: message.trim() }) };
   // until its end is known a start is sent again as it was, also after a reload
   const kept = useKept(startsOf(repo.id));
-  const address = form.vars.some((v) => v.name && unsaid(v, base)) ? undefined : searchOf(form, base, from);
+  /** the values the address does not have, lost with the page */
+  const only = form.vars.filter((v) => v.name && unsaid(v, base)).map((v) => v.name);
+  const address = only.length ? undefined : searchOf(form, base, from);
+  const loses = useRef(false);
+  useEffect(() => void (loses.current = only.length > 0));
+  const started = useRef(false);
+  const asksToLeave = useCallback(() => loses.current && !started.current, []);
+  const leaving = useBlocker({
+    // the address that follows the form is no other page
+    shouldBlockFn: ({ current: at, next }) => at.pathname !== next.pathname && asksToLeave(),
+    enableBeforeUnload: asksToLeave,
+    withResolver: true,
+  });
   const slot = startSlot(repo.id, req, address, base);
   const same = kept.find(([k]) => k === slot)?.[1];
   const again = !!same;
@@ -378,6 +391,7 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
       qc.setQueryData(keys.pipelineId(s.repo, s.number), s.id);
       // whoever left the form meanwhile stays where they are: the lists tell of it
       // (the form is there for a while yet, until the next page is read)
+      started.current = true;
       if (here.current && router.latestLocation.pathname === own) await navigate(runLink(s.repo, s.number));
     } catch (e) {
       const refusal = e instanceof HttpError && e;
@@ -465,161 +479,168 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
   );
 
   return (
-    <form
-      className="card frm"
-      // Enter in a field starts nothing
-      onSubmit={(e) => e.preventDefault()}
-      onKeyDown={submitKeys(press)}
-    >
-      <div className="cols" ref={box}>
-        <div className="l">
-          {deploy ? (
-            <DeployFields
-              targetRef={target}
-              deploy={deploy}
-              before={known?.targets}
-              onChange={(d, typed) => update((f) => ({ ...f, deploy: { ...f.deploy!, ...d } }), typed)}
-            />
-          ) : (
-            <>
-              <section className="f">
-                <h2>Branch</h2>
-                <BranchPick
-                  repo={repo.id}
-                  branch={branch}
-                  defaultBranch={repo.default_branch || (form.branch === undefined ? p?.branch : undefined)}
-                  describedBy="run-at"
-                  fault={noBranch}
-                  onPick={(b) =>
-                    update((f) => ({ ...f, branch: b === repo.default_branch && from === undefined ? undefined : b }))
-                  }
-                />
-                <p className={noBranch ? 'bad' : 'hp'} id="run-at" aria-live="polite">
-                  {noBranch ? (
-                    `The repository has no branch ${branch}. One of a fork cannot be started here.`
-                  ) : p ? (
-                    <>
-                      {moved ? 'It has moved on meanwhile: now ' : 'At its newest commit, '}
-                      {p.commit_url ? (
-                        <a className="lnk mono" href={p.commit_url} target="_blank" rel="noopener noreferrer">
-                          {p.commit.slice(0, 7)}
-                        </a>
-                      ) : (
-                        <span className="mono">{p.commit.slice(0, 7)}</span>
-                      )}
-                      .
-                    </>
-                  ) : error ? (
-                    'At its newest commit.'
-                  ) : (
-                    'Its newest commit is being asked for.'
-                  )}
-                </p>
-              </section>
-              <section className="f">
-                <h2>
-                  <label htmlFor="run-workflow">What to run</label>
-                </h2>
-                <span className={'in' + (pickFault ? ' bad' : '')}>
-                  <select
-                    id="run-workflow"
-                    value={form.workflow}
-                    aria-invalid={!!pickFault || undefined}
-                    onChange={(e) => {
-                      const workflow = e.target.value;
-                      touched.workflow = true;
-                      update((f) => ({ ...f, workflow }));
-                    }}
-                  >
-                    {choices(known, form.workflow).map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                  <Icon name="chev-d" size={14} />
-                </span>
-                {pickFault && <p className="bad">{pickFault}</p>}
-              </section>
-            </>
-          )}
-          <Params
-            repo={repo.full_name}
-            preview={known}
-            settled={!!known || !!error}
-            unread={!!known && unread(known)}
-            none={noTarget ? 'They are told with what will start.' : undefined}
-            undecided={noTarget}
-            sorted={sorted}
-            faults={faults}
-            unsaid={(v) => unsaid(v, base)}
-            onNaming={setNaming}
-            onChange={(to, typed) => {
-              for (const v of form.vars) touched.vars.add(v.name);
-              update((f) => ({ ...f, vars: to(f.vars) }), typed);
-            }}
-          />
-          {!deploy && (
-            <section className="f after">
-              <h2>
-                <label htmlFor="run-message">
-                  Message <span className="opt">optional</span>
-                </label>
-              </h2>
-              <input
-                id="run-message"
-                className="in say"
-                value={message}
-                maxLength={500}
-                placeholder="why it runs"
-                onChange={(e) => setMessage(e.target.value)}
-              />
-              <p className="hp">Stands in the lists in place of the commit’s own.</p>
-            </section>
-          )}
-        </div>
-        <Answer
-          boxRef={answer}
-          repo={repo.full_name}
-          forge={forge}
-          p={p}
-          deploy={deploy && { number: deploy.pipeline, to }}
-          error={error}
-          noBranch={noBranch}
-          waited={waited}
-          old={!!p && !current}
-          refused={isRefusal(status)}
-          busy={preview.isFetching}
-          marked={faults.size > 0}
-          started={fault}
-          onRead={() => void preview.refetch()}
-          onAnother={again && fault && !failed ? () => void start(true) : undefined}
-        />
-      </div>
-      <p className="vh" role="status">
-        {current && (p || error) ? `${what}${differs && `, ${differs}`}` : ''}
-      </p>
-      {phone ? (
-        <div className="own-bar bar">
-          <Back up={() => void navigate(up)} />
-          {says}
-          {go}
-        </div>
-      ) : (
-        <div className="bar">
-          {says}
-          <Link
-            className="btn quiet"
-            {...up}
-            aria-disabled={starting || undefined}
-            onClick={(e) => starting && e.preventDefault()}
-          >
-            Cancel
-          </Link>
-          {go}
-        </div>
+    <>
+      {leaving.status === 'blocked' && (
+        <Leaving title="Leave without starting it?" onStay={leaving.reset} onLeave={leaving.proceed}>
+          {only.join(', ')} {only.length === 1 ? 'is' : 'are'} not in the address, and lost with the page.
+        </Leaving>
       )}
-    </form>
+      <form
+        className="card frm"
+        // Enter in a field starts nothing
+        onSubmit={(e) => e.preventDefault()}
+        onKeyDown={submitKeys(press)}
+      >
+        <div className="cols" ref={box}>
+          <div className="l">
+            {deploy ? (
+              <DeployFields
+                targetRef={target}
+                deploy={deploy}
+                before={known?.targets}
+                onChange={(d, typed) => update((f) => ({ ...f, deploy: { ...f.deploy!, ...d } }), typed)}
+              />
+            ) : (
+              <>
+                <section className="f">
+                  <h2>Branch</h2>
+                  <BranchPick
+                    repo={repo.id}
+                    branch={branch}
+                    defaultBranch={repo.default_branch || (form.branch === undefined ? p?.branch : undefined)}
+                    describedBy="run-at"
+                    fault={noBranch}
+                    onPick={(b) =>
+                      update((f) => ({ ...f, branch: b === repo.default_branch && from === undefined ? undefined : b }))
+                    }
+                  />
+                  <p className={noBranch ? 'bad' : 'hp'} id="run-at" aria-live="polite">
+                    {noBranch ? (
+                      `The repository has no branch ${branch}. One of a fork cannot be started here.`
+                    ) : p ? (
+                      <>
+                        {moved ? 'It has moved on meanwhile: now ' : 'At its newest commit, '}
+                        {p.commit_url ? (
+                          <a className="lnk mono" href={p.commit_url} target="_blank" rel="noopener noreferrer">
+                            {p.commit.slice(0, 7)}
+                          </a>
+                        ) : (
+                          <span className="mono">{p.commit.slice(0, 7)}</span>
+                        )}
+                        .
+                      </>
+                    ) : error ? (
+                      'At its newest commit.'
+                    ) : (
+                      'Its newest commit is being asked for.'
+                    )}
+                  </p>
+                </section>
+                <section className="f">
+                  <h2>
+                    <label htmlFor="run-workflow">What to run</label>
+                  </h2>
+                  <span className={'in' + (pickFault ? ' bad' : '')}>
+                    <select
+                      id="run-workflow"
+                      value={form.workflow}
+                      aria-invalid={!!pickFault || undefined}
+                      onChange={(e) => {
+                        const workflow = e.target.value;
+                        touched.workflow = true;
+                        update((f) => ({ ...f, workflow }));
+                      }}
+                    >
+                      {choices(known, form.workflow).map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                    <Icon name="chev-d" size={14} />
+                  </span>
+                  {pickFault && <p className="bad">{pickFault}</p>}
+                </section>
+              </>
+            )}
+            <Params
+              repo={repo.full_name}
+              preview={known}
+              settled={!!known || !!error}
+              unread={!!known && unread(known)}
+              none={noTarget ? 'They are told with what will start.' : undefined}
+              undecided={noTarget}
+              sorted={sorted}
+              faults={faults}
+              unsaid={(v) => unsaid(v, base)}
+              onNaming={setNaming}
+              onChange={(to, typed) => {
+                for (const v of form.vars) touched.vars.add(v.name);
+                update((f) => ({ ...f, vars: to(f.vars) }), typed);
+              }}
+            />
+            {!deploy && (
+              <section className="f after">
+                <h2>
+                  <label htmlFor="run-message">
+                    Message <span className="opt">optional</span>
+                  </label>
+                </h2>
+                <input
+                  id="run-message"
+                  className="in say"
+                  value={message}
+                  maxLength={500}
+                  placeholder="why it runs"
+                  onChange={(e) => setMessage(e.target.value)}
+                />
+                <p className="hp">Stands in the lists in place of the commit’s own.</p>
+              </section>
+            )}
+          </div>
+          <Answer
+            boxRef={answer}
+            repo={repo.full_name}
+            forge={forge}
+            p={p}
+            deploy={deploy && { number: deploy.pipeline, to }}
+            error={error}
+            noBranch={noBranch}
+            waited={waited}
+            old={!!p && !current}
+            refused={isRefusal(status)}
+            busy={preview.isFetching}
+            marked={faults.size > 0}
+            started={fault}
+            onRead={() => void preview.refetch()}
+            onAnother={again && fault && !failed ? () => void start(true) : undefined}
+          />
+        </div>
+        <p className="vh" role="status">
+          {current && (p || error) ? `${what}${differs && `, ${differs}`}` : ''}
+        </p>
+        {phone ? (
+          <div className="own-bar bar">
+            <Back up={() => void navigate(up)} />
+            {says}
+            {go}
+          </div>
+        ) : (
+          <div className="bar">
+            {says}
+            <Link
+              className="btn quiet"
+              {...up}
+              aria-disabled={starting || undefined}
+              onClick={(e) => starting && e.preventDefault()}
+            >
+              Cancel
+            </Link>
+            {go}
+          </div>
+        )}
+      </form>
+    </>
   );
 }
 

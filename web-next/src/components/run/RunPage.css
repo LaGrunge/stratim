@@ -36,6 +36,28 @@
     margin-top: 12px;
     color: var(--ink2);
   }
+  .rnp .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    max-width: 1120px;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .rnp .top b {
+    color: var(--ink);
+  }
+  .rnp .top .acts {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
   /* its bar stays in view */
   .rnp .frm {
     overflow: visible;
@@ -63,7 +85,7 @@
     color: var(--ink3);
     font: 450 13.5px/20px var(--sans);
   }
-  .rnp :is(.hp, .bad) {
+  .rnp :is(.hp, .bad):not(:where(.btn)) {
     margin-top: 6px;
     font-size: 13.5px;
     line-height: 19px;
