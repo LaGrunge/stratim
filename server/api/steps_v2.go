@@ -50,7 +50,7 @@ var (
 //
 //	@Summary		Why a step failed
 //	@Description	The causes found in the end of the step's log by rules for ninja, cmake and compiler errors,
-//	@Description	gtest, ctest and MTR failures, dh_install, OOM kills, timeouts and panics, the first cause first;
+//	@Description	gtest, ctest, MTR and Playwright failures, dh_install, OOM kills, timeouts and panics, the first cause first;
 //	@Description	none when the step did not fail. Titles and excerpts are text of the log: the result is marked
 //	@Description	untrusted. See the documentation of /api/v2/events.
 //	@Router			/v2/steps/{step_id}/explain [get]

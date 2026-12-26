@@ -1,0 +1,231 @@
+# want: playwright
+# exit: 1
+# state: failure
+---
+
+[2mRunning [22m10[2m tests using [22m1[2m worker[22m
+
+[1A[2K[1/10] [chromium] › tests/menus.spec.ts:2:1 › passes
+[1A[2K[2/10] [chromium] › tests/menus.spec.ts:3:6 › skipped
+[1A[2K[3/10] [chromium] › tests/menus.spec.ts:4:1 › a flake
+[1A[2K[4/10] (retries) [chromium] › tests/menus.spec.ts:4:1 › a flake[33m (retry #1)[39m
+[1A[2K[31m  1) [chromium] › tests/menus.spec.ts:4:1 › a flake [2m────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m1[39m
+    Received: [31m0[39m
+
+     [90m 2 |[39m test([32m'passes'[39m[33m,[39m [36masync[39m () [33m=>[39m {})[33m;[39m
+     [90m 3 |[39m test[33m.[39mskip([32m'skipped'[39m[33m,[39m [36masync[39m () [33m=>[39m {})[33m;[39m
+    [31m[1m>[22m[39m[90m 4 |[39m test([32m'a flake'[39m[33m,[39m [36masync[39m ({}[33m,[39m info) [33m=>[39m { expect(info[33m.[39mretry)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m
+     [90m   |[39m                                                          [31m[1m^[22m[39m
+     [90m 5 |[39m test[33m.[39mdescribe([32m'on a phone'[39m[33m,[39m () [33m=>[39m {
+     [90m 6 |[39m   test([32m'the menus at 390'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 7 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:4:58[22m
+
+[2m    Error Context: test-results/menus-a-flake-chromium/error-context.md[22m
+
+
+[1A[2K[5/10] [chromium] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390
+[1A[2K[6/10] (retries) [chromium] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390[33m (retry #1)[39m
+[1A[2K[31m  2) [chromium] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390 [2m──────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+     [90m  6 |[39m   test([32m'the menus at 390'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m  7 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m  8 |[39m     expect([36mtrue[39m)[33m.[39mtoBe([36mfalse[39m)[33m;[39m
+     [90m    |[39m                  [31m[1m^[22m[39m
+     [90m  9 |[39m   })[33m;[39m
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:8:18[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-menus-at-390-chromium/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+     [90m  6 |[39m   test([32m'the menus at 390'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m  7 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m  8 |[39m     expect([36mtrue[39m)[33m.[39mtoBe([36mfalse[39m)[33m;[39m
+     [90m    |[39m                  [31m[1m^[22m[39m
+     [90m  9 |[39m   })[33m;[39m
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:8:18[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-menus-at-390-chromium-retry1/error-context.md[22m
+
+
+[1A[2K[7/10] [chromium] › tests/menus.spec.ts:10:3 › on a phone › the button
+[1A[2K[8/10] (retries) [chromium] › tests/menus.spec.ts:10:3 › on a phone › the button[33m (retry #1)[39m
+[1A[2K[31m  3) [chromium] › tests/menus.spec.ts:10:3 › on a phone › the button › press it [2m────────────────────[22m[39m
+
+    [31mTest timeout of 4000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 4000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('button')[22m
+
+
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m 12 |[39m     [36mawait[39m test[33m.[39mstep([32m'press it'[39m[33m,[39m [36masync[39m () [33m=>[39m { [36mawait[39m page[33m.[39mlocator([32m'button'[39m)[33m.[39mclick()[33m;[39m })[33m;[39m
+     [90m    |[39m                                                                            [31m[1m^[22m[39m
+     [90m 13 |[39m   })[33m;[39m
+     [90m 14 |[39m })[33m;[39m
+     [90m 15 |[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:76[22m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:5[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-button-chromium/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    [31mTest timeout of 4000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 4000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('button')[22m
+
+
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m 12 |[39m     [36mawait[39m test[33m.[39mstep([32m'press it'[39m[33m,[39m [36masync[39m () [33m=>[39m { [36mawait[39m page[33m.[39mlocator([32m'button'[39m)[33m.[39mclick()[33m;[39m })[33m;[39m
+     [90m    |[39m                                                                            [31m[1m^[22m[39m
+     [90m 13 |[39m   })[33m;[39m
+     [90m 14 |[39m })[33m;[39m
+     [90m 15 |[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:76[22m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:5[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-button-chromium-retry1/error-context.md[22m
+
+
+[1A[2K[9/10] [webkit] › tests/menus.spec.ts:2:1 › passes
+[1A[2K[10/10] [webkit] › tests/menus.spec.ts:3:6 › skipped
+[1A[2K[11/10] [webkit] › tests/menus.spec.ts:4:1 › a flake
+[1A[2K[12/10] (retries) [webkit] › tests/menus.spec.ts:4:1 › a flake[33m (retry #1)[39m
+[1A[2K[31m  4) [webkit] › tests/menus.spec.ts:4:1 › a flake [2m──────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m1[39m
+    Received: [31m0[39m
+
+     [90m 2 |[39m test([32m'passes'[39m[33m,[39m [36masync[39m () [33m=>[39m {})[33m;[39m
+     [90m 3 |[39m test[33m.[39mskip([32m'skipped'[39m[33m,[39m [36masync[39m () [33m=>[39m {})[33m;[39m
+    [31m[1m>[22m[39m[90m 4 |[39m test([32m'a flake'[39m[33m,[39m [36masync[39m ({}[33m,[39m info) [33m=>[39m { expect(info[33m.[39mretry)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m
+     [90m   |[39m                                                          [31m[1m^[22m[39m
+     [90m 5 |[39m test[33m.[39mdescribe([32m'on a phone'[39m[33m,[39m () [33m=>[39m {
+     [90m 6 |[39m   test([32m'the menus at 390'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 7 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:4:58[22m
+
+[2m    Error Context: test-results/menus-a-flake-webkit/error-context.md[22m
+
+
+[1A[2K[13/10] [webkit] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390
+[1A[2K[14/10] (retries) [webkit] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390[33m (retry #1)[39m
+[1A[2K[31m  5) [webkit] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390 [2m────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+     [90m  6 |[39m   test([32m'the menus at 390'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m  7 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m  8 |[39m     expect([36mtrue[39m)[33m.[39mtoBe([36mfalse[39m)[33m;[39m
+     [90m    |[39m                  [31m[1m^[22m[39m
+     [90m  9 |[39m   })[33m;[39m
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:8:18[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-menus-at-390-webkit/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+     [90m  6 |[39m   test([32m'the menus at 390'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m  7 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m  8 |[39m     expect([36mtrue[39m)[33m.[39mtoBe([36mfalse[39m)[33m;[39m
+     [90m    |[39m                  [31m[1m^[22m[39m
+     [90m  9 |[39m   })[33m;[39m
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:8:18[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-menus-at-390-webkit-retry1/error-context.md[22m
+
+
+[1A[2K[15/10] [webkit] › tests/menus.spec.ts:10:3 › on a phone › the button
+[1A[2K[16/10] (retries) [webkit] › tests/menus.spec.ts:10:3 › on a phone › the button[33m (retry #1)[39m
+[1A[2K[31m  6) [webkit] › tests/menus.spec.ts:10:3 › on a phone › the button › press it [2m──────────────────────[22m[39m
+
+    [31mTest timeout of 4000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 4000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('button')[22m
+
+
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m 12 |[39m     [36mawait[39m test[33m.[39mstep([32m'press it'[39m[33m,[39m [36masync[39m () [33m=>[39m { [36mawait[39m page[33m.[39mlocator([32m'button'[39m)[33m.[39mclick()[33m;[39m })[33m;[39m
+     [90m    |[39m                                                                            [31m[1m^[22m[39m
+     [90m 13 |[39m   })[33m;[39m
+     [90m 14 |[39m })[33m;[39m
+     [90m 15 |[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:76[22m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:5[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-button-webkit/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    [31mTest timeout of 4000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 4000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('button')[22m
+
+
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m 12 |[39m     [36mawait[39m test[33m.[39mstep([32m'press it'[39m[33m,[39m [36masync[39m () [33m=>[39m { [36mawait[39m page[33m.[39mlocator([32m'button'[39m)[33m.[39mclick()[33m;[39m })[33m;[39m
+     [90m    |[39m                                                                            [31m[1m^[22m[39m
+     [90m 13 |[39m   })[33m;[39m
+     [90m 14 |[39m })[33m;[39m
+     [90m 15 |[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:76[22m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:5[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-button-webkit-retry1/error-context.md[22m
+
+
+[1A[2K[31m  4 failed[39m
+[31m    [chromium] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390 [2m───────────────────────────[22m[39m
+[31m    [chromium] › tests/menus.spec.ts:10:3 › on a phone › the button [2m────────────────────────────────[22m[39m
+[31m    [webkit] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390 [2m─────────────────────────────[22m[39m
+[31m    [webkit] › tests/menus.spec.ts:10:3 › on a phone › the button [2m──────────────────────────────────[22m[39m
+[33m  2 flaky[39m
+[33m    [chromium] › tests/menus.spec.ts:4:1 › a flake [2m─────────────────────────────────────────────────[22m[39m
+[33m    [webkit] › tests/menus.spec.ts:4:1 › a flake [2m───────────────────────────────────────────────────[22m[39m
+[33m  2 skipped[39m
+[32m  2 passed[39m[2m (20.7s)[22m

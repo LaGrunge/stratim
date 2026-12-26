@@ -1,0 +1,66 @@
+# want: dh_install
+# exit: 2
+# state: failure
+---
+
+[2mRunning [22m1[2m test using [22m1[2m worker[22m
+
+  [31m✘[39m  [2m1 [22m[31m[webkit] › tests/menus.spec.ts:4:1 › a flake[39m[2m (5ms)[22m
+  [32m✓[39m  [2m2 [22m[webkit] › tests/menus.spec.ts:4:1 › a flake[33m (retry #1)[39m[2m (3ms)[22m
+
+
+[31m  1) [webkit] › tests/menus.spec.ts:4:1 › a flake [2m──────────────────────────────────────────────────[22m[39m
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m1[39m
+    Received: [31m0[39m
+
+     [90m 2 |[39m test([32m'passes'[39m[33m,[39m [36masync[39m () [33m=>[39m {})[33m;[39m
+     [90m 3 |[39m test[33m.[39mskip([32m'skipped'[39m[33m,[39m [36masync[39m () [33m=>[39m {})[33m;[39m
+    [31m[1m>[22m[39m[90m 4 |[39m test([32m'a flake'[39m[33m,[39m [36masync[39m ({}[33m,[39m info) [33m=>[39m { expect(info[33m.[39mretry)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m
+     [90m   |[39m                                                          [31m[1m^[22m[39m
+     [90m 5 |[39m test[33m.[39mdescribe([32m'on a phone'[39m[33m,[39m () [33m=>[39m {
+     [90m 6 |[39m   test([32m'the menus at 390'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 7 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:4:58[22m
+
+[2m    Error Context: test-results/menus-a-flake-webkit/error-context.md[22m
+
+[33m  1 flaky[39m
+[33m    [webkit] › tests/menus.spec.ts:4:1 › a flake [2m───────────────────────────────────────────────────[22m[39m
++ dpkg-buildpackage -us -uc -b
+dpkg-buildpackage: info: source package mariadb
+dpkg-buildpackage: info: source version 1:11.8.2+maria~deb12
+dpkg-buildpackage: info: source distribution bookworm
+dpkg-buildpackage: info: source changed by MariaDB Team <buildbot@mariadb.org>
+ dpkg-source --before-build .
+dpkg-buildpackage: info: host architecture amd64
+ fakeroot debian/rules clean
+dh clean --parallel --with systemd --without autoreconf
+   dh_auto_clean -O--parallel
+   dh_clean -O--parallel
+ debian/rules binary
+dh binary --parallel --with systemd --without autoreconf
+   dh_testroot -O--parallel
+   dh_prep -O--parallel
+   debian/rules override_dh_auto_install
+make[1]: Entering directory '/home/buildbot/mariadb'
+dh_testdir
+dh_prep
+cd builddir && DESTDIR=../debian/tmp cmake --install .
+-- Install configuration: "RelWithDebInfo"
+-- Installing: /home/buildbot/mariadb/debian/tmp/usr/bin/mariadb
+-- Installing: /home/buildbot/mariadb/debian/tmp/usr/sbin/mariadbd
+-- Installing: /home/buildbot/mariadb/debian/tmp/usr/lib/mysql/plugin/ha_rocksdb.so
+make[1]: Leaving directory '/home/buildbot/mariadb'
+   dh_install -O--parallel
+dh_install: warning: Cannot find (any matches for) "usr/lib/mysql/plugin/ha_columnstore.so" (tried in ., debian/tmp)
+
+dh_install: warning: mariadb-plugin-columnstore missing files: usr/lib/mysql/plugin/ha_columnstore.so
+dh_install: warning: Cannot find (any matches for) "usr/bin/mcsSetConfig" (tried in ., debian/tmp)
+
+dh_install: warning: mariadb-plugin-columnstore missing files: usr/bin/mcsSetConfig
+dh_install: error: missing files, aborting
+make: *** [debian/rules:205: binary] Error 25
+dpkg-buildpackage: error: debian/rules binary subprocess returned exit status 2

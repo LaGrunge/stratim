@@ -1,0 +1,59 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 2,
+  "causes": [
+    {
+      "kind": "dh_install",
+      "title": "dh_install: 2 files not found: usr/lib/mysql/plugin/ha_columnstore.so (+1 more)",
+      "line": 54,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 54,
+          "text": "dh_install: warning: Cannot find (any matches for) \"usr/lib/mysql/plugin/ha_columnstore.so\" (tried in ., debian/tmp)"
+        },
+        {
+          "n": 57,
+          "text": "dh_install: warning: Cannot find (any matches for) \"usr/bin/mcsSetConfig\" (tried in ., debian/tmp)"
+        },
+        {
+          "n": 60,
+          "text": "dh_install: error: missing files, aborting"
+        }
+      ]
+    },
+    {
+      "kind": "debhelper",
+      "title": "dh_install: error: missing files, aborting",
+      "line": 60,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 58,
+          "text": ""
+        },
+        {
+          "n": 59,
+          "text": "dh_install: warning: mariadb-plugin-columnstore missing files: usr/bin/mcsSetConfig"
+        },
+        {
+          "n": 60,
+          "text": "dh_install: error: missing files, aborting"
+        },
+        {
+          "n": 61,
+          "text": "make: *** [debian/rules:205: binary] Error 25"
+        },
+        {
+          "n": 62,
+          "text": "dpkg-buildpackage: error: debian/rules binary subprocess returned exit status 2"
+        }
+      ]
+    }
+  ],
+  "line_count": 62,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

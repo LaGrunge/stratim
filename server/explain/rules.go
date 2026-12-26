@@ -44,6 +44,7 @@ var rules = []rule{
 	{"error", stepError},
 	{"mtr", mtr},
 	{testparse.GoTest, goTest},
+	{playwrightKind, playwright},
 	{"panic", goPanic},
 	{"gtest", gtest},
 	{"crash", crash},

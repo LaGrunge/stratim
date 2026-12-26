@@ -211,9 +211,9 @@ type StepAfter struct {
 // StepCause is the short first cause of a failed step, without the lines of
 // its log; /api/v2/steps/{id}/explain tells all.
 type StepCause struct {
-	// Kind names the rule that found it: oom, timeout, error, mtr, panic,
-	// gtest, crash, ctest, cmake, ninja, compile, dh_install, debhelper or
-	// exit.
+	// Kind names the rule that found it: oom, timeout, error, mtr, gotest,
+	// playwright, panic, gtest, crash, ctest, cmake, ninja, compile,
+	// dh_install, debhelper or exit.
 	Kind string `json:"kind"`
 	// Title is one line about it, at most 160 characters.
 	Title string `json:"title"`

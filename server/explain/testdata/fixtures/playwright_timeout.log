@@ -1,0 +1,55 @@
+# want: playwright
+# exit: 1
+# state: failure
+---
+
+[2mRunning [22m1[2m test using [22m1[2m worker[22m
+
+  [31m✘[39m  [2m1 [22m[31m[chromium] › tests/menus.spec.ts:10:3 › on a phone › the button[39m[2m (4.0s)[22m
+  [31m✘[39m  [2m2 [22m[31m[chromium] › tests/menus.spec.ts:10:3 › on a phone › the button[39m[33m (retry #1)[39m[2m (4.0s)[22m
+
+
+[31m  1) [chromium] › tests/menus.spec.ts:10:3 › on a phone › the button › press it [2m────────────────────[22m[39m
+
+    [31mTest timeout of 4000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 4000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('button')[22m
+
+
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m 12 |[39m     [36mawait[39m test[33m.[39mstep([32m'press it'[39m[33m,[39m [36masync[39m () [33m=>[39m { [36mawait[39m page[33m.[39mlocator([32m'button'[39m)[33m.[39mclick()[33m;[39m })[33m;[39m
+     [90m    |[39m                                                                            [31m[1m^[22m[39m
+     [90m 13 |[39m   })[33m;[39m
+     [90m 14 |[39m })[33m;[39m
+     [90m 15 |[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:76[22m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:5[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-button-chromium/error-context.md[22m
+
+[90m    Retry #1 [2m───────────────────────────────────────────────────────────────────────────────────────[22m[39m
+
+    [31mTest timeout of 4000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 4000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('button')[22m
+
+
+     [90m 10 |[39m   test([32m'the button'[39m[33m,[39m [36masync[39m ({ page }) [33m=>[39m {
+     [90m 11 |[39m     [36mawait[39m page[33m.[39msetContent([32m'<p>x</p>'[39m)[33m;[39m
+    [31m[1m>[22m[39m[90m 12 |[39m     [36mawait[39m test[33m.[39mstep([32m'press it'[39m[33m,[39m [36masync[39m () [33m=>[39m { [36mawait[39m page[33m.[39mlocator([32m'button'[39m)[33m.[39mclick()[33m;[39m })[33m;[39m
+     [90m    |[39m                                                                            [31m[1m^[22m[39m
+     [90m 13 |[39m   })[33m;[39m
+     [90m 14 |[39m })[33m;[39m
+     [90m 15 |[39m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:76[22m
+    [2m    at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:12:5[22m
+
+[2m    Error Context: test-results/menus-on-a-phone-the-button-chromium-retry1/error-context.md[22m
+
+[31m  1 failed[39m
+[31m    [chromium] › tests/menus.spec.ts:10:3 › on a phone › the button [2m────────────────────────────────[22m[39m
