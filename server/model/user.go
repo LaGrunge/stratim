@@ -106,3 +106,14 @@ func (u *User) Validate() error {
 		return nil
 	}
 }
+
+// UserPatch is a change of a user: what is not given stays. The user is found by the ID on
+// the forge alone if that is given, else by the login in the path.
+type UserPatch struct {
+	ForgeID       int64         `json:"forge_id,omitempty"`
+	ForgeRemoteID ForgeRemoteID `json:"forge_remote_id,omitempty"`
+	Login         *string       `json:"login,omitempty"`
+	Email         *string       `json:"email,omitempty"`
+	Avatar        *string       `json:"avatar_url,omitempty"`
+	Admin         *bool         `json:"admin,omitempty"`
+} //	@name	UserPatch

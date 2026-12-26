@@ -37,7 +37,7 @@ type logged struct {
 }
 
 func newLogged(t *testing.T) *logged {
-	store, closer := newTestStore(t, new(model.Repo), new(model.Org), new(model.Secret), new(model.Registry), new(model.Cron))
+	store, closer := newTestStore(t, new(model.Repo), new(model.Org), new(model.Secret), new(model.Registry), new(model.Agent), new(model.Cron))
 	t.Cleanup(closer)
 	l := &logged{storage: store, org: &model.Org{Name: "acme"}, by: model.ChangedBy{UserID: 3, Login: "Ann", TokenID: 5, Token: "agent"}}
 	require.NoError(t, store.OrgCreate(l.org))
@@ -206,7 +206,7 @@ func TestSettingsLogDeleted(t *testing.T) {
 	require.NoError(t, l.DeleteRepo(l.repo))
 	assert.Empty(t, l.log(t, model.SettingsRepo, l.repo.ID, nil))
 	assert.Equal(t, []string{"repo", "org", "server"}, left())
-	require.NoError(t, l.OrgDelete(l.org.ID))
+	require.NoError(t, l.OrgDelete(l.org.ID, orgRepoIDs(t, l.storage, l.org.ID)))
 	assert.Equal(t, []string{"server"}, left())
 }
 
@@ -331,7 +331,7 @@ func TestOrgDeleteWhileChanged(t *testing.T) {
 				}
 			})
 		}
-		both.Go(func() { assert.NoError(t, l.OrgDelete(org.ID)) })
+		both.Go(func() { assert.NoError(t, l.OrgDelete(org.ID, orgRepoIDs(t, l.storage, org.ID))) })
 		both.Wait()
 		assert.Empty(t, l.log(t, model.SettingsOrg, org.ID, nil))
 	}

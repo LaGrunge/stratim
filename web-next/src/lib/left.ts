@@ -21,6 +21,8 @@ export interface Lost {
   at: Level;
   /** of the repository or the organization, else whose they are */
   name: string;
+  /** the id of the forge of the organization, when it is another than the user's */
+  forge?: number;
   section: string;
   /** the key of the setting; none of several */
   key?: string;

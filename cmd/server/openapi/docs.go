@@ -1026,6 +1026,12 @@ const docTemplate = `{
                         "name": "org_full_name",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the forge it is of: another than one's own for admins of the server alone, none for a guest",
+                        "name": "forge_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1077,7 +1083,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Deletes the given org. Requires admin rights.",
+                "description": "Deletes the given org with its repos, their pipelines and logs, and its secrets, registries\nand agents. Requires admin rights. 409 with how many while pipelines of its repos are not\nover.",
                 "produces": [
                     "text/plain"
                 ],
@@ -4845,7 +4851,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "specify user id at forge (else fallback to login)",
+                        "description": "the user's id at the forge: found by it alone if given, else by the login",
                         "name": "forge_remote_id",
                         "in": "query"
                     }
@@ -4860,7 +4866,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Deletes the given user. Requires admin rights.",
+                "description": "Deletes the given user, and the organization that is theirs alone with all of it. The only\nadmin who has signed in stays: 409. So does who has such an organization while pipelines of its\nrepos are not over. Requires admin rights.",
                 "produces": [
                     "text/plain"
                 ],
@@ -4893,7 +4899,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "specify user id at forge (else fallback to login)",
+                        "description": "the user's id at the forge: found by it alone if given, else by the login",
                         "name": "forge_remote_id",
                         "in": "query"
                     }
@@ -4905,7 +4911,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Changes the data of an existing user. Requires admin rights.",
+                "description": "Changes the data of an existing user, only what is given. The only admin who has signed in\nstays one: 409. Requires admin rights.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4933,12 +4939,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "the user's data",
+                        "description": "what to change",
                         "name": "user",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/User"
+                            "$ref": "#/definitions/UserPatch"
                         }
                     }
                 ],
@@ -4979,7 +4985,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "specify user id at forge (else fallback to login)",
+                        "description": "the user's id at the forge: found by it alone if given, else by the login",
                         "name": "forge_remote_id",
                         "in": "query"
                     }
@@ -6247,6 +6253,67 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/orgs/{org_id}/contents": {
+            "get": {
+                "description": "How many repos it has, with how many pipelines, and how many secrets, registries and agents of its own; and\nwhich pipelines are not over: it is not deleted before they are. For admins of the server, who alone may\ndelete it; not with a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Tell what is lost with an organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the organization",
+                        "name": "org_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/OrgContents"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -7897,6 +7964,88 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/repos/{repo_id}/acts-as": {
+            "put": {
+                "description": "The server uses the access of that user to the forge for the repo from now on: to read its config, to tell\nhow its pipelines went, and for its webhook. They have signed in here, and administer the repo on the forge,\nwhich is asked: 409 with the reason if not. It is written to the history of the settings of the repo. For\nadmins of the server, not with a bot token.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repositories"
+                ],
+                "summary": "Hand a repo over to another user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the user",
+                        "name": "to",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ActsAs"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/repos/{repo_id}/branches": {
             "get": {
                 "description": "The branches a pipeline can be started on, read from the forge: the default one first, about 2000 at most.\nNeeds push access to the repo.",
@@ -8972,6 +9121,90 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/server/orgs": {
+            "get": {
+                "description": "All organizations but those of users, with how many repos each has here. For admins of the server, not\nwith a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "The organizations of the server",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ServerOrgList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/server/repos": {
+            "get": {
+                "description": "All repos, those turned off too: how each stands with its forge, as the server last found it, and whose\naccess to the forge the server uses for it. For admins of the server, not with a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repositories"
+                ],
+                "summary": "The repos of the server",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ServerRepoList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -10166,6 +10399,109 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/users": {
+            "get": {
+                "description": "All users, with who administers the server and why, for how many repos the server uses their access to\nthe forge, and how many bot tokens they have. For admins of the server, not with a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "The users of the server",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/UserList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/users/{user_id}/contents": {
+            "get": {
+                "description": "The repos the server uses their access to the forge for: no pipelines start there once the user is\ndeleted, until it uses that of another. And the organization that is deleted with them, with how much is of\nit. For admins of the server, not with a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Tell what hangs on a user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the user",
+                        "name": "user_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/UserContents"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/wait": {
             "get": {
                 "description": "Long-polls, as the wait for a pipeline does, for every pipeline of the commit (by its full sha) in the\nrepo: those that exist and those made while it waits. Of until=finished done once every one ended, with\nthe status that matters most of theirs; of another condition done once one met it (met_by), or none can.\nA commit with no pipeline yet is not done, unless none came 10 minutes after this server was first asked\nfor it: done with the reason no_pipeline (CI skipped for it, or its webhook lost). A repo the user may not\nread is not found, whatever the commit.",
@@ -10314,6 +10650,33 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "ActingRepo": {
+            "type": "object",
+            "properties": {
+                "full_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "lost": {
+                    "description": "Lost: it is deleted with the user, whoever's access is used.",
+                    "type": "boolean"
+                },
+                "state": {
+                    "description": "State is that of RepoForge.",
+                    "type": "string"
+                }
+            }
+        },
+        "ActsAs": {
+            "type": "object",
+            "properties": {
+                "user_id": {
+                    "type": "integer"
+                }
+            }
+        },
         "AfterView": {
             "type": "object",
             "properties": {
@@ -10452,6 +10815,9 @@ const docTemplate = `{
         "AgentOrg": {
             "type": "object",
             "properties": {
+                "forge_id": {
+                    "type": "integer"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -10459,7 +10825,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "other_forge": {
-                    "description": "OtherForge: it is of another forge than the user, who does not find it by its name.",
+                    "description": "OtherForge: it is of another forge than the user, who finds it by its name and ForgeID.",
                     "type": "boolean"
                 }
             }
@@ -12565,6 +12931,17 @@ const docTemplate = `{
                 }
             }
         },
+        "ForgeName": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "ForgePatch": {
             "type": "object",
             "properties": {
@@ -13625,6 +14002,37 @@ const docTemplate = `{
                 "require_org_agents": {
                     "description": "RequireOrgAgents restricts workflows of the organization's repos to agents of this organization",
                     "type": "boolean"
+                }
+            }
+        },
+        "OrgContents": {
+            "type": "object",
+            "properties": {
+                "agents": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pipelines": {
+                    "type": "integer"
+                },
+                "registries": {
+                    "type": "integer"
+                },
+                "repos": {
+                    "description": "Repos are those turned off too, deleted with their Pipelines and Secrets.",
+                    "type": "integer"
+                },
+                "secrets": {
+                    "type": "integer"
+                },
+                "unfinished": {
+                    "description": "Unfinished are the pipelines of its repos that are not over: it is not deleted\nbefore they are.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/UnfinishedPipeline"
+                    }
                 }
             }
         },
@@ -17076,6 +17484,86 @@ const docTemplate = `{
                 }
             }
         },
+        "ServerOrg": {
+            "type": "object",
+            "properties": {
+                "forge": {
+                    "description": "Forge is the name of its forge. OtherForge: it is another than that of the user, who\nfinds the organization by its name and ForgeID.",
+                    "type": "string"
+                },
+                "forge_id": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "other_forge": {
+                    "type": "boolean"
+                },
+                "repos": {
+                    "type": "integer"
+                },
+                "repos_off": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ServerOrgList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items are by name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ServerOrg"
+                    }
+                }
+            }
+        },
+        "ServerRepo": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "acts_as_id": {
+                    "description": "ActsAsID is the id of the user whose access to the forge the server uses for an\nactive repo; absent when they are gone.",
+                    "type": "integer"
+                },
+                "forge": {
+                    "description": "Forge is told of an active repo.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RepoForge"
+                        }
+                    ]
+                },
+                "forge_id": {
+                    "type": "integer"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ServerRepoList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items are by name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ServerRepo"
+                    }
+                }
+            }
+        },
         "SettingChange": {
             "type": "object",
             "properties": {
@@ -18688,6 +19176,10 @@ const docTemplate = `{
                 },
                 "number": {
                     "type": "integer"
+                },
+                "repo": {
+                    "description": "Repo is the name of its repo, without the owner; absent where all are of one repo.",
+                    "type": "string"
                 }
             }
         },
@@ -18729,6 +19221,124 @@ const docTemplate = `{
                 },
                 "org_id": {
                     "description": "OrgID is the of the user as model.Org.",
+                    "type": "integer"
+                }
+            }
+        },
+        "UserContents": {
+            "type": "object",
+            "properties": {
+                "org": {
+                    "description": "Org is their own organization, which is deleted with them; absent when none is.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/OrgContents"
+                        }
+                    ]
+                },
+                "repos": {
+                    "description": "Repos are the active ones the server uses their access to the forge for, by name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ActingRepo"
+                    }
+                },
+                "tokens": {
+                    "type": "integer"
+                }
+            }
+        },
+        "UserList": {
+            "type": "object",
+            "properties": {
+                "forges": {
+                    "description": "Forges are those a user may be of.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ForgeName"
+                    }
+                },
+                "items": {
+                    "description": "Items are by login.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/UserRow"
+                    }
+                },
+                "open": {
+                    "description": "Open tells whether anybody whom a forge lets in may sign in, or only who is here.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "UserPatch": {
+            "type": "object",
+            "properties": {
+                "admin": {
+                    "type": "boolean"
+                },
+                "avatar_url": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "forge_id": {
+                    "type": "integer"
+                },
+                "forge_remote_id": {
+                    "type": "string"
+                },
+                "login": {
+                    "type": "string"
+                }
+            }
+        },
+        "UserRow": {
+            "type": "object",
+            "properties": {
+                "admin": {
+                    "type": "boolean"
+                },
+                "admin_again": {
+                    "type": "boolean"
+                },
+                "admin_by_config": {
+                    "description": "AdminByConfig: the configuration of the server names them as an admin. AdminAgain:\nit does, and somebody took that from them until the server restarts.",
+                    "type": "boolean"
+                },
+                "avatar_url": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "forge_id": {
+                    "description": "ForgeRemoteID is the ID on the forge; absent until they sign in first.",
+                    "type": "integer"
+                },
+                "forge_remote_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "login": {
+                    "type": "string"
+                },
+                "refused": {
+                    "type": "integer"
+                },
+                "repos": {
+                    "description": "Repos is how many active repos the server uses their access to the forge for, and\nRefused of how many of them the forge refuses it.",
+                    "type": "integer"
+                },
+                "signed_in": {
+                    "description": "SignedIn: they did, so the server has their access to the forge.",
+                    "type": "boolean"
+                },
+                "tokens": {
+                    "description": "Tokens is how many bot tokens of theirs work.",
                     "type": "integer"
                 }
             }
@@ -18828,6 +19438,10 @@ const docTemplate = `{
                 "reason": {
                     "description": "Reason is no_matching_agent, org_agents_only, agents_offline, no_capable_agent,\nagent_starting, host, all_busy, concurrency_limit, workflow or queue_paused. There\nmay be more later.",
                     "type": "string"
+                },
+                "settings_forge": {
+                    "description": "SettingsForge is the ID of the forge of that organization, when it is another than\nthat of the principal.",
+                    "type": "integer"
                 },
                 "settings_of": {
                     "description": "SettingsOf is where the principal may change the agents, or the queue: org or\nserver; left out for who may not.",

@@ -94,22 +94,21 @@ func orgNameErr(n int64, err error) error {
 	return err
 }
 
-func (s storage) OrgDelete(id int64) error {
+func (s storage) OrgDelete(id int64, repoIDs []int64) error {
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
-		return txErr(s.orgDelete(sess, id))
+		return txErr(s.orgDelete(sess, id, repoIDs))
 	})
 }
 
 // orgDelete deletes the organization with what is of it, the row and its journal all or
-// none, though sess be in no transaction.
-func (s storage) orgDelete(sess *xorm.Session, id int64) (err error) {
+// none, though sess be in no transaction. Its repos are those of the IDs alone, else it is
+// types.ErrOrgReposChanged: nothing is deleted when another one is there at first, and the
+// organization stays when one comes later.
+func (s storage) orgDelete(sess *xorm.Session, id int64, repoIDs []int64) (err error) {
 	if id == 0 {
 		return fmt.Errorf("delete no organization: %w", types.ErrRecordNotExist) // the secrets of the server have it
-	}
-	if _, err := sess.Where("org_id = ?", id).Delete(new(model.Secret)); err != nil {
-		return err
 	}
 
 	var repos []*model.Repo
@@ -117,6 +116,9 @@ func (s storage) orgDelete(sess *xorm.Session, id int64) (err error) {
 		return err
 	}
 
+	if slices.ContainsFunc(repos, func(repo *model.Repo) bool { return !slices.Contains(repoIDs, repo.ID) }) {
+		return types.ErrOrgReposChanged
+	}
 	for _, repo := range repos {
 		if err := s.deleteRepo(sess, repo); err != nil {
 			return err
@@ -138,6 +140,20 @@ func (s storage) orgDelete(sess *xorm.Session, id int64) (err error) {
 	// the row first: a change of the settings locks it, and makes no entry once it is gone
 	if err := wrapDelete(sess.ID(id).Delete(new(model.Org))); err != nil {
 		return err
+	}
+	// none comes from here on: RepoMove locks the row. Read as it is now, not as the
+	// transaction began.
+	var came []int64
+	if err := s.forUpdate(sess.Table(new(model.Repo)).Where("org_id = ?", id)).Cols("id").Find(&came); err != nil {
+		return err
+	}
+	if len(came) > 0 {
+		return types.ErrOrgReposChanged
+	}
+	for _, of := range []any{new(model.Secret), new(model.Registry), new(model.Agent)} {
+		if _, err := sess.Where("org_id = ?", id).Delete(of); err != nil {
+			return err
+		}
 	}
 	return deleteSettingsLog(sess, model.SettingsOf{Level: model.SettingsOrg, ID: id})
 }

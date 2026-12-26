@@ -132,3 +132,14 @@ func TestPipelineCancelFinished(t *testing.T) {
 	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, http.StatusConflict, clientErr.StatusCode)
 }
+
+func TestRepoActsAs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "PUT /api/v2/repos/7/acts-as", r.Method+" "+r.URL.Path)
+		body, _ := io.ReadAll(r.Body)
+		assert.JSONEq(t, `{"user_id":3}`, string(body))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	require.NoError(t, NewClient(srv.URL, srv.Client()).RepoActsAs(7, 3))
+}

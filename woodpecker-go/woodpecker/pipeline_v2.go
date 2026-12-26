@@ -323,6 +323,9 @@ type Waiting struct {
 	// SettingsOf is where the principal may change the agents, or the queue: org or
 	// server; left out for who may not.
 	SettingsOf string `json:"settings_of,omitempty"`
+	// SettingsForge is the ID of the forge of that organization, when it is another
+	// than that of the user.
+	SettingsForge int64 `json:"settings_forge,omitempty"`
 }
 
 // ReusedView is a workflow a restart of the failed ones took over from the

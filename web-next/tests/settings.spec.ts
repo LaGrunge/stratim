@@ -763,7 +763,8 @@ test('the page of all settings leads to each level', async ({ page }) => {
   await page.goBack();
   await page.getByRole('region', { name: 'Server' }).getByRole('link').click();
   await expect(sections(page).getByRole('link', { name: /^Queue/ })).toHaveAttribute('aria-current', 'page');
-  await expect(sections(page).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/legacy/admin/users');
+  await expect(sections(page).getByRole('link', { name: /^Users/ })).toHaveAttribute('href', '/settings/server/users');
+  await expect(page.getByText('Still in the old UI')).toHaveCount(0);
   await expect(page.locator('.rail a.on')).toHaveText('Settings');
 });
 

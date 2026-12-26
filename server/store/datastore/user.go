@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/cenkalti/backoff/v7"
+	"xorm.io/builder"
 	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 
@@ -61,6 +62,10 @@ func (s storage) GetUserCount() (int64, error) {
 }
 
 func (s storage) CreateUser(user *model.User) error {
+	// many of a forge may have none, and one only an ID
+	if !user.ForgeRemoteID.IsValid() {
+		user.ForgeRemoteID = ""
+	}
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
@@ -77,7 +82,7 @@ func (s storage) CreateUser(user *model.User) error {
 			user.OrgID = org.ID
 		}
 		// only Insert set auto created ID back to object
-		err = wrapInsert(sess.Insert(user))
+		err = wrapInsert(sess.Nullable(remoteIDCol).Insert(user))
 		if errors.Is(err, types.ErrInsertDuplicateDetected) {
 			return backoff.Permanent(err) // they are there, another try finds the same
 		}
@@ -96,6 +101,9 @@ var errBotCopy = errors.New("the user a bot token acts as is not stored")
 // UserResetSecret changes once the user is created.
 const userHashCol = "hash"
 
+// remoteIDCol is the column of the ID of a user on the forge.
+const remoteIDCol = "forge_remote_id"
+
 // permsSyncedCol is the column that only PermPrune changes.
 const permsSyncedCol = "perms_synced"
 
@@ -109,7 +117,7 @@ func (s storage) UpdateUser(user *model.User) error {
 		return errBotCopy
 	}
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(user.ID).AllCols().Omit(userHashCol, permsSyncedCol).Update(user))
+		return wrapUpdate(s.engine.ID(user.ID).AllCols().Nullable(remoteIDCol).Omit(userHashCol, permsSyncedCol).Update(user))
 	})
 }
 
@@ -121,8 +129,28 @@ func (s storage) UpdateUserCols(user *model.User, cols ...string) error {
 	if len(cols) == 0 || slices.Contains(cols, userHashCol) {
 		return errUserCols
 	}
+	if user.Admin || !slices.Contains(cols, "admin") {
+		return retryWrite(func() error {
+			return userColsErr(s.engine.ID(user.ID).Cols(cols...).Update(user))
+		})
+	}
 	return retryWrite(func() error {
-		return userColsErr(s.engine.ID(user.ID).Cols(cols...).Update(user))
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		now, err := s.lockUser(sess, user.ID)
+		if err != nil {
+			return err
+		}
+		if err := s.adminStays(sess, now); err != nil {
+			return lockErr(err)
+		}
+		if err := userColsErr(sess.ID(user.ID).Cols(cols...).Update(user)); err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
 	})
 }
 
@@ -178,6 +206,30 @@ func (s storage) UserRenewTokens(user *model.User, usedAccess, usedRefresh strin
 		}
 		return lockErr(sess.Commit())
 	})
+}
+
+// adminStays is ErrLastAdmin when nobody who has signed in would be an admin without the
+// user, whose row is locked. The others are locked until the transaction of sess ends: two never take each
+// other for the one that stays.
+func (s storage) adminStays(sess *xorm.Session, user *model.User) error {
+	if !user.Admin || !user.ForgeRemoteID.IsValid() {
+		return nil
+	}
+	signedIn := builder.Eq{"admin": true}.And(builder.NotIn(remoteIDCol, "", "0")) // nor NULL
+	// found first, and locked by the ID: a scan would lock everybody
+	var others, still []int64
+	if err := sess.Table(new(model.User)).Where(signedIn).And("id <> ?", user.ID).Asc("id").Cols("id").Find(&others); err != nil {
+		return err
+	}
+	if len(others) > 0 {
+		if err := s.forUpdate(sess.Table(new(model.User)).In("id", others).And(signedIn)).Asc("id").Cols("id").Find(&still); err != nil {
+			return err
+		}
+	}
+	if len(still) == 0 {
+		return types.ErrLastAdmin
+	}
+	return nil
 }
 
 // userColsErr is wrapUpdate that tells when another user has the login or the ID.
@@ -246,14 +298,14 @@ func (s storage) lockUser(sess *xorm.Session, userID int64) (*model.User, error)
 	return user, nil
 }
 
-func (s storage) DeleteUser(user *model.User) error {
+func (s storage) DeleteUser(user *model.User, repoIDs []int64) error {
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
 		if err := sess.Begin(); err != nil {
 			return lockErr(err)
 		}
-		if err := s.userDelete(sess, user); err != nil {
+		if err := s.userDelete(sess, user, repoIDs); err != nil {
 			return lockErr(err)
 		}
 		return lockErr(sess.Commit())
@@ -287,10 +339,13 @@ func orgOfUserAlone(sess *xorm.Session, user *model.User) (bool, error) {
 // userDelete deletes the user in the transaction of sess, and the organization that is
 // theirs alone. Their row is locked first, as
 // permWrite does: in another order the two would wait for each other.
-func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
+func (s storage) userDelete(sess *xorm.Session, user *model.User, repoIDs []int64) error {
 	now, err := s.lockUser(sess, user.ID)
 	if err != nil {
 		return fmt.Errorf("failed to lock user: %w", err)
+	}
+	if err := s.adminStays(sess, now); err != nil {
+		return err
 	}
 
 	// one made by an admin may have none until they sign in
@@ -300,7 +355,7 @@ func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
 			return fmt.Errorf("failed to tell whose the org is: %w", err)
 		}
 		if own {
-			if err := s.orgDelete(sess, now.OrgID); err != nil {
+			if err := s.orgDelete(sess, now.OrgID, repoIDs); err != nil {
 				return fmt.Errorf("failed to delete org: %w", err)
 			}
 		}
@@ -308,6 +363,11 @@ func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
 
 	if err := wrapDelete(sess.ID(user.ID).Delete(new(model.User))); err != nil {
 		return fmt.Errorf("failed to delete user: %w", err)
+	}
+
+	// a repo that is turned off keeps who turned it on for statuses alone: they are of nobody now
+	if _, err := sess.Where("user_id = ? AND active = ?", user.ID, false).Cols("user_id").Update(new(model.Repo)); err != nil {
+		return fmt.Errorf("failed to have the repos turned off forget the user: %w", err)
 	}
 
 	if _, err := sess.Where("user_id = ?", user.ID).Delete(new(model.Perm)); err != nil {

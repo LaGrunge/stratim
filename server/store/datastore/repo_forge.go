@@ -61,6 +61,12 @@ func (s storage) RepoMove(repoID int64, to model.RepoPlace, by model.ChangedBy) 
 		if err != nil {
 			return of, nil, err
 		}
+		if to.OrgID != 0 {
+			// it is not deleted till the repo is there; one that is gone gets none
+			if err := wrapGet(s.forUpdate(sess.ID(to.OrgID)).Cols("id").Get(new(model.Org))); err != nil {
+				return of, nil, fmt.Errorf("the organization to move %s to: %w", was.FullName, err)
+			}
+		}
 		if to.OrgRenamed.IsValid() {
 			if err := renameOrg(sess, to); err != nil {
 				return of, nil, err

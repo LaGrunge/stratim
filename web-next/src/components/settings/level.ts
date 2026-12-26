@@ -14,6 +14,7 @@
 
 // The settings of a repository or an organization by its name, for the frame
 // and for a section in it alike.
+import { createContext, useContext } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HttpError, q } from '../../lib/api/client';
 import { runRepoQ } from '../../lib/api/runRepo';
@@ -36,13 +37,18 @@ export interface LevelRead {
 
 const is404 = (e: unknown) => e instanceof HttpError && e.status === 404;
 
+/** The id of the forge of the organization whose settings are open, when it is another than the user's. */
+export const OrgForge = createContext<number | undefined>(undefined);
+
 /** An organization by its name: one of the reader's; to an admin of the server, any. */
 function useOrg(name: string, on: boolean) {
-  const orgs = useQuery({ ...settingsQ.orgs(), enabled: on });
-  const own = orgs.data?.items.find((o) => o.name === name)?.id;
-  const other = on && !!orgs.data && own === undefined;
+  const forge = useContext(OrgForge);
+  const orgs = useQuery({ ...settingsQ.orgs(), enabled: on && !forge });
+  // the list of the reader's may be there though it is not asked for
+  const own = forge ? undefined : orgs.data?.items.find((o) => o.name === name)?.id;
+  const other = on && (!!forge || (!!orgs.data && own === undefined));
   const who = useQuery({ ...q.whoami(), enabled: other });
-  const any = useQuery({ ...settingsQ.org(name), enabled: other && !!who.data?.user?.admin });
+  const any = useQuery({ ...settingsQ.org(name, forge), enabled: other && !!who.data?.user?.admin });
   return {
     id: own ?? any.data?.id,
     gone: other && ((!!who.data && !who.data.user?.admin) || is404(any.error)),

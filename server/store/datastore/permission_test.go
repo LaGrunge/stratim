@@ -412,7 +412,7 @@ func TestDeleteUserBesidePermWrites(t *testing.T) {
 			})
 		}
 		require.Eventually(t, func() bool { return written.Load() > 6 }, 10*time.Second, time.Millisecond)
-		assert.NoError(t, store.DeleteUser(user), "round %d", i)
+		assert.NoError(t, store.DeleteUser(user, []int64{repo.ID}), "round %d", i)
 		close(stop)
 		writers.Wait()
 		_, err := store.GetUser(user.ID)

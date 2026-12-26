@@ -91,6 +91,9 @@ type Waiting struct {
 	// SettingsOf is where the principal may change the agents, or the queue: org or
 	// server; left out for who may not.
 	SettingsOf string `json:"settings_of,omitempty"`
+	// SettingsForge is the ID of the forge of that organization, when it is another than
+	// that of the principal.
+	SettingsForge int64 `json:"settings_forge,omitempty"`
 } //	@name	Waiting
 
 // An agent tells it is there every 10 s: one silent for longer is away.
@@ -140,6 +143,9 @@ func (s *Service) waitingOf(a *Access, repo *model.Repo, p *model.Pipeline, now 
 		}
 		if told := why.of(i, t); told != nil {
 			told.at(t)
+			if told.SettingsOf == string(model.SettingsOrg) && a.user != nil && a.user.ForgeID != repo.ForgeID {
+				told.SettingsForge = repo.ForgeID
+			}
 			waiting[w.ID] = told
 		}
 	}

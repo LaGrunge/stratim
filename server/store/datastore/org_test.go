@@ -41,7 +41,7 @@ func TestOrgNames(t *testing.T) {
 }
 
 func TestOrgCRUD(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.Secret), new(model.Config), new(model.Perm), new(model.Registry), new(model.Redirection), new(model.UnrunPush), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson), new(model.PullHistorySync),
+	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.Secret), new(model.Config), new(model.Perm), new(model.Registry), new(model.Agent), new(model.Redirection), new(model.UnrunPush), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson), new(model.PullHistorySync),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
 		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	defer closer()
@@ -92,6 +92,6 @@ func TestOrgCRUD(t *testing.T) {
 	assert.Len(t, repos, 2)
 
 	// delete an org and check if it's gone
-	assert.NoError(t, store.OrgDelete(org1.ID))
-	assert.Error(t, store.OrgDelete(org1.ID))
+	assert.NoError(t, store.OrgDelete(org1.ID, orgRepoIDs(t, store, org1.ID)))
+	assert.Error(t, store.OrgDelete(org1.ID, nil))
 }

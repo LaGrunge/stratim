@@ -30,6 +30,14 @@ var (
 	// ErrInsertDuplicateDetected is returned when an insert fails because of unique constrains.
 	ErrInsertDuplicateDetected = errors.New("on insert duplicate based on constraints was detected")
 
+	// ErrLastAdmin is a change that would leave the server without an admin who
+	// has signed in.
+	ErrLastAdmin = errors.New("no other admin of the server has signed in")
+
+	// ErrOrgReposChanged is a deletion of an organization that has a repo the caller
+	// does not hold.
+	ErrOrgReposChanged = errors.New("the organization has other repos than are held")
+
 	// ErrOrgNameTaken is an organization that would have the name of another one, or a
 	// user whose name an organization has that is not told to be theirs.
 	ErrOrgNameTaken = errors.New("another organization has the name")

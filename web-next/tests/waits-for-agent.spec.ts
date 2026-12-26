@@ -134,6 +134,18 @@ test('an admin of the server is led to its queue, or its agents', async ({ page 
   await expect(link('Agents of the server')).toHaveAttribute('href', '/settings/server/agents');
 });
 
+test('the agents of an organization of another forge are found by that too', async ({ page }) => {
+  await page.route(/\/api\/v2\/pipelines\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const w of json.workflows) if (w.waiting?.settings_of) w.waiting.settings_forge = 2;
+    await route.fulfill({ response, json });
+  });
+  await waits(page);
+  const link = why(page).getByRole('link', { name: 'Agents of mariadb-corporation' }).first();
+  await expect(link).toHaveAttribute('href', '/o/mariadb-corporation/settings/agents?forge=2');
+});
+
 test('it is asked for again while the server does not tell why', async ({ page }) => {
   await page.clock.install();
   let told = false;

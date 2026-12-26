@@ -14,7 +14,7 @@
 
 // The agents of the settings: those of each level as API v2 tells them, without
 // their tokens, and what a change of API v1 does.
-import { ORGS, OTHER } from './settings.ts';
+import { FAR, ORGS, OTHER } from './settings.ts';
 
 export type AgentsMode = 'few' | 'none' | 'down' | 'pools';
 type Level = 'org' | 'server';
@@ -118,7 +118,7 @@ export function setAgents(to?: AgentsMode, given: Record<string, string> = {}) {
   if (given.idle) Object.assign(one('idle')!, { runs: undefined, hidden: undefined });
   if (given.renamed) one('renamed')!.name = given.renamed.split('=')[1]!;
   if (given.other) all.push(of(30, 'laptop', { org: OTHER.id }));
-  if (given.far) all.push(of(31, 'attic', { org: OTHER.id, far: true }));
+  if (given.far) all.push(of(31, 'attic', { org: FAR.id, far: true }));
   // two of a matrix, which have one name
   if (given.matrix) one('matrix')!.runs = [run('tests'), run('tests')];
   if (given.labels) one('labels')!.filters = { zone: given.labels.split('=')[1]! };
@@ -126,7 +126,7 @@ export function setAgents(to?: AgentsMode, given: Record<string, string> = {}) {
   if (given.only) only.set(Number(given.only), true);
 }
 
-const nameOf = (org: number) => [...ORGS, OTHER].find((o) => o.id === org)?.name ?? '';
+const nameOf = (org: number) => [...ORGS, OTHER, FAR].find((o) => o.id === org)?.name ?? '';
 const ownOf = (level: Level, id: number) => all.filter((a) => level === 'server' || a.org === id);
 
 export function agentsV2(level: Level, id: number) {
@@ -135,7 +135,7 @@ export function agentsV2(level: Level, id: number) {
     items: ownOf(level, id).map((a) => ({
       id: a.id,
       name: a.name,
-      ...(a.org && { org: { id: a.org, name: nameOf(a.org), other_forge: a.far } }),
+      ...(a.org && { org: { id: a.org, name: nameOf(a.org), other_forge: a.far, forge_id: a.far ? FAR.forge_id : 1 } }),
       state: a.state ?? (a.heard === undefined ? (a.added > 900 ? 'never' : 'new') : a.heard > 60 ? 'silent' : 'here'),
       turned_off: a.no_schedule,
       ...(a.heard !== undefined && { last_contact_at: ago(a.heard) }),

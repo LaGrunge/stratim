@@ -304,8 +304,20 @@ func TestWaitingOfMembership(t *testing.T) {
 		told := s.waitingOf(a, repo, p, waitNow)[2]
 		assert.Equal(t, c.message, told.Message, name)
 		assert.Equal(t, c.of, told.SettingsOf, name)
+		assert.Zero(t, told.SettingsForge, name)
 		assert.Len(t, a.DueOrgs(), c.due, name)
 	}
+}
+
+// The organization of a repo of another forge than the reader's is told with its forge.
+func TestWaitingOfAnotherForge(t *testing.T) {
+	waits := &queue.Waits{Tasks: []queue.WaitingTask{waitingTask(2, 1, labels())}}
+	p := &model.Pipeline{ID: 1, Workflows: []*model.Workflow{{ID: 2, State: model.StatusPending}}}
+	a := &Access{store: &agentRows{agents: []*model.Agent{agentAt(1, 3, 3*time.Hour)}}, user: &model.User{Login: "ada", Admin: true, ForgeID: 1}}
+	s := &Service{AgentWaits: toldWaits{waits}, OrgAgents: true}
+	told := s.waitingOf(a, &model.Repo{OrgID: 3, Owner: "acme", ForgeID: 2}, p, waitNow)[2]
+	assert.Equal(t, "org", told.SettingsOf)
+	assert.EqualValues(t, 2, told.SettingsForge)
 }
 
 // Whom to turn to for the first agent: an admin of the organization may add it, if the

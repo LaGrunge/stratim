@@ -34,12 +34,14 @@ type Store interface {
 	GetUserList(p *model.ListOptionsWithAll) ([]*model.User, error)
 	// GetUserCount gets a count of all users in the system.
 	GetUserCount() (int64, error)
-	// CreateUser creates a new user account.
+	// CreateUser creates a new user account. One without an ID on the forge is known by the
+	// login alone until they sign in first.
 	CreateUser(*model.User) error
 	// UpdateUser updates a user account, all but its secret.
 	UpdateUser(*model.User) error
 	// UpdateUserCols updates the columns of a user account, never its
-	// secret.
+	// secret. ErrLastAdmin when nobody who
+	// has signed in would be an admin any more.
 	UpdateUserCols(user *model.User, cols ...string) error
 	// UserSignIn updates the columns of a user account with what the forge told, as it
 	// was set then. ErrForgeTokensOver if it is another target since: nothing is written.
@@ -51,8 +53,25 @@ type Store interface {
 	// token and their sessions, and revokes their active bot tokens at now
 	// (unix seconds), at once: it returns the new secret.
 	UserResetSecret(userID, now int64) (string, error)
-	// DeleteUser deletes a user account.
-	DeleteUser(*model.User) error
+	// DeleteUser deletes a user account. ErrLastAdmin when nobody who
+	// has signed in would be an admin any more. With it goes OrgLostWithUser, as OrgDelete
+	// deletes it, or nothing does.
+	DeleteUser(user *model.User, repoIDs []int64) error
+	// OrgLostWithUser is the organization that DeleteUser deletes with the user, nil for
+	// none.
+	OrgLostWithUser(*model.User) (*model.Org, error)
+	// ActiveBotTokens counts the bot tokens that work at now (unix seconds), by the ID of
+	// their owner.
+	ActiveBotTokens(now int64) (map[int64]int64, error)
+	// RepoCountsByUser counts the repos the server uses the access of each user to the
+	// forge for, by the ID of the user.
+	RepoCountsByUser() (map[int64]model.RepoCounts, error)
+	// ReposActingAs are the active ones of the user by name, with the ID, the name, the
+	// organization and the state on the forge alone.
+	ReposActingAs(userID int64) ([]*model.Repo, error)
+	// ReposOfServer are all repos by name, with the ID, the name, the forge, the user, and
+	// how each stands with its forge alone.
+	ReposOfServer() ([]*model.Repo, error)
 
 	// Repos
 	// GetRepo gets a repo by unique ID.
@@ -649,7 +668,14 @@ type Store interface {
 	// and the login from then on; ErrInsertDuplicateDetected, and nothing is changed, when
 	// another user has the login.
 	OrgOfUser(*model.User) (*model.Org, error)
-	OrgDelete(int64) error
+	// OrgDelete deletes the organization with its repos, secrets, registries and agents.
+	// The repos are those of the IDs, which the caller holds: ErrOrgReposChanged when it has
+	// another one, and that one stays, as does the organization.
+	OrgDelete(orgID int64, repoIDs []int64) error
+	// RepoCountsByOrg counts the repos of each organization, by its ID.
+	RepoCountsByOrg() (map[int64]model.RepoCounts, error)
+	// OrgContents counts what is of the organization.
+	OrgContents(orgID int64) (*model.OrgContents, error)
 	OrgList(*model.ListOptionsWithAll) ([]*model.Org, error)
 	// OrgListOf lists by name the organization of the user itself, and those,
 	// not of other users, of the repos the user may pull by a stored permission.

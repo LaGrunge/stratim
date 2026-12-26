@@ -26,7 +26,7 @@ import (
 )
 
 func TestUsers(t *testing.T) {
-	store, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Secret), new(model.Repo), new(model.Perm), new(model.BotToken), new(model.PullLimit))
+	store, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Secret), new(model.Registry), new(model.Agent), new(model.Repo), new(model.Perm), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 
 	count, err := store.GetUserCount()
@@ -94,7 +94,7 @@ func TestUsers(t *testing.T) {
 
 	getUser, err1 := store.GetUser(user.ID)
 	assert.NoError(t, err1)
-	err2 = store.DeleteUser(getUser)
+	err2 = store.DeleteUser(getUser, nil)
 	assert.NoError(t, err2)
 	_, err3 := store.GetUser(getUser.ID)
 	assert.Error(t, err3)
@@ -174,8 +174,8 @@ func TestUserWithoutOrg(t *testing.T) {
 		return user
 	}
 	user := made("a")
-	require.NoError(t, store.DeleteUser(user))
-	require.ErrorIs(t, store.OrgDelete(0), types.ErrRecordNotExist)
+	require.NoError(t, store.DeleteUser(user, nil))
+	require.ErrorIs(t, store.OrgDelete(0, nil), types.ErrRecordNotExist)
 	secrets, err := store.GlobalSecretList(&model.ListOptionsWithAll{All: true})
 	require.NoError(t, err)
 	assert.Len(t, secrets, 1)
@@ -192,7 +192,7 @@ func TestUserWithoutOrg(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, org.ID, is.OrgID)
 	require.NoError(t, store.UpdateUserCols(&told, "forge_remote_id"))
-	require.NoError(t, store.DeleteUser(user), "though the copy has none")
+	require.NoError(t, store.DeleteUser(user, nil), "though the copy has none")
 	_, err = store.OrgGet(org.ID)
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
 }
@@ -259,7 +259,7 @@ func TestDeleteUserAndOrg(t *testing.T) {
 			if test.shared {
 				made("bob", "8")
 			}
-			require.NoError(t, store.DeleteUser(user))
+			require.NoError(t, store.DeleteUser(user, orgRepoIDs(t, store, org.ID)))
 			_, err := store.GetUser(user.ID)
 			require.ErrorIs(t, err, types.ErrRecordNotExist)
 			_, err = store.OrgGet(org.ID)
@@ -280,6 +280,6 @@ func TestDeleteUserAfterTheOrg(t *testing.T) {
 	store := NewTestStoreOfEnv(t)
 	user := &model.User{ForgeID: 1, ForgeRemoteID: "9", Login: "ann", Hash: "a"}
 	require.NoError(t, store.CreateUser(user))
-	require.NoError(t, store.OrgDelete(user.OrgID))
-	require.NoError(t, store.DeleteUser(user))
+	require.NoError(t, store.OrgDelete(user.OrgID, nil))
+	require.NoError(t, store.DeleteUser(user, nil))
 }

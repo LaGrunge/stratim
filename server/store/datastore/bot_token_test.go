@@ -350,7 +350,7 @@ func TestBotTokenCallPurgeBatches(t *testing.T) {
 }
 
 func TestDeleteUserDeletesBotTokens(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Secret), new(model.Repo), new(model.Perm), new(model.BotToken), new(model.PullLimit))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Secret), new(model.Registry), new(model.Agent), new(model.Repo), new(model.Perm), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 
 	user := botOwner(t, s, "bot-owner")
@@ -358,7 +358,7 @@ func TestDeleteUserDeletesBotTokens(t *testing.T) {
 	token, _ := newBotToken(t, s, user.ID, "watcher")
 	kept, _ := newBotToken(t, s, keeper.ID, "someone else's")
 
-	require.NoError(t, s.DeleteUser(user))
+	require.NoError(t, s.DeleteUser(user, nil))
 	_, err := s.BotTokenGet(token.ID)
 	assert.ErrorIs(t, err, types.ErrRecordNotExist)
 	_, err = s.BotTokenGet(kept.ID)

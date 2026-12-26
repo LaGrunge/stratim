@@ -16,7 +16,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { forget, lostNow, onLost, type Lost } from '../../lib/left';
-import { settingsLink } from '../../lib/settingsLinks';
+import { orgSettingsLink, settingsLink } from '../../lib/settingsLinks';
 
 export function NotSaved() {
   const lost = useSyncExternalStore(onLost, lostNow, lostNow);
@@ -38,7 +38,8 @@ export function NotSaved() {
       {lost.map((l, i) => {
         const what = `“${l.title}”`;
         const close = () => forget(l);
-        const to = settingsLink(l.at, l.name, l.section);
+        const to =
+          l.at === 'org' ? orgSettingsLink(l.name, l.section, l.key, l.forge) : settingsLink(l.at, l.name, l.section);
         return (
           <div className="card unread" role="alert" key={i}>
             <p>

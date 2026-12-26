@@ -619,6 +619,29 @@ export type Agent = Omit<
 > & { runs: AgentRun[]; org?: Req<G.AgentOrg, 'id' | 'name'> };
 /** G.AgentList: GET /api/v2/agents, /api/v2/orgs/{id}/agents */
 export type AgentList = Omit<G.AgentList, 'items'> & { items: Agent[] };
+/** G.UserRow: a user of the server, and what hangs on them. */
+export type UserRow = Req<
+  G.UserRow,
+  'id' | 'login' | 'forge_id' | 'admin' | 'signed_in' | 'repos' | 'refused' | 'tokens'
+>;
+/** G.UserList: GET /api/v2/users */
+export interface UserList {
+  items: UserRow[];
+  forges: Required<G.ForgeName>[];
+  open: boolean;
+}
+export type OrgContents = Required<G.OrgContents>;
+/** G.UserContents: GET /api/v2/users/{id}/contents */
+export interface UserContents {
+  repos: Req<G.ActingRepo, 'id' | 'full_name' | 'state'>[];
+  org?: OrgContents;
+  tokens: number;
+}
+export type ServerOrg = Req<G.ServerOrg, 'id' | 'name' | 'forge' | 'forge_id' | 'repos' | 'repos_off'>;
+/** G.ServerRepo: a repository of the server, those turned off too. */
+export type ServerRepo = Omit<Req<G.ServerRepo, 'id' | 'full_name' | 'forge_id' | 'active'>, 'forge'> & {
+  forge?: Req<G.RepoForge, 'state'>;
+};
 
 type QueueOf = 'repo' | 'pipeline_id' | 'pipeline';
 /** G.QueueWait: the workflows of a pipeline that wait for the same; pipeline: its number, 0 when it was deleted. */

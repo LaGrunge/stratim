@@ -367,6 +367,13 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			v2.GET("/repos/:repo_id/branches", middleware.Gzip, session.MustUser(), api.RepoBranchesV2)
 			v2.POST("/repos/:repo_id/pipelines/preview", middleware.Gzip, session.MustUser(), api.PreviewRunV2(previews))
 			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, keys))
+			// what is on the whole server: its admins'
+			v2.GET("/users", middleware.Gzip, session.MustUser(), api.UsersV2(views))
+			v2.GET("/users/:user_id/contents", middleware.Gzip, session.MustUser(), api.UserContentsV2(views))
+			v2.GET("/server/orgs", middleware.Gzip, session.MustUser(), api.ServerOrgsV2(views))
+			v2.GET("/server/repos", middleware.Gzip, session.MustUser(), api.ServerReposV2(views))
+			v2.GET("/orgs/:org_id/contents", session.MustUser(), api.OrgContentsV2(views))
+			v2.PUT("/repos/:repo_id/acts-as", session.MustUser(), api.RepoActsAsV2)
 			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)
 			v2.GET("/orgs/:org_id/settings/history", middleware.Gzip, session.MustUser(), api.OrgSettingsHistoryV2(views))
 			v2.GET("/orgs/:org_id/settings/overrides", middleware.Gzip, session.MustUser(), api.OrgSettingsOverridesV2(views))

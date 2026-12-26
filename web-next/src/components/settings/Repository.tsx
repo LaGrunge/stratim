@@ -17,7 +17,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { connect, forgetRepo, move, remove, takeOver, turnOff, turnOnAgain, type Went } from '../../lib/api/changeRepo';
+import {
+  connect,
+  contentsQ,
+  forgetRepo,
+  move,
+  remove,
+  takeOver,
+  turnOff,
+  turnOnAgain,
+  whyNot,
+  type Went,
+} from '../../lib/api/changeRepo';
 import { repositoryQ, type RepoView } from '../../lib/api/repository';
 import type { LevelSettings } from '../../lib/api/types';
 import { apiPath } from '../../lib/base';
@@ -40,7 +51,7 @@ import { Badge } from './Badge';
 import { SectionHead } from './Frame';
 import type { HeldProps } from './HeldCard';
 import { NotDone } from './NotDone';
-import { Unfinished, useContents } from './Unfinished';
+import { Unfinished, untilOver } from './Unfinished';
 import { useLevel } from './level';
 import './Held.css';
 import './Repository.css';
@@ -507,18 +518,19 @@ function TurnOff({
   onYes: () => void;
   onNo: () => void;
 }) {
-  const { waits } = useContents(repo.id!);
+  const contents = contentsQ(repo.id!);
+  const left = useQuery({ ...contents, ...untilOver }).data?.unfinished;
   return (
     <Ask
       title={`Turn off ${name}?`}
       no="Cancel"
       yes="Turn off"
       doing="Turning off…"
-      onYes={waits ? undefined : onYes}
+      onYes={left?.length ? undefined : onYes}
       {...rest}
     >
       Its webhook is taken off {forge}, its crons stop, and pull requests get no checks.
-      <Unfinished id={repo.id!} off />
+      <Unfinished left={left} what="it can be turned off" contents={contents.queryKey} whyNot={whyNot} />
     </Ask>
   );
 }
@@ -542,7 +554,10 @@ function Delete({
   onYes: () => void;
   onNo: () => void;
 }) {
-  const { data, error, isFetching, refetch, waits } = useContents(repo.id!);
+  const contents = contentsQ(repo.id!);
+  const { data, error, isFetching, refetch } = useQuery({ ...contents, ...untilOver });
+  const left = data?.unfinished;
+  const waits = !!left?.length;
   const [typed, setTyped] = useState('');
   const [fault, setFault] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -583,7 +598,7 @@ function Delete({
       <span className="lo">
         The repository on {forge} stays.{repo.active !== false && ' To stop the pipelines only, turn it off instead.'}
       </span>
-      <Unfinished id={repo.id!} />
+      <Unfinished left={left} what="it can be deleted" contents={contents.queryKey} whyNot={whyNot} />
       <label htmlFor="delete-name">Type its name to delete it</label>
       <input
         {...field}

@@ -70,11 +70,12 @@ export const settingsQ = {
       queryFn: ({ signal }) => get<OrgList>('api/v2/orgs', signal),
       staleTime: 5 * 60_000,
     }),
-  /** Any of them by its name, for an admin of the server. */
-  org: (name: string) =>
+  /** Any of them by its name, for an admin of the server; forge: the id of another than theirs. */
+  org: (name: string, forge?: number) =>
     queryOptions({
-      queryKey: ['orgs', name],
-      queryFn: ({ signal }) => get<Org>('api/orgs/lookup/' + encodeURIComponent(name), signal),
+      queryKey: ['orgs', name, forge],
+      queryFn: ({ signal }) =>
+        get<Org>(`api/orgs/lookup/${encodeURIComponent(name)}${forge ? `?forge_id=${forge}` : ''}`, signal),
       staleTime: 5 * 60_000,
       retry: false,
     }),

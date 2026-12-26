@@ -99,6 +99,8 @@ export const ORGS = [
 ];
 /** One's own of somebody else: only an admin of the server opens it. */
 export const OTHER = { id: 3, name: 'somebody' };
+/** Of another forge, with the name of one of this. */
+export const FAR = { id: 9, name: ORGS[0]!.name, forge_id: 2 };
 export const orgOf = (fullName: string) => ORGS.find((o) => o.name === fullName.split('/')[0])!;
 
 /** Repositories that have settings and nothing else here, for an organization with many. */
@@ -108,7 +110,7 @@ const NAMES = new Map([
   ...MORE.map((name, i) => [901 + i, `${ORGS[0]!.name}/${name}`] as const),
 ]);
 export const settingsName = (level: Level, id: number) =>
-  level === 'repo' ? NAMES.get(id) : [...ORGS, OTHER].find((o) => o.id === id)?.name;
+  level === 'repo' ? NAMES.get(id) : [...ORGS, OTHER, FAR].find((o) => o.id === id)?.name;
 
 export const settingsSchema = () => ({
   ...schema,

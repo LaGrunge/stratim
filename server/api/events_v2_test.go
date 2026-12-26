@@ -633,7 +633,7 @@ func TestEventsV2EndsWhenTheUserIsGone(t *testing.T) {
 	c := env.connect(t, "", loggedIn)
 	require.Equal(t, "hello", c.next(t).event)
 
-	require.NoError(t, env.store.DeleteUser(env.user))
+	require.NoError(t, env.store.DeleteUser(env.user, nil))
 	f := c.next(t)
 	assert.Equal(t, "end", f.event)
 	assert.Contains(t, f.data, `"code":"unauthorized"`)
