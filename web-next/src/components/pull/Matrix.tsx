@@ -22,8 +22,11 @@ import { kindOf, type Kind } from '../../lib/model/kind';
 import { type Matrix as M, type MatrixColumn } from '../../lib/model/matrix';
 import { shortAge } from '../../lib/time';
 import { Glyph } from '../glyphs';
+import { MoreFailed } from '../MoreFailed';
 
 export function Matrix({ m, owner, repo, now }: { m: M; owner: string; repo: string; now: number }) {
+  // so few runs that a phone shows them and the verdict at once
+  const few = m.columns.length <= 3 && m.columns.filter((c) => !c.superseded).length <= 2;
   // the legend explains the marks that are there
   const broke = m.columns.some((c) => c.brokeIt);
   const superseded = m.columns.some((c) => c.superseded);
@@ -31,7 +34,7 @@ export function Matrix({ m, owner, repo, now }: { m: M; owner: string; repo: str
   return (
     <>
       <div className="mx-wrap" data-testid="matrix">
-        <table className="mx">
+        <table className={few ? 'mx few' : 'mx'}>
           <thead>
             <tr>
               <th className="nm" scope="col">
@@ -131,8 +134,6 @@ function Cell({
         <Glyph kind={kind} size={10} />
       </td>
     );
-  // the steps that failed besides the one named
-  const more = kind === 'fail' ? (cell.failed_step_names?.slice(1) ?? []) : [];
   const word =
     kind === 'fail' && cell.failed_step
       ? cell.failed_step.name
@@ -149,21 +150,14 @@ function Cell({
           cell.failed_step
             ? [
                 `${cell.name} › ${cell.failed_step.name}${cell.failed_step.cause_title ? ': ' + cell.failed_step.cause_title : ''}`,
-                ...more.map((name) => `${cell.name} › ${name}`),
+                ...(cell.failed_step_names ?? []).slice(1).map((name) => `${cell.name} › ${name}`),
               ].join('\n')
             : `${cell.name}: ${cell.status}`
         }
       >
         <Glyph kind={kind} size={12} />
         <span className="w">{word}</span>
-        {more.length > 0 && (
-          <>
-            <span className="m" aria-hidden="true">
-              +{more.length}
-            </span>
-            <span className="vh">, {more.join(', ')} failed</span>
-          </>
-        )}
+        {kind === 'fail' && <MoreFailed names={cell.failed_step_names} />}
         {kind === 'ok' && cell.duration_s !== undefined && <span className="d mono">{clock(cell.duration_s)}</span>}
       </Link>
     </td>

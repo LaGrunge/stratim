@@ -115,7 +115,8 @@ describe('buildMatrix', () => {
     expect(line.detail).toContain('1 passed only on retry');
   });
 
-  // the runs of one check: a list of statuses per commit, the head last
+  // the runs of one check: the statuses per commit, the head last; none: the
+  // check is not in that run, "superseded": a newer push stopped it
   const of = (...commits: string[][]) => {
     let id = 0;
     const made = buildMatrix({
@@ -124,7 +125,11 @@ describe('buildMatrix', () => {
       commits: commits.map((runs, i) =>
         commit(
           'commit' + i,
-          runs.map((s) => attempt(++id, s, [cell('x', s)])),
+          runs.map((s) =>
+            s === 'superseded'
+              ? attempt(++id, 'killed', [cell('x', 'killed')], { superseded: true })
+              : attempt(++id, s, s === 'none' ? [] : [cell('x', s)]),
+          ),
           i === commits.length - 1,
         ),
       ),
@@ -132,13 +137,29 @@ describe('buildMatrix', () => {
     return [made.rows[0]!.verdict.text, made.columns.filter((c) => c.brokeIt).map((c) => c.pipelineId)];
   };
 
+  const ok = ['success'];
+  const red = ['failure'];
   it.each([
-    ['one run', [['failure']], 'failed', []],
-    ['red from the start', [['failure'], ['failure', 'failure']], 'failed on all 3 runs', []],
-    ['stopped, then red', [['killed'], ['failure']], 'never passed', []],
-    ['green, then red', [['success'], ['failure'], ['failure']], 'red since commit1', [2]],
+    ['one run', [red], 'failed', []],
+    ['red from the start', [red, ['failure', 'failure']], 'failed on all 3 runs', []],
+    ['stopped, then red: one result', [['killed'], red], 'failed', []],
+    ['red, stopped, red, never green', [red, ['killed'], red], 'never passed', []],
+    ['green, then red', [ok, red, red], 'red since commit1', [2]],
+    ['stopped within the red run', [ok, red, ['killed'], red], 'red since commit1', [2]],
+    ['skipped within it', [ok, red, ['skipped'], red], 'red since commit1', [2]],
+    ['not run within it', [ok, red, ['none'], red], 'red since commit1', [2]],
+    ['running within it', [ok, red, ['running'], red], 'red since commit1', [2]],
+    ['a commit stopped before it', [ok, ['killed'], red], 'red, last green commit0', []],
+    ['a commit skipped before it', [ok, ['skipped'], red], 'red, last green commit0', []],
+    ['a commit without the check before it', [ok, ['none'], red], 'red, last green commit0', []],
+    ['a commit superseded before it', [ok, ['superseded'], red], 'red, last green commit0', []],
+    ['stopped on the red commit itself', [ok, ['killed', 'failure']], 'red since commit1', [3]],
+    ['green again between', [red, ok, red], 'red since commit2', [3]],
     ['passed and failed on one commit', [['success', 'failure']], 'red', []],
-  ])('blames a commit only when the check passed before it: %s', (_, commits, verdict, broke) => {
+    ['stopped twice', [['killed', 'killed']], 'killed', []],
+    ['superseded, then stopped', [['superseded', 'killed']], 'killed', []],
+    ['failed, then stopped', [['failure', 'killed']], 'killed on try 2 only', []],
+  ])('blames a commit only when it is known: %s', (_, commits, verdict, broke) => {
     expect(of(...commits)).toEqual([verdict, broke]);
   });
 });

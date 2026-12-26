@@ -30,6 +30,7 @@ import { kindBefore } from '../../lib/model/firstCause';
 import { causeGroups, runWord, stopError, type HeadLine } from '../../lib/model/pulls';
 import { shortAge, shortAgo } from '../../lib/time';
 import { reasonOf } from '../../lib/reason';
+import { MoreFailed } from '../MoreFailed';
 import { Glyph, Icon } from '../glyphs';
 
 const MAX_RUNS = 6;
@@ -227,8 +228,7 @@ function Checks({ it, checks, partial }: { it: PullItem; checks: Check[]; partia
               {names[i]}
             </span>
             <span title={c.failed_step_names?.join('\n')}>
-              {c.failed_step?.name ?? word}
-              {(c.failed_step_names?.length ?? 0) > 1 && ` +${c.failed_step_names!.length - 1}`}
+              {c.failed_step?.name ?? word} <MoreFailed names={c.failed_step_names} />
             </span>
             <span className="d">{clock(c.duration_s)}</span>
           </div>

@@ -75,58 +75,60 @@ export function buildMatrix(d: PullDetail): Matrix {
       });
     }
   }
-  const real = columns.filter((c) => !c.superseded);
-  const headCols = real.filter((c) => c.head);
-  const latest = headCols.at(-1);
-  const rows = d.rows.map((name) => ({ name, verdict: verdictOf(name, real, latest) }));
+  const latest = columns.filter((c) => c.head && !c.superseded).at(-1);
+  const rows = d.rows.map((name) => ({ name, verdict: verdictOf(name, columns, latest) }));
   // the column where a check that is red now turned red
   for (const name of d.rows) {
-    const at = latest && statusIn(latest, name) === 'fail' ? brokeAt(name, real) : undefined;
+    const at = latest && resultIn(latest, name) === 'fail' ? brokeAt(name, columns) : undefined;
     if (at) at.brokeIt = true;
   }
   return { columns, rows, latest };
 }
 
-/**
- * The first column of the red run of a check that reaches the newest column:
- * walking back from the newest, columns that did not run the check are passed over.
- */
-function redStreakStart(name: string, cols: readonly MatrixColumn[]): MatrixColumn | undefined {
-  let start: MatrixColumn | undefined;
-  for (let i = cols.length - 1; i >= 0; i--) {
-    const cell = cols[i]!.cells.get(name);
-    if (!cell) continue;
-    if (kindOf(cell.status) !== 'fail') break;
-    start = cols[i];
-  }
-  return start;
+/** What the check came to in the column; undefined where it came to nothing: stopped, skipped, not run, superseded. */
+function resultIn(c: MatrixColumn, name: string): 'ok' | 'fail' | undefined {
+  const cell = c.superseded ? undefined : c.cells.get(name);
+  const kind = cell && kindOf(cell.status);
+  return kind === 'ok' || kind === 'fail' ? kind : undefined;
 }
 
-/** How the check stands in the column; undefined when it is not in it. */
-const statusIn = (c: MatrixColumn, name: string): Kind | undefined => {
-  const cell = c.cells.get(name);
-  return cell && kindOf(cell.status);
-};
+/**
+ * The red run of a check that reaches the newest column: the column of its
+ * first failure, and of the last pass before it, if any. Columns without a
+ * result neither end the run nor count as a pass.
+ */
+function redRun(name: string, cols: readonly MatrixColumn[]): { start?: MatrixColumn; passed?: MatrixColumn } {
+  let start: MatrixColumn | undefined;
+  for (const c of [...cols].reverse()) {
+    const result = resultIn(c, name);
+    if (result === 'ok') return { start, passed: c };
+    if (result === 'fail') start = c;
+  }
+  return { start };
+}
 
 /**
- * The column where the red run of a check began, if its commit is to blame:
- * the check passed before it, and not on that very commit, which is a flake.
+ * The column where a check turned red, if its commit is to blame: the check
+ * passed on the commit before it. Not one that passed on that very commit,
+ * a flake, nor one with a commit between that the check has no result of.
  */
 function brokeAt(name: string, cols: readonly MatrixColumn[]): MatrixColumn | undefined {
-  const start = redStreakStart(name, cols);
-  if (!start) return undefined;
-  const passed = cols.slice(0, cols.indexOf(start)).filter((c) => statusIn(c, name) === 'ok');
-  return passed.length && passed.every((c) => c.commit !== start.commit) ? start : undefined;
+  const { start, passed } = redRun(name, cols);
+  if (!start || !passed || start.commit === passed.commit) return undefined;
+  const between = cols.slice(cols.indexOf(passed), cols.indexOf(start));
+  return between.every((c) => c.commit === passed.commit || c.commit === start.commit) ? start : undefined;
 }
 
 /** What to say of a check that is red now. */
 function redVerdict(name: string, cols: readonly MatrixColumn[]): string {
   const broke = brokeAt(name, cols);
   if (broke) return `red since ${sha7(broke.commit.sha)}`;
-  const ran = cols.map((c) => statusIn(c, name)).filter((k) => k === 'ok' || k === 'fail' || k === 'killed');
-  if (ran.length === 1) return 'failed';
-  if (ran.includes('ok')) return 'red';
-  return ran.includes('killed') ? 'never passed' : `failed on all ${ran.length} runs`;
+  const { start, passed } = redRun(name, cols);
+  if (passed) return passed.commit === start?.commit ? 'red' : `red, last green ${sha7(passed.commit.sha)}`;
+  const failed = cols.filter((c) => resultIn(c, name) === 'fail').length;
+  if (failed === 1) return 'failed';
+  const stopped = cols.some((c) => !c.superseded && kindOf(c.cells.get(name)?.status ?? '') === 'killed');
+  return stopped ? 'never passed' : `failed on all ${failed} runs`;
 }
 
 function verdictOf(name: string, cols: readonly MatrixColumn[], latest: MatrixColumn | undefined): Verdict {
@@ -138,15 +140,18 @@ function verdictOf(name: string, cols: readonly MatrixColumn[], latest: MatrixCo
     case 'fail':
       return { text: redVerdict(name, cols), tone: 'fail' };
     case 'killed': {
-      const earlier = cols.filter((c) => c.head && c !== latest).map((c) => c.cells.get(name)?.status);
-      return { text: earlier.length ? `killed on try ${latest.attempt} only` : 'killed', tone: 'killed' };
+      const earlier = cols.filter((c) => c.head && c !== latest);
+      const only =
+        earlier.some((c) => resultIn(c, name)) &&
+        !earlier.some((c) => kindOf(c.cells.get(name)?.status ?? '') === 'killed');
+      return { text: only ? `killed on try ${latest.attempt} only` : 'killed', tone: 'killed' };
     }
     case 'run':
     case 'pend':
       return { text: kind === 'run' ? 'running' : 'waiting', tone: 'run' };
     case 'ok': {
       // passed now after failing on the head before: a flake on this commit
-      const headFailed = cols.some((c) => c.head && c !== latest && kindOf(c.cells.get(name)?.status ?? '') === 'fail');
+      const headFailed = cols.some((c) => c.head && c !== latest && resultIn(c, name) === 'fail');
       return headFailed ? { text: 'flake: failed, then passed', tone: 'flaky' } : { text: 'green', tone: 'ok' };
     }
     case 'skip':

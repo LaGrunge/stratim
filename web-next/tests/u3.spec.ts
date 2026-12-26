@@ -320,6 +320,13 @@ test.describe('pull request page', () => {
     );
     await expect(why.first()).toContainText('same cause in 2 steps');
     await expect(why.last().locator('.a')).toHaveText('exit code 1: too large');
+    // on a phone the verdict is in view, with nothing to scroll
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect
+        .poll(() => page.getByTestId('matrix').evaluate((m) => m.scrollWidth - m.clientWidth), `at ${width}`)
+        .toBeLessThanOrEqual(0);
+    }
   });
 
   test('the pipeline page leads up to its pull request: the button and u', async ({ page }) => {
