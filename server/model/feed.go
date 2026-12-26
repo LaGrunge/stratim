@@ -15,9 +15,7 @@
 
 package model
 
-import "fmt"
-
-// Feed represents an item in the user's feed or timeline.
+// Feed represents a pipeline that is pending or runs.
 type Feed struct {
 	RepoID   int64        `json:"repo_id"                 xorm:"repo_id"`
 	FullName string       `json:"full_name,omitempty"     xorm:"repo_full_name"`
@@ -43,26 +41,4 @@ type Feed struct {
 	TagTitle string   `json:"tag_title,omitempty" xorm:"pipeline_tag_title"`
 	// // Deprecated
 	Message string `json:"message,omitempty" xorm:"pipeline_message"`
-}
-
-func (f *Feed) ToAPIModel() *APIFeed {
-	af := &APIFeed{
-		Feed: f,
-	}
-	switch af.Event {
-	case EventTag:
-		af.Message = fmt.Sprintf("created tag %s", af.TagTitle)
-	case EventRelease:
-		af.Message = "created release " + af.TagTitle
-		if af.Release != nil {
-			af.Title = af.Release.Title
-			af.Message = "created release " + af.Release.Title
-		}
-	}
-	return af
-}
-
-// APIFeed TODO remove in next major.
-type APIFeed struct {
-	*Feed
 } //	@name	Feed

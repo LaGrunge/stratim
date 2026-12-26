@@ -551,10 +551,6 @@ func TestTurnedOffRepoAsksNoForge(t *testing.T) {
 		handler(tc.Ctx)
 		return tc.Ctx.Writer.Status()
 	}
-	moveRepoForge(t)
-	assert.Equal(t, http.StatusNotFound, ask(GetRepoBranches))
-	moveRepoForge(t)
-	assert.Equal(t, http.StatusNotFound, ask(GetRepoPullRequests))
 	f := moveRepoForge(t)
 	f.EXPECT().Repo(mock.Anything, mock.MatchedBy(func(u *model.User) bool { return u.ID == now.ID }), repo.ForgeRemoteID, "alice", "r").
 		Return(nil, forge_types.ErrTokenRefused)
@@ -830,7 +826,6 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 
 	for _, test := range []struct {
 		name          string
-		all           bool
 		lookupErr     error
 		deactivateErr error
 		activateErr   error
@@ -838,13 +833,11 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 		owner         string // the new one
 	}{
 		{name: "single repository"},
-		{name: "all repositories", all: true},
 		{name: "deactivation fails", deactivateErr: errors.New("forge unavailable")},
 		{name: "activation fails", activateErr: errors.New("forge unavailable")},
 		{name: "repository lookup fails", lookupErr: errors.New("forge unavailable")},
 		{name: "repository ID changes", remoteID: "456"},
 		{name: "repository has another owner", owner: "acme"},
-		{name: "all repositories, of another owner", owner: "acme", all: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := newTestStore(t)
@@ -946,11 +939,7 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 				tc := newTestContext(t, s)
 				withRepo(stored, &model.Perm{Admin: true})(tc)
 				tc.Ctx.Request = httptest.NewRequest(http.MethodPost, "/repos/1/repair", nil)
-				if test.all {
-					RepairAllRepos(tc.Ctx)
-				} else {
-					RepairRepo(tc.Ctx)
-				}
+				RepairRepo(tc.Ctx)
 
 				expectedStatus := http.StatusNoContent
 				if test.lookupErr != nil || test.activateErr != nil {

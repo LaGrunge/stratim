@@ -33,10 +33,6 @@ import (
 const (
 	pathLogLevel = "%s/api/log-level"
 	pathVersion  = "%s/api/version"
-
-	//nolint:godot
-	// TODO: implement endpoints
-	// pathFeed           = "%s/api/user/feed"
 )
 
 // ClientError is an answer of the server that is not a success. Of API v2,

@@ -710,39 +710,6 @@ const docTemplate = `{
             }
         },
         "/forges/{forge_id}": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Forges"
-                ],
-                "summary": "Get a forge",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the forge's id",
-                        "name": "forge_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/Forge"
-                        }
-                    }
-                }
-            },
             "delete": {
                 "description": "Its repos and users stay, without a forge to ask. Not deleted are the one set by the environment of the\nserver, the one the admin who asks signed in with, and the last one an admin can sign in with.",
                 "produces": [
@@ -1159,57 +1126,6 @@ const docTemplate = `{
             }
         },
         "/orgs/{org_id}/agents": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Agents"
-                ],
-                "summary": "List agents for an organization",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the organization's id",
-                        "name": "org_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "default": 1,
-                        "description": "for response pagination, page offset number",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "default": 50,
-                        "description": "for response pagination, max items per page",
-                        "name": "perPage",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/Agent"
-                            }
-                        }
-                    }
-                }
-            },
             "post": {
                 "description": "Creates a new agent with a random token, scoped to the specified organization",
                 "produces": [
@@ -1381,45 +1297,6 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/Agent"
-                        }
-                    }
-                }
-            }
-        },
-        "/orgs/{org_id}/permissions": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Organization permissions"
-                ],
-                "summary": "Get the permissions of the currently authenticated user for the given organization",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "the organization's id",
-                        "name": "org_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/OrgPerm"
-                            }
                         }
                     }
                 }
@@ -2212,57 +2089,6 @@ const docTemplate = `{
             }
         },
         "/repos": {
-            "get": {
-                "description": "Returns a list of all repositories. Requires admin rights.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Repositories"
-                ],
-                "summary": "List all repositories on the server",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "boolean",
-                        "description": "only list active repos",
-                        "name": "active",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "default": 1,
-                        "description": "for response pagination, page offset number",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "default": 50,
-                        "description": "for response pagination, max items per page",
-                        "name": "perPage",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/Repo"
-                            }
-                        }
-                    }
-                }
-            },
             "post": {
                 "produces": [
                     "application/json"
@@ -2334,33 +2160,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/repos/repair": {
-            "post": {
-                "description": "Executes a repair process on all repositories. Requires admin rights.",
-                "produces": [
-                    "text/plain"
-                ],
-                "tags": [
-                    "Repositories"
-                ],
-                "summary": "Repair all repositories on the server",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "204": {
-                        "description": "No Content"
-                    }
-                }
-            }
-        },
         "/repos/{repo_id}": {
             "get": {
                 "produces": [
@@ -2426,103 +2225,6 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/Repo"
-                        }
-                    }
-                }
-            },
-            "patch": {
-                "description": "Send only the fields to change: each that is sent is set for the repository, though it held already.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Repositories"
-                ],
-                "summary": "Update a repository",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "the repository's information",
-                        "name": "repo",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/RepoPatch"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/Repo"
-                        }
-                    }
-                }
-            }
-        },
-        "/repos/{repo_id}/branches": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Repositories"
-                ],
-                "summary": "Get branches of a repository",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "default": 1,
-                        "description": "for response pagination, page offset number",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "default": 50,
-                        "description": "for response pagination, max items per page",
-                        "name": "perPage",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
                         }
                     }
                 }
@@ -2615,93 +2317,9 @@ const docTemplate = `{
                         }
                     }
                 }
-            },
-            "post": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Repository cron jobs"
-                ],
-                "summary": "Create a cron job",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "the new cron job",
-                        "name": "cronJob",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/CronPatch"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/Cron"
-                        }
-                    }
-                }
             }
         },
         "/repos/{repo_id}/cron/{cron}": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Repository cron jobs"
-                ],
-                "summary": "Get a cron job",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "the cron job id",
-                        "name": "cron",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/Cron"
-                        }
-                    }
-                }
-            },
             "post": {
                 "produces": [
                     "application/json"
@@ -3091,43 +2709,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/repos/{repo_id}/permissions": {
-            "get": {
-                "description": "The repository permission, according to the used access token.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Repositories"
-                ],
-                "summary": "Check current authenticated users access to the repository",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/Perm"
-                        }
-                    }
-                }
-            }
-        },
         "/repos/{repo_id}/pipelines": {
             "get": {
                 "description": "Get a list of pipelines for a repository.",
@@ -3491,52 +3072,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/repos/{repo_id}/pipelines/{pipeline_number}/config": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Pipelines"
-                ],
-                "summary": "Get configuration files for a pipeline",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the number of the pipeline",
-                        "name": "pipeline_number",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/Config"
-                            }
-                        }
-                    }
-                }
-            }
-        },
         "/repos/{repo_id}/pipelines/{pipeline_number}/decline": {
             "post": {
                 "produces": [
@@ -3709,59 +3244,6 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/Pipeline"
-                        }
-                    }
-                }
-            }
-        },
-        "/repos/{repo_id}/pull_requests": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Repositories"
-                ],
-                "summary": "List active pull requests of a repository",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "default": 1,
-                        "description": "for response pagination, page offset number",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "default": 50,
-                        "description": "for response pagination, max items per page",
-                        "name": "perPage",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/PullRequest"
-                            }
                         }
                     }
                 }
@@ -4254,52 +3736,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/repos/{repo_id}/workflows": {
-            "get": {
-                "description": "Fetches the pipeline config of the branch head and lists the workflows that run on the manual event.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Pipelines"
-                ],
-                "summary": "List workflows a manual pipeline would run",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "the branch to load the config from, defaults to the default branch",
-                        "name": "branch",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/WorkflowInfo"
-                            }
-                        }
-                    }
-                }
-            }
-        },
         "/secrets": {
             "get": {
                 "produces": [
@@ -4518,62 +3954,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/stream/events": {
-            "get": {
-                "description": "With quic and http2 support",
-                "produces": [
-                    "text/plain"
-                ],
-                "tags": [
-                    "Events"
-                ],
-                "summary": "Stream events like pipeline updates",
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    }
-                }
-            }
-        },
-        "/stream/logs/{repo_id}/{pipeline}/{step_id}": {
-            "get": {
-                "produces": [
-                    "text/plain"
-                ],
-                "tags": [
-                    "Pipeline logs"
-                ],
-                "summary": "Stream logs of a pipeline step",
-                "parameters": [
-                    {
-                        "type": "integer",
-                        "description": "the repository id",
-                        "name": "repo_id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the number of the pipeline",
-                        "name": "pipeline",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "the step id",
-                        "name": "step_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK"
-                    }
-                }
-            }
-        },
         "/user": {
             "get": {
                 "produces": [
@@ -4598,39 +3978,6 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/User"
-                        }
-                    }
-                }
-            }
-        },
-        "/user/feed": {
-            "get": {
-                "description": "The feed lists the most recent pipeline for the currently authenticated user.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "User"
-                ],
-                "summary": "Get the currently authenticated users pipeline feed",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/Feed"
-                            }
                         }
                     }
                 }
@@ -11465,24 +10812,6 @@ const docTemplate = `{
                 }
             }
         },
-        "Config": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
-                },
-                "hash": {
-                    "type": "string"
-                },
-                "name": {
-                    "description": "Name is the path of the file, or what the service of the config calls it. The\nworkflow it holds is told by builder.SanitizePath.",
-                    "type": "string"
-                }
-            }
-        },
         "CreditedStepView": {
             "type": "object",
             "properties": {
@@ -14048,17 +13377,6 @@ const docTemplate = `{
                 }
             }
         },
-        "OrgPerm": {
-            "type": "object",
-            "properties": {
-                "admin": {
-                    "type": "boolean"
-                },
-                "member": {
-                    "type": "boolean"
-                }
-            }
-        },
         "OrgRights": {
             "type": "object",
             "properties": {
@@ -14402,29 +13720,6 @@ const docTemplate = `{
                 "since": {
                     "description": "Since is from when on they took part. Alone it does not change an ETag.",
                     "type": "string"
-                }
-            }
-        },
-        "Perm": {
-            "type": "object",
-            "properties": {
-                "admin": {
-                    "type": "boolean"
-                },
-                "created": {
-                    "type": "integer"
-                },
-                "pull": {
-                    "type": "boolean"
-                },
-                "push": {
-                    "type": "boolean"
-                },
-                "synced": {
-                    "type": "integer"
-                },
-                "updated": {
-                    "type": "integer"
                 }
             }
         },
@@ -15398,52 +14693,6 @@ const docTemplate = `{
                 }
             }
         },
-        "PullRequest": {
-            "type": "object",
-            "properties": {
-                "author": {
-                    "description": "Author is the forge login of who opened it; AuthorAvatar the URL of\ntheir picture.",
-                    "type": "string"
-                },
-                "author_avatar": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "description": "CreatedAt and UpdatedAt are unix seconds, 0 when not told.",
-                    "type": "integer"
-                },
-                "draft": {
-                    "type": "boolean"
-                },
-                "from_fork": {
-                    "description": "FromFork: its source branch is one of another repo.",
-                    "type": "boolean"
-                },
-                "head_sha": {
-                    "description": "HeadSHA is the sha of the newest commit of its source branch.",
-                    "type": "string"
-                },
-                "index": {
-                    "type": "string"
-                },
-                "source_branch": {
-                    "type": "string"
-                },
-                "target_branch": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                },
-                "updated_at": {
-                    "type": "integer"
-                },
-                "url": {
-                    "description": "URL is its page on the forge.",
-                    "type": "string"
-                }
-            }
-        },
         "PullReviewer": {
             "type": "object",
             "properties": {
@@ -16310,74 +15559,6 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/RepoView"
                     }
-                }
-            }
-        },
-        "RepoPatch": {
-            "type": "object",
-            "properties": {
-                "allow_deploy": {
-                    "type": "boolean"
-                },
-                "allow_pr": {
-                    "type": "boolean"
-                },
-                "approval_allowed_users": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "cancel_previous_default_branch": {
-                    "type": "boolean"
-                },
-                "cancel_previous_pipeline_events": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/WebhookEvent"
-                    }
-                },
-                "config_extension_endpoint": {
-                    "type": "string"
-                },
-                "config_extension_exclusive": {
-                    "type": "boolean"
-                },
-                "config_extension_netrc": {
-                    "type": "boolean"
-                },
-                "config_file": {
-                    "type": "string"
-                },
-                "netrc_trusted": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "registry_extension_endpoint": {
-                    "type": "string"
-                },
-                "registry_extension_netrc": {
-                    "type": "boolean"
-                },
-                "require_approval": {
-                    "type": "string"
-                },
-                "secret_extension_endpoint": {
-                    "type": "string"
-                },
-                "secret_extension_netrc": {
-                    "type": "boolean"
-                },
-                "timeout": {
-                    "type": "integer"
-                },
-                "trusted": {
-                    "$ref": "#/definitions/model.TrustedConfigurationPatch"
-                },
-                "visibility": {
-                    "type": "string"
                 }
             }
         },
@@ -19635,20 +18816,6 @@ const docTemplate = `{
                 }
             }
         },
-        "WorkflowInfo": {
-            "type": "object",
-            "properties": {
-                "depends_on": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "name": {
-                    "type": "string"
-                }
-            }
-        },
         "WorkflowView": {
             "type": "object",
             "properties": {
@@ -20299,20 +19466,6 @@ const docTemplate = `{
             }
         },
         "model.TrustedConfiguration": {
-            "type": "object",
-            "properties": {
-                "network": {
-                    "type": "boolean"
-                },
-                "security": {
-                    "type": "boolean"
-                },
-                "volumes": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "model.TrustedConfigurationPatch": {
             "type": "object",
             "properties": {
                 "network": {

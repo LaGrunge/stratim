@@ -43,43 +43,6 @@ func GetSelf(c *gin.Context) {
 	c.JSON(http.StatusOK, session.User(c))
 }
 
-// GetFeed
-//
-//	@Summary		Get the currently authenticated users pipeline feed
-//	@Description	The feed lists the most recent pipeline for the currently authenticated user.
-//	@Router			/user/feed [get]
-//	@Produce		json
-//	@Success		200	{array}	Feed
-//	@Tags			User
-//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-func GetFeed(c *gin.Context) {
-	_store := store.FromContext(c)
-
-	user := session.User(c)
-	latest, _ := strconv.ParseBool(c.Query("latest"))
-
-	if latest {
-		feed, err := _store.RepoListLatest(user)
-		if err != nil {
-			c.String(http.StatusInternalServerError, "Error fetching feed. %s", err)
-		} else {
-			c.JSON(http.StatusOK, feed)
-		}
-		return
-	}
-
-	feed, err := _store.UserFeed(user)
-	if err != nil {
-		c.String(http.StatusInternalServerError, "Error fetching user feed. %s", err)
-		return
-	}
-	var fs []*model.APIFeed
-	for _, f := range feed {
-		fs = append(fs, f.ToAPIModel())
-	}
-	c.JSON(http.StatusOK, fs)
-}
-
 // GetRepos
 //
 //	@Summary		Get user's repositories

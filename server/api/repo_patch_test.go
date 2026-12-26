@@ -15,7 +15,7 @@
 package api
 
 import (
-	"net/http"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,41 +25,43 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
-// TestPatchRepoCancelPreviousDefaultBranch: it is changed when given, and left
-// by a patch of something else.
-func TestPatchRepoCancelPreviousDefaultBranch(t *testing.T) {
+// changeRepo changes the settings of the repo as an admin of it.
+func changeRepo(t *testing.T, s store.Store, user *model.User, repo *model.Repo, settings model.SettingsPatch) {
+	t.Helper()
+	tc := newTestContext(t, s)
+	withUser(user)(tc)
+	withRepo(repo, &model.Perm{Admin: true})(tc)
+	_, _, err := changeSettings(tc.Ctx, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName, &SettingsChange{Settings: settings})
+	require.NoError(t, err)
+}
+
+// TestCancelPreviousDefaultBranch: it is changed when given, and left by a change of
+// something else.
+func TestCancelPreviousDefaultBranch(t *testing.T) {
 	s := newTestStore(t)
 	repo, user := cronFixture(t, s)
-	patch := func(in map[string]any) bool {
-		tc := newTestContext(t, s)
-		withUser(user)(tc)
-		withRepo(repo, &model.Perm{Admin: true})(tc)
-		withRequest(http.MethodPatch, in)(tc)
-		PatchRepo(tc.Ctx)
-		require.Equal(t, http.StatusOK, tc.Recorder.Code, tc.Recorder.Body.String())
+	change := func(settings model.SettingsPatch) bool {
+		changeRepo(t, s, user, repo, settings)
 		is, err := store.SettingsOf(s, repo)
 		require.NoError(t, err)
 		return model.CancelPreviousMain.In(is)
 	}
-	assert.False(t, patch(map[string]any{"cancel_previous_pipeline_events": []string{"push"}}), "push in the list is no wish for it")
-	assert.True(t, patch(map[string]any{"cancel_previous_default_branch": true}))
-	assert.True(t, patch(map[string]any{"allow_pr": true}))
-	assert.False(t, patch(map[string]any{"cancel_previous_default_branch": false}))
+	assert.False(t, change(model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush})), "push in the list is no wish for it")
+	assert.True(t, change(model.CancelPreviousMain.Patch(true)))
+	assert.True(t, change(model.AcceptPulls.Patch(true)))
+	assert.False(t, change(model.CancelPreviousMain.Patch(false)))
 }
 
-// TestPatchRepoChosen: who sees the repo and whose pipelines wait are as they were sent,
+// TestRepoSettingsChosen: who sees the repo and whose pipelines wait are as they were sent,
 // though the same held already, when the forge has another later.
-func TestPatchRepoChosen(t *testing.T) {
+func TestRepoSettingsChosen(t *testing.T) {
 	s := newTestStore(t)
 	repo, user := cronFixture(t, s)
 	repo.IsSCMPrivate, repo.ForgeVisibility = true, model.VisibilityPrivate
 	require.NoError(t, s.UpdateRepo(repo))
-	tc := newTestContext(t, s)
-	withUser(user)(tc)
-	withRepo(repo, &model.Perm{Admin: true})(tc)
-	withRequest(http.MethodPatch, map[string]any{"visibility": "private", "require_approval": "forks"})(tc)
-	PatchRepo(tc.Ctx)
-	require.Equal(t, http.StatusOK, tc.Recorder.Code, tc.Recorder.Body.String())
+	settings := model.Visibility.Patch(model.VisibilityPrivate)
+	maps.Copy(settings, model.ApprovalRequiredFor.Patch(model.RequireApprovalForks))
+	changeRepo(t, s, user, repo, settings)
 
 	stored, err := s.GetRepo(repo.ID)
 	require.NoError(t, err)

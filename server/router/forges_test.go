@@ -76,7 +76,6 @@ func TestForges(t *testing.T) {
 	send(http.MethodPost, v1, `{"type":"bitbucket-dc","url":"https://git.example.com","client":"id-2","oauth_client_secret":"private-value",
 		"additional_options":{"git-username":"robot","git-password":"private-value","oauth-enable-project-admin-scope":false}}`, http.StatusOK)
 	second := fmt.Sprintf("%s/%d", v1, 2)
-	send(http.MethodGet, second, "", http.StatusOK)
 	send(http.MethodGet, v1, "", http.StatusOK)
 
 	told := env.do(http.MethodGet, all, admin)
@@ -149,7 +148,6 @@ func TestForgeRights(t *testing.T) {
 
 	public := fmt.Sprintf(`{"id":%d,"type":"gitea","url":"https://git.example.com"}`, forge.ID)
 	for _, who := range []http.Header{owner, nil} {
-		assert.JSONEq(t, public, env.do(http.MethodGet, one, who).Body.String())
 		assert.JSONEq(t, "["+public+"]", env.do(http.MethodGet, "/api/forges", who).Body.String())
 	}
 }
@@ -228,7 +226,7 @@ func TestWithoutTheForge(t *testing.T) {
 		"token": personalAuth(t, owner), "session": sessionAuth(t, owner),
 		"token of an admin": personalAuth(t, goneAdmin), "session of an admin": sessionAuth(t, goneAdmin),
 	} {
-		for _, path := range []string{whoami, "/api/user", repo, "/api/v2/forges", "/api/repos", "/version"} {
+		for _, path := range []string{whoami, "/api/user", repo, "/api/v2/forges", "/api/user/repos", "/version"} {
 			assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, path, who).Code, "%s %s", name, path)
 		}
 		assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodDelete, repo+"?remove=true", who).Code, name)

@@ -286,30 +286,6 @@ func PostOrgAgent(c *gin.Context) {
 	c.JSON(http.StatusOK, agent)
 }
 
-// GetOrgAgents
-//
-//	@Summary	List agents for an organization
-//	@Router		/orgs/{org_id}/agents [get]
-//	@Produce	json
-//	@Success	200	{array}	Agent
-//	@Tags		Agents
-//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		org_id			path	int		true	"the organization's id"
-//	@Param		page			query	int		false	"for response pagination, page offset number"	default(1)
-//	@Param		perPage			query	int		false	"for response pagination, max items per page"	default(50)
-func GetOrgAgents(c *gin.Context) {
-	_store := store.FromContext(c)
-	org := session.Org(c)
-
-	agents, err := _store.AgentListForOrg(org.ID, session.Pagination(c).All())
-	if err != nil {
-		c.String(http.StatusInternalServerError, "Error getting agent list. %s", err)
-		return
-	}
-
-	c.JSON(http.StatusOK, agents)
-}
-
 // GetOrgAgent
 //
 //	@Summary	Get an organization-scoped agent

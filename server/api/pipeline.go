@@ -127,45 +127,6 @@ func createTmpPipeline(event model.WebhookEvent, commit *model.Commit, user *mod
 	return pl
 }
 
-// GetRepoWorkflows
-//
-//	@Summary		List workflows a manual pipeline would run
-//	@Description	Fetches the pipeline config of the branch head and lists the workflows that run on the manual event.
-//	@Router			/repos/{repo_id}/workflows [get]
-//	@Produce		json
-//	@Success		200	{array}	WorkflowInfo
-//	@Tags			Pipelines
-//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param			repo_id			path	int		true	"the repository id"
-//	@Param			branch			query	string	false	"the branch to load the config from, defaults to the default branch"
-func GetRepoWorkflows(c *gin.Context) {
-	_store := store.FromContext(c)
-	repo := session.Repo(c)
-	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
-	if err != nil {
-		log.Error().Err(err).Msg("Cannot get forge from repo")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
-	user := session.User(c)
-	opts := model.PipelineOptions{Branch: c.DefaultQuery("branch", repo.Branch)}
-
-	lastCommit, err := _forge.BranchHead(c, user, repo, opts.Branch)
-	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, fmt.Errorf("could not fetch branch head: %w", err))
-		return
-	}
-
-	workflows, err := pipeline.ListWorkflows(c, _forge, _store, repo, createTmpPipeline(model.EventManual, lastCommit, user, &opts))
-	if err != nil {
-		handlePipelineErr(c, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, workflows)
-}
-
 // GetPipelines
 //
 //	@Summary		List repository pipelines
@@ -455,29 +416,6 @@ func DeleteStepLogs(c *gin.Context) {
 	default:
 		c.Status(http.StatusNoContent)
 	}
-}
-
-// GetPipelineConfig
-//
-//	@Summary	Get configuration files for a pipeline
-//	@Router		/repos/{repo_id}/pipelines/{pipeline_number}/config [get]
-//	@Produce	json
-//	@Success	200	{array}	Config
-//	@Tags		Pipelines
-//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		repo_id			path	int		true	"the repository id"
-//	@Param		pipeline_number	path	int		true	"the number of the pipeline"
-func GetPipelineConfig(c *gin.Context) {
-	_store := store.FromContext(c)
-	pl := session.Pipeline(c)
-
-	configs, err := _store.ConfigsForPipeline(pl.ID)
-	if err != nil {
-		c.String(http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	c.JSON(http.StatusOK, configs)
 }
 
 // GetPipelineMetadata

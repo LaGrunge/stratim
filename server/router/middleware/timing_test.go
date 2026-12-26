@@ -56,7 +56,6 @@ func TestTiming(t *testing.T) {
 	e.GET("/api/v2/steps/:step_id/log", clock.handler(http.StatusOK))
 	e.GET("/api/v2/events", LongLived, clock.handler(http.StatusOK))
 	e.GET("/api/v2/pipelines/:pipeline_id/wait", LongLived, clock.handler(http.StatusOK))
-	e.GET("/api/stream/logs/:repo_id/:pipeline/:step_id", LongLived, clock.handler(http.StatusOK))
 	e.NoRoute(clock.handler(http.StatusNotFound))
 
 	logRoute := sli.HTTP.WithLabelValues(http.MethodGet, "/api/v2/steps/:step_id/log", "2xx")
@@ -66,9 +65,9 @@ func TestTiming(t *testing.T) {
 	assert.Equal(t, count+1, after, "by route, not by path")
 	assert.InDelta(t, .03, afterSum-sum, 1e-9)
 
-	for _, path := range []string{"/api/v2/events", "/api/v2/pipelines/1/wait", "/api/stream/logs/1/2/3"} {
+	for _, path := range []string{"/api/v2/events", "/api/v2/pipelines/1/wait"} {
 		get(e, path)
-		for _, route := range []string{"/api/v2/events", "/api/v2/pipelines/:pipeline_id/wait", "/api/stream/logs/:repo_id/:pipeline/:step_id"} {
+		for _, route := range []string{"/api/v2/events", "/api/v2/pipelines/:pipeline_id/wait"} {
 			n, _ := sli.Totals(sli.HTTP.WithLabelValues(http.MethodGet, route, "2xx"))
 			assert.Zero(t, n, "streams and long polls are not timed: %s", route)
 		}

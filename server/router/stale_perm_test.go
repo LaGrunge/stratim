@@ -100,7 +100,7 @@ func TestStalePermActs(t *testing.T) {
 		later bool
 	}{
 		"v1, what pushers may":          {does: served(http.MethodGet, "/api/repos/{repo}/cron", "")},
-		"v1, what admins may":           {does: served(http.MethodPatch, "/api/repos/{repo}", "{}")},
+		"v1, what admins may":           {does: served(http.MethodPost, "/api/repos/{repo}/chown", "")},
 		"v2, the settings":              {does: served(http.MethodPatch, "/api/v2/repos/{repo}/settings", "{}")},
 		"v2, a cancel":                  {does: cancel},
 		"v2, a cancel with a bot token": {does: bot(cancel)},
@@ -144,7 +144,7 @@ func TestStalePermActs(t *testing.T) {
 // it, and that it is stale; the user finds their repos. Once the forge denies it,
 // there is none.
 func TestStalePermTold(t *testing.T) {
-	lists := []string{"/api/user/repos", "/api/user/feed", "/api/user/feed?latest=true", "/api/v2/repos"}
+	lists := []string{"/api/user/repos", "/api/v2/repos"}
 	env, auth := staleEnv(t, errForgeDown)
 	settings := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID)
 	for range 2 { // the forge is asked in between, for nothing

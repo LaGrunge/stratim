@@ -22,7 +22,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -292,6 +294,8 @@ func (env *eventsV2Env) connect(t *testing.T, query string, header http.Header) 
 	resp := env.get(t, query, header) //nolint:bodyclose // closed with the test
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+	assert.Equal(t, "no", resp.Header.Get("X-Accel-Buffering"), "no proxy buffers it")
+	assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
 
 	c := &sseClient{resp: resp, frames: make(chan sseFrame, 100)}
 	go func() {
@@ -733,5 +737,35 @@ func TestEventsV2AccessBackoff(t *testing.T) {
 		allowed, err := access.Allowed(repo.ID)
 		require.NoError(t, err)
 		assert.False(t, allowed, "denied, and not looked up again for the backoff")
+	}
+}
+
+// TestWriteEventDeadline connects a client that never reads: once the
+// connection's buffers are full, the write deadline ends the stream.
+func TestWriteEventDeadline(t *testing.T) {
+	defer func(d time.Duration) { eventWriteTimeout = d }(eventWriteTimeout)
+	eventWriteTimeout = 100 * time.Millisecond
+
+	payload := strings.Repeat("x", 64*1024)
+	handlerDone := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		defer close(handlerDone)
+		rc := http.NewResponseController(w)
+		for writeEvent(rc, w, "data: ", payload, "\n\n") == nil {
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
+	require.NoError(t, err)
+	defer conn.Close()
+	_, err = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: test\r\n\r\n")
+	require.NoError(t, err)
+	// never read from conn
+
+	select {
+	case <-handlerDone:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the handler kept writing to a client that does not read")
 	}
 }

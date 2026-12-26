@@ -40,11 +40,6 @@ func EffectivePerm(user *model.User, repo *model.Repo, stored *model.Perm) *mode
 	return perm.EffectivePerm(user, repo, stored)
 }
 
-// CanRead is perm.CanRead.
-func CanRead(user *model.User, repo *model.Repo, stored *model.Perm) bool {
-	return perm.CanRead(user, repo, stored)
-}
-
 // CanReadStored is perm.CanReadStored.
 func CanReadStored(s store.Store, user *model.User, repo *model.Repo) (bool, error) {
 	return perm.CanReadStored(s, user, repo)

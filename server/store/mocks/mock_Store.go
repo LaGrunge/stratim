@@ -17689,68 +17689,6 @@ func (_c *MockStore_RepoListAll_Call) RunAndReturn(run func(active bool, p *mode
 	return _c
 }
 
-// RepoListLatest provides a mock function for the type MockStore
-func (_mock *MockStore) RepoListLatest(user *model.User) ([]*model.Feed, error) {
-	ret := _mock.Called(user)
-
-	if len(ret) == 0 {
-		panic("no return value specified for RepoListLatest")
-	}
-
-	var r0 []*model.Feed
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.User) ([]*model.Feed, error)); ok {
-		return returnFunc(user)
-	}
-	if returnFunc, ok := ret.Get(0).(func(*model.User) []*model.Feed); ok {
-		r0 = returnFunc(user)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*model.Feed)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(*model.User) error); ok {
-		r1 = returnFunc(user)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_RepoListLatest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoListLatest'
-type MockStore_RepoListLatest_Call struct {
-	*mock.Call
-}
-
-// RepoListLatest is a helper method to define mock.On call
-//   - user *model.User
-func (_e *MockStore_Expecter) RepoListLatest(user any) *MockStore_RepoListLatest_Call {
-	return &MockStore_RepoListLatest_Call{Call: _e.mock.On("RepoListLatest", user)}
-}
-
-func (_c *MockStore_RepoListLatest_Call) Run(run func(user *model.User)) *MockStore_RepoListLatest_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.User
-		if args[0] != nil {
-			arg0 = args[0].(*model.User)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_RepoListLatest_Call) Return(feeds []*model.Feed, err error) *MockStore_RepoListLatest_Call {
-	_c.Call.Return(feeds, err)
-	return _c
-}
-
-func (_c *MockStore_RepoListLatest_Call) RunAndReturn(run func(user *model.User) ([]*model.Feed, error)) *MockStore_RepoListLatest_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // RepoMove provides a mock function for the type MockStore
 func (_mock *MockStore) RepoMove(repoID int64, to model.RepoPlace, by model.ChangedBy) error {
 	ret := _mock.Called(repoID, to, by)
@@ -22446,68 +22384,6 @@ func (_c *MockStore_UpdateUserCols_Call) Return(err error) *MockStore_UpdateUser
 }
 
 func (_c *MockStore_UpdateUserCols_Call) RunAndReturn(run func(user *model.User, cols ...string) error) *MockStore_UpdateUserCols_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// UserFeed provides a mock function for the type MockStore
-func (_mock *MockStore) UserFeed(user *model.User) ([]*model.Feed, error) {
-	ret := _mock.Called(user)
-
-	if len(ret) == 0 {
-		panic("no return value specified for UserFeed")
-	}
-
-	var r0 []*model.Feed
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.User) ([]*model.Feed, error)); ok {
-		return returnFunc(user)
-	}
-	if returnFunc, ok := ret.Get(0).(func(*model.User) []*model.Feed); ok {
-		r0 = returnFunc(user)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*model.Feed)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(*model.User) error); ok {
-		r1 = returnFunc(user)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_UserFeed_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UserFeed'
-type MockStore_UserFeed_Call struct {
-	*mock.Call
-}
-
-// UserFeed is a helper method to define mock.On call
-//   - user *model.User
-func (_e *MockStore_Expecter) UserFeed(user any) *MockStore_UserFeed_Call {
-	return &MockStore_UserFeed_Call{Call: _e.mock.On("UserFeed", user)}
-}
-
-func (_c *MockStore_UserFeed_Call) Run(run func(user *model.User)) *MockStore_UserFeed_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.User
-		if args[0] != nil {
-			arg0 = args[0].(*model.User)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_UserFeed_Call) Return(feeds []*model.Feed, err error) *MockStore_UserFeed_Call {
-	_c.Call.Return(feeds, err)
-	return _c
-}
-
-func (_c *MockStore_UserFeed_Call) RunAndReturn(run func(user *model.User) ([]*model.Feed, error)) *MockStore_UserFeed_Call {
 	_c.Call.Return(run)
 	return _c
 }

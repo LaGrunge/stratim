@@ -17,8 +17,6 @@ package datastore
 import (
 	"fmt"
 
-	"xorm.io/builder"
-
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -54,40 +52,5 @@ func (s storage) GetPipelineQueue() ([]*model.Feed, error) {
 		Join("INNER", "repos", "pipelines.repo_id = repos.id").
 		In("pipelines.status", model.StatusPending, model.StatusRunning).
 		Find(&feed)
-	return feed, err
-}
-
-func (s storage) UserFeed(user *model.User) ([]*model.Feed, error) {
-	feed := make([]*model.Feed, 0, perPage)
-	err := s.engine.Table("repos").
-		Select(s.getFeedSelect()).
-		Join("INNER", "perms", "repos.id = perms.repo_id").
-		Join("INNER", "pipelines", "repos.id = pipelines.repo_id").
-		Where(userPushOrAdminCondition(user.ID)).
-		And(builder.Eq{"repos.active": true}).
-		Desc("pipelines.created", "pipelines.id").
-		Limit(perPage).
-		Find(&feed)
-
-	return feed, err
-}
-
-func (s storage) RepoListLatest(user *model.User) ([]*model.Feed, error) {
-	feed := make([]*model.Feed, 0, perPage)
-
-	err := s.engine.Table("repos").
-		Select(s.getFeedSelect()).
-		Join("INNER", "perms", "repos.id = perms.repo_id").
-		Join("LEFT", "pipelines", "pipelines.id = "+`(
-			SELECT pipelines.id FROM pipelines
-			WHERE pipelines.repo_id = repos.id
-			ORDER BY pipelines.number DESC
-			LIMIT 1
-			)`).
-		Where(userPushOrAdminCondition(user.ID)).
-		And(builder.Eq{"repos.active": true}).
-		Asc("repos.full_name").
-		Find(&feed)
-
 	return feed, err
 }

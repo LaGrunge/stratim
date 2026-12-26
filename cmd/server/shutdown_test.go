@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,7 +32,10 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 )
 
 // TestMain lets the test binary be the child that evaluates jsonnet, as the
@@ -43,8 +47,25 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// TestShutdownEndsStreams stops a server that has an event stream of the
-// web UI open, as a signal does: run returns within the shutdown timeout,
+// storedUser makes the user of a server that is not started yet, and gives the header of
+// their requests.
+func storedUser(t *testing.T, file string) http.Header {
+	t.Helper()
+	s, err := datastore.NewEngine(&store.Opts{Driver: "sqlite3", Config: file, XORM: store.XORM{MaxOpenConns: 1, MaxIdleConns: 1}})
+	require.NoError(t, err)
+	require.NoError(t, s.Migrate(t.Context(), true))
+	user := &model.User{ForgeID: model.ForgeOfEnv, ForgeRemoteID: "1", Login: "octocat", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	require.NoError(t, s.Close())
+	tok := token.New(token.UserToken)
+	tok.Set("user-id", strconv.FormatInt(user.ID, 10))
+	signed, err := tok.Sign(user.Hash)
+	require.NoError(t, err)
+	return http.Header{"Authorization": {"Bearer " + signed}}
+}
+
+// TestShutdownEndsStreams stops a server that has a stream of events
+// open, as a signal does: run returns within the shutdown timeout,
 // and the store is closed after the stream ended.
 func TestShutdownEndsStreams(t *testing.T) {
 	dir := t.TempDir()
@@ -73,6 +94,7 @@ func TestShutdownEndsStreams(t *testing.T) {
 		return s.Close()
 	}
 
+	auth := storedUser(t, filepath.Join(dir, "woodpecker.sqlite"))
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
 	ran := make(chan error, 1)
@@ -107,8 +129,9 @@ func TestShutdownEndsStreams(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 		},
 	}}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/api/stream/events", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/api/v2/events", nil)
 	require.NoError(t, err)
+	req.Header = auth
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -116,7 +139,7 @@ func TestShutdownEndsStreams(t *testing.T) {
 	r := bufio.NewReader(resp.Body)
 	line, err := r.ReadString('\n')
 	require.NoError(t, err)
-	assert.Equal(t, ": ping\n", line, "the stream is open")
+	assert.Equal(t, "retry: 3000\n", line, "the stream is open")
 	go func() {
 		defer close(ended)
 		_, _ = io.Copy(io.Discard, r)

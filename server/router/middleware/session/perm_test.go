@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 )
 
 func TestCanRead(t *testing.T) {
@@ -47,7 +48,7 @@ func TestCanRead(t *testing.T) {
 		{"an admin a private repo", admin, private, nil, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, CanRead(tt.user, tt.repo, tt.perm))
+			assert.Equal(t, tt.want, perm.CanRead(tt.user, tt.repo, tt.perm))
 		})
 	}
 

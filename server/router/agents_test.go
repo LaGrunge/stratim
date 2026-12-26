@@ -159,7 +159,7 @@ func TestAgentLists(t *testing.T) {
 	// nobody else does
 	passer := personalAuth(t, env.person(t, "passer-by", false, nil))
 	assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, fmt.Sprintf("/api/v2/orgs/%d/agents", theirs.ID), passer).Code)
-	assert.Equal(t, http.StatusForbidden, env.do(http.MethodGet, fmt.Sprintf("/api/orgs/%d/agents", theirs.ID), passer).Code)
+	assert.Equal(t, http.StatusForbidden, env.doBody(http.MethodPost, fmt.Sprintf("/api/orgs/%d/agents", theirs.ID), "{}", passer).Code)
 
 	orig := server.Config.Agent.DisableUserRegisteredAgentRegistration
 	t.Cleanup(func() { server.Config.Agent.DisableUserRegisteredAgentRegistration = orig })
