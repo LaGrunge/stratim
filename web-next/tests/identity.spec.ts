@@ -332,6 +332,43 @@ test.describe('where one is', () => {
       }
     });
 
+  test('the user in the rail leads to their own settings, wide or narrow', async ({ page }) => {
+    await page.goto('/pipelines');
+    const wide = page.locator('.rail').getByRole('link', { name: 'LaGrunge' });
+    // the name is whole
+    expect(await wide.locator('.login').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+    await wide.click();
+    await expect(page).toHaveURL('/settings/you');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+    await page.goto('/pipelines');
+    await page.getByTestId('rail-toggle').click();
+    const user = page.locator('.rail').getByRole('link', { name: 'LaGrunge' });
+    await expect(user.locator('.login')).toBeHidden();
+    await user.click();
+    await expect(page).toHaveURL('/settings/you');
+  });
+
+  test('a long login gives way to the buttons beside it, and one not known is no link', async ({ page }) => {
+    await page.route('**/api/v2/whoami', (r) => r.fulfill({ json: { user: { id: 1, login: LOGIN } } }));
+    await page.goto('/pipelines');
+    const rail = page.locator('.rail');
+    await expect(rail.getByRole('link', { name: LOGIN })).toBeVisible();
+    const end = async () => {
+      const [toggle, all] = [await page.getByTestId('rail-toggle').boundingBox(), await rail.boundingBox()];
+      return all!.x + all!.width - (toggle!.x + toggle!.width);
+    };
+    const known = await end();
+    expect(known).toBeGreaterThan(0);
+
+    await page.route('**/api/v2/whoami', (r) => r.fulfill({ json: { user: { id: 1 } } }));
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await expect(page.locator('.prow').first()).toBeVisible();
+    await expect(rail.locator('.me a')).toHaveCount(0);
+    expect(await end()).toBe(known);
+  });
+
   test('every screen has its sign, which a screen reader does not read', async ({ page }) => {
     for (const [at, name] of [
       ...SCREENS.map((s) => [s.at, s.name] as const),

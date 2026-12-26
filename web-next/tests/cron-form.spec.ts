@@ -151,6 +151,21 @@ test('a mistake is marked where it is, by the words of the server, and stops sav
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('release-11.4');
 });
 
+test('what is typed is asked about before the user in the rail leads away', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto(NEW);
+  await name(page).fill('kept');
+  const user = page.locator('.rail').getByRole('link', { name: 'LaGrunge' });
+  await user.click();
+  await page.getByRole('button', { name: 'Stay', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(NEW + '$'));
+  await expect(name(page)).toHaveValue('kept');
+  await heardAgain(page);
+  await user.click();
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(page).toHaveURL('/settings/you');
+});
+
 test('one that would start nothing can be saved, not by the main button, nor run', async ({ page }) => {
   await page.goto(NEW);
   await name(page).fill('docs-night');

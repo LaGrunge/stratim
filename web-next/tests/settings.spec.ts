@@ -795,7 +795,7 @@ test('on a phone the sections are a page, and each opens as one', async ({ page 
   await page.setViewportSize(PHONE);
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Screens' }).getByRole('button', { name: 'More' }).click();
-  await page.getByRole('dialog').getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('link', { name: new RegExp(REPO) }).click();
   await expect(sections(page)).toBeVisible();
   await expect(rule(page)).toHaveCount(0);

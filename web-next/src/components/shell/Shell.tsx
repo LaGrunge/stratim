@@ -16,7 +16,7 @@
 // screens, the repositories in scope, the user and the theme) and the main
 // column.
 import { useEffect, useState, type ReactNode } from 'react';
-import { useRouterState } from '@tanstack/react-router';
+import { Link, useRouterState } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { useLiveState, useLost, useNotLive } from '../../lib/live/useLive';
 import { useMe, useMyAvatar, typing } from '../../lib/hooks';
@@ -28,6 +28,7 @@ import { Avatar } from '../avatar';
 import { Close, Sheet } from '../Sheet';
 import { useLayout } from '../../lib/layout';
 import { setRail, useRail } from '../../lib/prefs';
+import { ownSettingsLink } from '../../lib/settingsLinks';
 import { COUNTED, currentScreen, IN_BAR, NAV, NavLink, type NavItem } from './nav';
 import { lazyPart } from '../lazyPart';
 import { SignedOut } from '../SignedOut';
@@ -47,6 +48,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const narrow = useRail() === 'narrow';
   const [jump, setJump] = useState(false);
   const [menu, setMenu] = useState(false);
+  const shut = () => setMenu(false);
   const layout = useLayout();
   const phone = layout === 'phone';
   // turned on its side it has the rail: the menu does not come back by itself
@@ -86,7 +88,7 @@ export function Shell({ children }: { children: ReactNode }) {
         key={n.to}
         item={n}
         on={n.to === current}
-        onClick={() => setMenu(false)}
+        onClick={shut}
         title={narrow ? n.label : undefined}
         // without its label a count alone would name it
         aria-label={narrow ? [n.label, c || ''].join(' ').trim() : undefined}
@@ -112,7 +114,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <i />
           <span className="lbl">{lost || live === 'down' ? 'offline' : notLive ? 'not live' : live}</span>
         </span>
-        {phone && <Close first onClick={() => setMenu(false)} />}
+        {phone && <Close first onClick={shut} />}
       </div>
       <button
         className="cmd"
@@ -135,8 +137,12 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav aria-label="Settings">{NAV.slice(-1).map(link)}</nav>
         <ScopeSwitch />
         <div className="me">
-          <Avatar login={me} me={me} src={avatar} />
-          <span className="login lbl">{me ?? ''}</span>
+          {me && (
+            <Link {...ownSettingsLink('you')} aria-label={me} title="Your settings" onClick={shut}>
+              <Avatar login={me} me={me} src={avatar} />
+              <span className="login lbl">{me}</span>
+            </Link>
+          )}
           <ThemeMenu />
           <button
             type="button"
@@ -173,7 +179,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
       {phone && <TabBar current={current} counts={counts} menu={menu} onMenu={() => setMenu(true)} />}
       {menu && (
-        <Sheet className="rail" aria-label="Menu" onClose={() => setMenu(false)}>
+        <Sheet className="rail" aria-label="Menu" onClose={shut}>
           {rail}
         </Sheet>
       )}
