@@ -3,7 +3,7 @@ steps:
   - ./scripts/perf-anchor-check.sh
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   name: anchor
 when:
 - event: pull_request

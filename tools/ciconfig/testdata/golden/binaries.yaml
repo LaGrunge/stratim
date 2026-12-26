@@ -22,7 +22,7 @@ steps:
   depends_on: []
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs: []
   name: prepare
   outputs:
@@ -59,7 +59,7 @@ steps:
   - make build-tarball
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   - build-web-next/dist
@@ -76,7 +76,7 @@ steps:
   - make release-agent
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: build-agent
@@ -96,7 +96,7 @@ steps:
   - make release-cli
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: build-cli
@@ -113,7 +113,7 @@ steps:
   - make bundle
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - '*/binary'
   name: build-deb-rpm
@@ -128,7 +128,7 @@ steps:
   - cat dist/checksums.txt
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - '*/packages'
   name: checksums

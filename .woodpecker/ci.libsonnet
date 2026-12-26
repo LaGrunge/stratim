@@ -5,7 +5,7 @@ local s = import 'stratim.libsonnet';
 local secrets = import 'secrets.libsonnet';
 
 local images = {
-  golang: 'docker.io/golang:1.27',
+  golang: 'docker.io/golang:1.27.5',
   node: 'docker.io/node:26-alpine',
   alpine: 'docker.io/alpine:3.24',
   xgo: 'docker.io/techknowlogick/xgo:go-1.27.x',
