@@ -20,18 +20,6 @@
     height: 44px;
   }
 
-  /* what is done with a tracker is under its address */
-  @media (width < 1000px) {
-    .stg .tr {
-      grid-template-columns: 96px minmax(0, 1fr) auto;
-      gap: 4px 16px;
-    }
-    .stg .dos {
-      grid-column: 2 / -1;
-      margin-left: -10px;
-      justify-content: flex-start;
-    }
-  }
   /* what is set by name */
   .stg .h-f .find {
     height: 44px;
@@ -62,7 +50,6 @@
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 160px 44px;
   }
   .stg .held .dos {
-    grid-column: auto;
     margin: 0;
   }
   .stg .h-r .nm a {
@@ -114,6 +101,9 @@
     padding: 12px 0;
   }
   @media (width < 1000px) {
+    .stg .dos {
+      justify-content: flex-start;
+    }
     .stg .rad button {
       padding-block: 12px;
     }

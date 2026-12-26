@@ -849,6 +849,32 @@ for (const width of [320, 360, 390, 768, 1180, 1360])
     }
   });
 
+test('what is done with a tracker goes under its address by the room of the page, not of the window', async ({
+  page,
+}) => {
+  await fixture(page, 'trackers=mixed');
+  const under = () =>
+    tracker(page, 'MDEV').evaluate((row) => {
+      const [address, does] = ['.ad', '.dos'].map((of) => row.querySelector(of)!.getBoundingClientRect());
+      return does!.top >= address!.bottom;
+    });
+  // a tablet
+  for (const [width, is] of [
+    [999, true],
+    [1000, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(PULLS);
+    await expect(tracker(page, 'MDEV')).toBeVisible();
+    await expect.poll(under, `${width}`).toBe(is);
+  }
+  // something beside the page
+  await page.setViewportSize(DESK);
+  await expect.poll(under).toBe(false);
+  await page.locator('.stg').evaluate((e) => (e.style.marginLeft = '400px'));
+  await expect.poll(under).toBe(true);
+});
+
 test('the words can be read in each theme', async ({ page }) => {
   await fixture(page, 'repo=not_required&trackers=mixed');
   for (const theme of ['graphite', 'espresso', 'porcelain', 'linen']) {

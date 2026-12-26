@@ -25,6 +25,13 @@
     padding: 0 24px 40px;
     scrollbar-width: thin;
   }
+  /* what depends on the room asks the page (@container), not the window. A phone has rules of its
+    own, by the window (SettingsPhone.css) */
+  @media (width >= 700px) {
+    .stg {
+      container-type: inline-size;
+    }
+  }
   .stg > * {
     max-width: 1240px;
   }
@@ -249,6 +256,18 @@
     display: flex;
     justify-content: flex-end;
     gap: 4px;
+  }
+  /* what is done with a tracker is under its address */
+  @container (width < 896px) {
+    .stg .tr {
+      grid-template-columns: 96px minmax(0, 1fr) auto;
+      gap: 4px 16px;
+    }
+    .stg .tr .dos {
+      grid-column: 2 / -1;
+      margin-left: -10px;
+      justify-content: flex-start;
+    }
   }
   .stg .links [aria-disabled='true'] {
     opacity: 0.5;
