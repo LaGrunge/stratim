@@ -14,6 +14,7 @@
 
 // The sections of a place with what each tells of itself, for the list of places
 // and for the frame of a narrow window: the same reads as in the sections.
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { q } from '../../lib/api/client';
 import { forgesQ } from '../../lib/api/forgeList';
@@ -41,6 +42,7 @@ import {
   type Section,
 } from '../../lib/model/settings';
 import { tokensMark } from '../../lib/model/tokensMark';
+import { tellHidden } from '../../lib/settingsPlace';
 import { useAgents, useLevel, useRegistries, useSecrets } from './level';
 import { usePeopleMarks } from './peopleMarks';
 
@@ -84,7 +86,7 @@ export function useSections(level: Level, name: string): Shown[] {
     if (agents.refused || agents.may === false) return false;
     return (agents.may && !!agents.place) || undefined;
   };
-  return SECTIONS[level].map((s, i) => ({
+  const sections = SECTIONS[level].map((s, i) => ({
     ...s,
     has: has(s),
     mark:
@@ -92,4 +94,7 @@ export function useSections(level: Level, name: string): Shown[] {
       (s.held && countMark(lists[s.held].read.data?.items)) ??
       setHere(settings, i ? schema?.settings?.flatMap((f) => (f.section === s.key && f.key ? f.key : [])) : PULLS_KEYS),
   }));
+  const hidden = sections.filter((s) => s.has === false).map((s) => s.key);
+  useEffect(() => tellHidden({ level, name }, hidden), [level, name, hidden.join()]);
+  return sections;
 }

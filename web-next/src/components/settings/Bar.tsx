@@ -23,6 +23,7 @@ import type { SetsAt } from '../../lib/api/settings';
 import type * as G from '../../lib/api/generated';
 import type { LevelSettings } from '../../lib/api/types';
 import { useWhoami } from '../../lib/hooks';
+import type { OrgSearch } from '../../lib/settingsLinks';
 import { useLayout } from '../../lib/layout';
 import { faultOf, followers, holdsWord, textOf, typedValue, type Spec } from '../../lib/model/fields';
 import { reasonOf } from '../../lib/reason';
@@ -144,6 +145,9 @@ export function useDrafts(at: SetsAt, s: LevelSettings, of: G.SettingsSection | 
   };
 }
 
+/** An organization of the same name on another forge is another. */
+const forgeOf = ({ search }: { search: object }) => (search as OrgSearch).forge;
+
 export type Drafts = ReturnType<typeof useDrafts>;
 
 export function Bar({ drafts, overrides }: { drafts: Drafts; overrides?: Record<string, G.SettingOverrides> }) {
@@ -159,15 +163,20 @@ export function Bar({ drafts, overrides }: { drafts: Drafts; overrides?: Record<
   });
   const { entries } = drafts;
   const holds = useCallback(() => is.current.unsaved || entries.size > 0, [entries]);
-  const asks = useCallback(async () => {
-    // it is on its way: who leaves asks only when it was not taken
-    if (is.current.unsaved && is.current.busy)
-      await new Promise<void>((go) => {
-        waits.current.push(go);
-        setTimeout(go, ANSWER_MS);
-      });
-    return holds();
-  }, [holds]);
+  const asks = useCallback(
+    async ({ current, next }: Record<'current' | 'next', { pathname: string; search: object }>) => {
+      // to another setting of the same page: nothing is lost
+      if (current.pathname === next.pathname && forgeOf(current) === forgeOf(next)) return false;
+      // it is on its way: who leaves asks only when it was not taken
+      if (is.current.unsaved && is.current.busy)
+        await new Promise<void>((go) => {
+          waits.current.push(go);
+          setTimeout(go, ANSWER_MS);
+        });
+      return holds();
+    },
+    [holds],
+  );
   const leaving = useBlocker({ shouldBlockFn: asks, enableBeforeUnload: holds, withResolver: true });
   const blocked = leaving.status === 'blocked';
   useSecondClick(blocked);

@@ -34,10 +34,6 @@
   .stg :is(.op, .ovs) + .op {
     border-top: 1px solid var(--line);
   }
-  /* the one the address names */
-  .stg .op.aim {
-    background: color-mix(in srgb, var(--accent) 7%, var(--s1));
-  }
   .stg .op p {
     max-width: 640px;
     margin-top: 2px;

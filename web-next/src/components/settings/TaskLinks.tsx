@@ -195,7 +195,14 @@ export function TaskLinks({ at, s }: { at: SetsAt; s: LevelSettings }) {
       <SectionHead title="Task links" sub>
         A ticket named in the title or the branch of a pull request becomes a link.
       </SectionHead>
-      <div className="card" ref={saves.card} data-testid="task-links">
+      <div
+        className="card"
+        role="group"
+        aria-label="Task links"
+        ref={saves.card}
+        data-setting={TRACKERS_KEY}
+        data-testid="task-links"
+      >
         {!phone && open && (
           <span id={why} hidden>
             Finish the form that is open first, or cancel it.

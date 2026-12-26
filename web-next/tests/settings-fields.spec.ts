@@ -582,9 +582,9 @@ test('who only reads has Builds without a button, and no Access or Extensions', 
 test('the services of the extensions, and the key they check with', async ({ page }) => {
   const sent = changes(page);
   await page.goto(AT + '/extensions');
-  await page.getByLabel('Configuration service', { exact: true }).fill('ci.example.com');
+  await page.getByRole('textbox', { name: 'Configuration service', exact: true }).fill('ci.example.com');
   await expect(field(page, 'extensions.config.url').getByRole('alert')).toHaveText('Want an http or https address.');
-  await page.getByLabel('Configuration service', { exact: true }).fill('https://ci.example.com/');
+  await page.getByRole('textbox', { name: 'Configuration service', exact: true }).fill('https://ci.example.com/');
   await bar(page).getByRole('button', { name: 'Save' }).click();
   await expect(field(page, 'extensions.config.url')).toContainText('Set here, the default is empty');
   await field(page, 'extensions.config.only').getByRole('radio', { name: 'On', exact: true }).click();
@@ -619,7 +619,7 @@ test('the address of a setting brings it into view', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.goto(AT + '/access#trusted.security');
   await expect(field(page, 'trusted.security')).toBeInViewport();
-  await expect(field(page, 'trusted.security')).toHaveClass(/aim/);
+  await expect(field(page, 'trusted.security')).toHaveClass(/\bled\b/);
 });
 
 test('rights not known yet are told, and asked for again', async ({ page }) => {

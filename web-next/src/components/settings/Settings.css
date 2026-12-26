@@ -17,6 +17,34 @@
 /* The settings of a repository, an organization, the user and the server. The sections are in the
   list of places beside the page; in a window without that they stand over the open one. */
 @layer components {
+  /* the setting the address leads to: it has the focus, and a mark that goes */
+  .stg [data-setting][tabindex] {
+    position: relative;
+    isolation: isolate;
+  }
+  .stg [data-setting][tabindex]:focus-visible {
+    outline: 0 !important;
+  }
+  .stg [data-setting][tabindex]::before {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    z-index: -1;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--run-ink) 10%, transparent);
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  .stg .led[data-setting][tabindex]::before {
+    opacity: 1;
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stg [data-setting][tabindex]::before {
+      transition: none;
+    }
+  }
+
   .stg {
     flex: 1;
     min-height: 0;
