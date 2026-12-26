@@ -23,6 +23,7 @@ import { createLiveLater } from './lib/live/later';
 import { mark } from './lib/perf';
 import { ignoreSecondClick, watchClicks } from './lib/secondClick';
 import { watchSheets } from './lib/sheets';
+import { watchTitle } from './components/shell/tabTitle';
 
 // the app's code starts: the budget of a page painted from a snapshot is timed from here
 mark('app:start');
@@ -47,6 +48,7 @@ const live = createLiveLater(queryClient, {
 watchSheets(() => router.history.location);
 const router = createAppRouter(queryClient, live);
 watchClicks();
+watchTitle(router, queryClient);
 router.subscribe('onRendered', ({ pathChanged }) => pathChanged && ignoreSecondClick());
 
 createRoot(document.getElementById('root')!).render(
