@@ -16,7 +16,7 @@
 
 /* Actions in a narrow window. On a phone a row is its move, then what it is of under it. */
 @layer phone {
-  .act .act-cols {
+  .act .act-cols:has(> *) {
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 20px;
@@ -24,14 +24,14 @@
   .act .act-r {
     padding-top: 0;
   }
-  .act .pr .btn {
+  .act :is(.pr, .broke, .act-empty) .btn {
     height: 44px;
   }
   .act .pr {
     padding-block: 8px;
   }
   /* it is cut off, and so would be an area for the finger over it: a border that is not seen is that */
-  .act .pr .tt {
+  .act :is(.pr, .broke) .tt {
     margin-block: -12px;
     border-block: 12px solid transparent;
   }
@@ -39,8 +39,8 @@
     margin-block: -12px;
     border-block: 12px solid transparent;
   }
-  .act .side .lt {
-    min-height: 48px;
+  .act .wl {
+    min-height: 44px;
   }
   /* taller than its bars: all of it is what a finger aims at */
   .act .side .strip {
@@ -60,106 +60,122 @@
     flex: 0 1 230px;
     width: auto;
   }
-  @media (max-height: 500px) {
-    .act .act-foot {
-      display: none;
-    }
-  }
-
   @media (width < 700px) {
     .act .act-foot {
       display: none;
     }
-    .act .bk {
-      flex-wrap: wrap;
-      gap: 0 10px;
+    .act .act-cols > .nb {
+      padding: 12px 4px;
+      line-height: 20px;
     }
     .act .bk h2 {
       font-size: 16px;
       line-height: 24px;
     }
-    .act .bk .hint {
-      flex: 1 0 100%;
-      margin-left: 18px;
-    }
-    .act .act-l {
-      container-type: normal;
-    }
-    .act .pr {
-      grid-template-columns: minmax(132px, auto) minmax(0, 1fr) auto auto;
-      gap: 8px 10px;
+    /* the move with its number and age, then the title, then the reason; larger text may take more lines */
+    .act :is(.pr, .broke) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 12px;
       padding: 12px 14px;
     }
-    .act .pr > :first-child {
-      grid-area: 1 / 1;
-    }
-    .act .pr > :is(.g, .cks) {
+    .act :is(.pr, .broke) > .g,
+    .act .broke > .x,
+    .act .broke .by {
       display: none;
     }
-    .act .pr .rv {
-      grid-area: 1 / 3;
+    .act :is(.pr, .broke) .t {
+      display: contents;
+    }
+    .act :is(.pr, .broke) > :is(.btn, .who) {
+      min-width: 132px;
     }
     .act .pr .age {
-      grid-area: 1 / 4;
-      min-width: 24px;
+      margin-left: auto;
     }
-    .act .pr .t {
-      grid-area: 2 / 1 / auto / -1;
+    .act .pr :is(.ln, .y),
+    .act .broke .s {
+      order: 1;
+      flex: 0 0 100%;
+      min-width: 0;
+      margin: 0;
     }
-    .act .pr .btn {
-      padding: 0 14px;
+    .act .pr .y {
+      margin-top: -4px;
+    }
+    /*
+     * The tickets and the title are one text of two lines at most; the reason has one. What is over the
+     * edge is cut off: with the room above it a finger hits a ticket, and still the move over it.
+     */
+    .act .pr .ln {
+      margin-top: -14px;
+      padding-top: 14px;
+      pointer-events: none;
+    }
+    .act .pr .ln a {
+      pointer-events: auto;
+    }
+    .act .pr .tks a::after {
+      inset: -14px -4px;
+    }
+    .act .pr .a {
+      display: block;
+      white-space: normal;
+      font-size: 15px;
+      line-height: 21px;
+    }
+    .act .pr .a .tks {
+      display: inline;
+      margin-right: 8px;
+    }
+    /* its room is that of the row, which it opens */
+    .act .pr .a .tt {
+      display: inline;
+      margin: 0;
+      padding-block: 13px;
+      border: 0;
+    }
+    .act .pr .s {
+      margin-top: 0;
+      line-height: 20px;
+    }
+    .act .pr .s.on-run {
+      white-space: nowrap;
+    }
+    /* people and what else stands in the way: under each other where a line has no room for both */
+    .act .pr .s:has(.nmi ~ :is(.also, .ot)),
+    .act .pr .s .ot {
+      flex-wrap: wrap;
     }
     .act .pr .who {
       padding-left: 0;
-      font-size: 14px;
       line-height: 44px;
     }
-    .act .pr .a {
+    .act .broke .a {
+      flex: 1 1 140px;
+      min-width: 0;
+    }
+    .act .broke .tt {
+      margin: 0;
+      border: 0;
+      white-space: normal;
+    }
+    .act .act-empty {
       flex-wrap: wrap;
-      gap: 0 8px;
-      font-size: 15px;
-      line-height: 21px;
-      white-space: normal;
     }
-    .act .pr .tt {
-      order: 2;
-      flex: 1 0 100%;
+    .act .act-empty > span {
+      flex: 1 1 200px;
     }
-    .act .pr .s {
-      flex-wrap: wrap;
-      gap: 0 7px;
-      line-height: 20px;
-      white-space: normal;
-      overflow-wrap: anywhere;
+    .act .act-empty .btn {
+      margin: 0 0 0 32px;
     }
-    .act .pr .s.on-fail,
-    .act .pr .s.on-fail .path {
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .act .pr .s .repo-n {
-      max-width: 100%;
-    }
-    .act .pr .s .path {
-      max-width: 100%;
-      white-space: nowrap;
-    }
-    .act .pr .s .why {
-      flex: 1 0 100%;
-    }
-    .act .pr .s .by {
-      flex: 0 1 auto;
-    }
-    .act .pr .pb {
-      flex: none;
-      width: 90px;
-    }
-    .act .list.sk .pr i {
-      grid-area: 2 / 1 / auto / -1;
+    .act .sk .pr i {
+      flex: 0 0 100%;
       max-width: none;
     }
-    .act .list.sk .pr i.mv {
-      grid-area: 1 / 1;
+    .act .sk .pr i.mv {
+      flex: none;
+      width: 132px;
       height: 44px;
     }
     .act .side .br {

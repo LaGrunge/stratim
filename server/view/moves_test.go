@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"regexp"
 	"testing"
 	"time"
 
@@ -90,6 +91,18 @@ func judgedPulls(now time.Time) []*model.Pull {
 		func(p *model.Pull) { p.Author, p.Reviewers = "bert", []model.PullReviewer{asked("ME", hour)} },
 		func(p *model.Pull) { p.Author, p.AuthorBot = "dep[bot]", true },
 		func(p *model.Pull) { p.Author = "" },
+		// marked as not to be merged, by who will not take the mark away
+		func(p *model.Pull) { p.Author, p.AuthorBot, p.Title = "dep[bot]", true, "WIP: a parser" },
+		func(p *model.Pull) { p.Author, p.Title = "", "WIP: a parser" },
+		func(p *model.Pull) {
+			p.Title, p.ReviewOf, p.Reviews = "WIP: a parser", 0, model.PullReviewsUnsupported
+		},
+		func(p *model.Pull) {
+			p.Author, p.AuthorBot, p.ReviewOf, p.Reviews = "dep[bot]", true, 0, model.PullReviewsUnsupported
+		},
+		// others in which somebody has to do something about a red CI, or nobody
+		func(p *model.Pull) { p.Author, p.HeadStatus, p.MainOwner = "anna", model.StatusFailure, "bert" },
+		func(p *model.Pull) { p.Author, p.HeadStatus = "bert", model.StatusBlocked },
 	}
 	all := make([]*model.Pull, 0, len(rows))
 	for i, change := range rows {
@@ -121,8 +134,21 @@ func TestMovesOfTheUI(t *testing.T) {
 	told := struct {
 		Now   string         `json:"now"`
 		Moves map[string]int `json:"moves"`
-		Pulls []PullView     `json:"pulls"`
-	}{Now: TimeAt(now.Unix()), Moves: map[string]int{"me": 0, "anna": 0, "bert": 0, "dep[bot]": 0, "nobody": 0}}
+		// Nobody are those nobody will move.
+		Nobody int `json:"nobody"`
+		// Words are all that a verdict is told in, as the model declares them: one
+		// that is new there fails the tests here and in the web UI until it is known.
+		Words map[string][]string `json:"words"`
+		Pulls []PullView          `json:"pulls"`
+	}{Now: TimeAt(now.Unix()), Moves: map[string]int{"me": 0, "anna": 0, "bert": 0, "dep[bot]": 0, "nobody": 0}, Words: make(map[string][]string)}
+	source, err := os.ReadFile("../model/pull_verdict.go")
+	require.NoError(t, err)
+	for _, word := range regexp.MustCompile(`(?m)^\tPull\w+\s+Pull(Group|Role|Tag|TaskKind|Reviews|Orphan)\s+= "(\w+)"`).FindAllSubmatch(source, -1) {
+		told.Words[string(word[1])] = append(told.Words[string(word[1])], string(word[2]))
+	}
+	assert.Len(t, told.Words, 6)
+	assert.Len(t, told.Words["Group"], len(pulls.Groups()))
+	assert.Len(t, told.Words["Orphan"], len(model.PullOrphans()))
 	groups := make(map[model.PullGroup]bool)
 	for _, p := range judgedPulls(now) {
 		groups[p.Group] = true
@@ -132,6 +158,9 @@ func TestMovesOfTheUI(t *testing.T) {
 			}
 		}
 		assert.False(t, pulls.HasMove(p, ""))
+		if p.Orphan != "" {
+			told.Nobody++
+		}
 		v := newPullView(repo, p, nil)
 		v.Bucket, v.Workflows = bucketOf(p, &model.Pipeline{Status: p.HeadStatus}), []WorkflowChip{}
 		told.Pulls = append(told.Pulls, v)

@@ -526,6 +526,9 @@ func TestPullsV2Turn(t *testing.T) {
 	// of who asks, whatever they ask for
 	moves := func(query string) int { return fetchJSON[view.PullList](t, env, "/api/v2/pulls?"+query).Moves }
 	assert.Zero(t, moves(""))
+	for _, query := range []string{"", "author=anna", "person=dora"} {
+		assert.Equal(t, 1, fetchJSON[view.PullList](t, env, "/api/v2/pulls?"+query).Nobody, "of all in scope: %s", query)
+	}
 	owed := turn
 	owed.Tasks = []model.PullTask{{Login: "ME", Kind: model.PullTaskReview}}
 	env.keepPull(t, model.Pull{Number: 6, State: model.PullOpen, Title: "Asked", Author: "anna", PullTurn: owed}, now)
@@ -540,6 +543,23 @@ func TestPullsV2Turn(t *testing.T) {
 	for _, query := range []string{"author=anna", "person=dora", "number=3"} {
 		assert.Equal(t, 2, moves(query), query)
 	}
+
+	silent := turn
+	silent.Reviews = model.PullReviewsUnsupported
+	env.keepPull(t, model.Pull{Number: 9, State: model.PullOpen, Title: "Elsewhere", Author: "anna", PullTurn: silent}, now)
+	silent.Reviews = model.PullReviewsUnread
+	env.keepPull(t, model.Pull{Number: 10, State: model.PullOpen, Title: "New", Author: "anna", PullTurn: silent}, now)
+	env.views.Board.Changed(env.mine.ID)
+	require.Eventually(t, func() bool {
+		all := fetchJSON[view.PullList](t, env, "/api/v2/pulls")
+		of := make(map[model.PullReviews]int)
+		for _, p := range all.Items {
+			of[model.PullReviews(p.Reviews)]++
+		}
+		mine := fetchJSON[view.PullList](t, env, "/api/v2/pulls?person=me")
+		return of[model.PullReviewsUnsupported] == 1 && of[model.PullReviewsUnread] > 0 &&
+			mine.ReviewsUnsupported == 1 && mine.ReviewsUnread == len(all.Items)-1-of[model.PullReviewsRead]
+	}, 5*time.Second, 5*time.Millisecond, "whatever is asked for")
 }
 
 // TestPullsV2ReviewStale: that one pull request is told as it was a while ago,

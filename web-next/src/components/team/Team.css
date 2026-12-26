@@ -120,29 +120,6 @@
     font: 600 12px/18px var(--sans);
     color: var(--run-ink);
   }
-  .team .nmi {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-    color: var(--ink);
-    white-space: nowrap;
-  }
-  .team .nmi > span:last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .team .face {
-    flex: none;
-  }
-  .team .hole {
-    flex: none;
-    display: grid;
-    place-items: center;
-    border: 1px dashed var(--line2);
-    border-radius: 50%;
-    color: var(--ink2);
-  }
   .team .dots {
     display: flex;
     align-items: center;

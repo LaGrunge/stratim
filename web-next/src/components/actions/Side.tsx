@@ -12,54 +12,36 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The right column of Actions: the default branches and crons as strips of
-// their last runs, and the latest pipelines of the repositories in scope.
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+// The default branches and crons as strips of their last runs, beside the moves of Actions.
 import { Link } from '@tanstack/react-router';
-import { q } from '../../lib/api/client';
-import type { HeadView } from '../../lib/api/types';
-import { useKeep } from '../../lib/routeData';
-import { useAfterPaint } from '../../lib/hooks';
-import { Avatar } from '../avatar';
+import type { HeadList, HeadView } from '../../lib/api/types';
 import { headWord, notStarted } from '../../lib/model/heads';
-import { isTrouble, kindOf, sameTagged } from '../../lib/model/kind';
-import { splitTicket } from '../../lib/model/words';
+import { isTrouble, sameTagged } from '../../lib/model/kind';
 import { cronLink } from '../../lib/links';
-import { repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
-import { useScope } from '../../lib/scope';
-import { Began } from '../Began';
-import { Glyph } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { Strip } from '../heads/Strip';
 
-const LATEST = 12;
-
-export function Side({ repo, now }: { repo: string[]; now: number }) {
-  const headsQ = useQuery(q.heads(repo));
-  useKeep(q.heads(repo).queryKey, headsQ.data, headsQ.dataUpdatedAt);
+export function MainAndCrons({ list, now }: { list: HeadList | undefined; now: number }) {
   // one that is off is told of on Main alone
-  const heads = headsQ.data?.items.filter((h) => !h.disabled) ?? [];
+  const heads = list?.items.filter((h) => !h.disabled) ?? [];
   const names = sameTagged(heads.map((h) => h.repo));
   return (
-    <aside className="act-r">
-      <section className="side">
-        <h2 className="side-h">
-          Main and crons
-          <Link to="/main" className="r">
-            last 12 runs
-          </Link>
-        </h2>
-        <div className="card" data-testid="side-heads">
-          {heads.length ? (
-            heads.map((h) => <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />)
-          ) : (
-            <div className="side-empty">{headsQ.data ? 'No default branch has run yet.' : ' '}</div>
-          )}
-        </div>
-      </section>
-      <Latest now={now} />
-    </aside>
+    <section className="side">
+      <h2 className="side-h">
+        Main and crons
+        <Link to="/pipelines" className="r">
+          all pipelines
+        </Link>
+      </h2>
+      <div className="card" data-testid="side-heads">
+        {heads.length ? (
+          heads.map((h) => <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />)
+        ) : (
+          <div className="side-empty">{list ? 'No default branch has run yet.' : ' '}</div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -95,46 +77,5 @@ function HeadMini({ h, names, now }: { h: HeadView; names: ReadonlyMap<string, s
         )}
       </span>
     </div>
-  );
-}
-
-function Latest({ now }: { now: number }) {
-  // the user's repositories are read after the first paint: this column is not part of it
-  const ready = useAfterPaint();
-  const scope = useScope({ auto: ready });
-  const list = useInfiniteQuery({ ...q.pipelines({ repo: scope.repos }), enabled: ready && scope.repos.length > 0 });
-  const items = list.data?.pages[0]?.items.slice(0, LATEST) ?? [];
-  return (
-    <section className="side">
-      <h2 className="side-h">
-        Latest pipelines
-        <Link to="/pipelines" className="r">
-          all pipelines
-        </Link>
-      </h2>
-      <div className="card" data-testid="side-latest">
-        {items.length === 0 && <div className="side-empty"> </div>}
-        {items.map((p) => {
-          const [key, title] = splitTicket(p.title);
-          return (
-            <Link
-              key={p.id}
-              className="lt"
-              to="/r/$owner/$repo/p/$number"
-              params={{ ...repoParams(p.repo), number: String(p.number) }}
-            >
-              <Began run={p} now={now} />
-              <Glyph kind={kindOf(p.status)} size={14} label={p.status} />
-              <span className="n">#{p.number}</span>
-              <span className="x">
-                {key && <span className="i3">{key} </span>}
-                {title || p.commit.slice(0, 7)}
-              </span>
-              <Avatar login={p.author} src={p.author_avatar} size={20} />
-            </Link>
-          );
-        })}
-      </div>
-    </section>
   );
 }

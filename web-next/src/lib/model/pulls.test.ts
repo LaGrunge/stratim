@@ -14,29 +14,9 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Pipeline } from '../api/types';
-import { causeGroups, groupByBucket, headLine, nextMove, runWord, stopError } from './pulls';
-import { myMoves } from './moves';
+import { causeGroups, headLine, nextMove, runWord, stopError } from './pulls';
 import { pipe, pull } from '../testing';
 import { began, shortAge, shortAgo } from '../time';
-
-describe('groupByBucket', () => {
-  it('puts the buckets in their order and an unknown one last', () => {
-    const groups = groupByBucket([
-      pull(1, 'green'),
-      pull(2, 'mystery'),
-      pull(3, 'fix_ci'),
-      pull(4, 'running'),
-      pull(5, 'fix_ci'),
-    ]);
-    expect(groups.map((g) => g.bucket)).toEqual(['fix_ci', 'running', 'green', 'mystery']);
-    expect(groups[0]!.items.map((p) => p.number)).toEqual([3, 5]);
-    expect(groups[3]!.meta.title).toBe('mystery');
-  });
-
-  it('counts fix CI and rerun CI as the author’s moves', () => {
-    expect(myMoves([pull(1, 'fix_ci'), pull(2, 'rerun_ci'), pull(3, 'running'), pull(4, 'green')])).toBe(2);
-  });
-});
 
 describe('nextMove', () => {
   const step = (cause = true) => ({

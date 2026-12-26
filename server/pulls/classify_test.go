@@ -270,8 +270,33 @@ func TestReviewsUnsupported(t *testing.T) {
 		v := classifyAt(f, now)
 		assert.Equal(t, tt.want, v.Group, name)
 		assert.Empty(t, v.Tasks, name)
-		assert.Empty(t, v.Orphan, name)
+		want := model.PullOrphan("")
+		if v.Group == model.PullGroupDNM {
+			want = model.PullOrphanParked // nobody falls asleep there
+		}
+		assert.Equal(t, want, v.Orphan, name)
 		assert.Zero(t, v.FlipAt, name)
+	}
+}
+
+// What only the author can end is nobody's move where they never will.
+func TestNobodyEndsIt(t *testing.T) {
+	t.Parallel()
+	for reviews, groups := range map[model.PullReviews][]model.PullGroup{
+		ReviewsRead: {model.PullGroupDNM}, ReviewsUnread: {model.PullGroupDNM},
+		ReviewsUnsupported: {model.PullGroupDNM, model.PullGroupCIOnly},
+	} {
+		for _, group := range groups {
+			f := inReview()
+			f.Reviews, f.DNM = reviews, group == model.PullGroupDNM
+			f.AuthorBot = true
+			v := classifyAt(f, now)
+			assert.Equal(t, []any{group, model.PullOrphanBotAuthor}, []any{v.Group, v.Orphan}, reviews)
+			f.Author, f.AuthorBot = "", false
+			assert.Equal(t, model.PullOrphanNoAuthor, classifyAt(f, now).Orphan, "%s %s", reviews, group)
+			f.Author = "author"
+			assert.Equal(t, reviews == ReviewsUnsupported && f.DNM, classifyAt(f, now).Orphan == model.PullOrphanParked, "%s %s", reviews, group)
+		}
 	}
 }
 

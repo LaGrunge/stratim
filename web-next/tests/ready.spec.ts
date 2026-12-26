@@ -54,17 +54,18 @@ for (const size of SIZES)
     const judged = await judge(page);
     for (const at of ['/', '/pulls']) {
       await page.goto(at);
-      const ready = page.getByTestId('ready');
+      // Actions has the move, the list how it stands
+      const ready = at === '/' ? page.locator('.mv-good') : page.getByTestId('ready');
       await expect(ready).toHaveCount(1);
-      await expect(ready).toHaveText('Ready to merge');
+      await expect(ready).toHaveText(at === '/' ? /^Merge/ : 'Ready to merge');
       await expect(ready).toHaveAttribute('title', /No review is required/);
       const row = page.getByTestId('pull-' + judged[0]);
-      await expect(row.getByTestId('ready')).toBeVisible();
+      await expect(row.locator('.mv-good, [data-testid=ready]')).toBeVisible();
       // whole, on one line and in its row
       await ready.scrollIntoViewIfNeeded();
       const fits = await ready.evaluate((e) => {
         const text = document.createRange();
-        text.selectNodeContents(e);
+        text.selectNodeContents(e.firstChild!); // on Actions words for a screen reader follow
         const is = text.getBoundingClientRect();
         const row = e.closest('[data-pull]')!.getBoundingClientRect();
         const lines = new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size;
@@ -78,7 +79,7 @@ for (const size of SIZES)
 test('what is ready counts as a move of yours', async ({ page }) => {
   await judge(page);
   await page.goto('/');
-  await expect(page.getByTestId('ready')).toHaveCount(1);
+  await expect(page.locator('.mv-good')).toHaveCount(1);
   // two failed, one stopped, one ready, one to approve
   await expect(page.locator('.act-hd p')).toContainText('5 moves are yours');
   await expect(page.locator('.rail nav .n.mine')).toHaveText('5');

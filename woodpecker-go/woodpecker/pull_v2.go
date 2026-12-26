@@ -145,8 +145,14 @@ type PullList struct {
 	Items  []PullView `json:"items"`
 	Counts PullCounts `json:"counts"`
 	// Moves are the pull requests in which the user has something to do.
-	Moves  int         `json:"moves"`
-	Errors []RepoError `json:"errors,omitempty"`
+	Moves int `json:"moves"`
+	// Nobody are those nobody will move.
+	Nobody int `json:"nobody,omitempty"`
+	// ReviewsUnread and ReviewsUnsupported are how many have reviews that are
+	// not read yet, or that the forge does not tell of.
+	ReviewsUnread      int         `json:"reviews_unread,omitempty"`
+	ReviewsUnsupported int         `json:"reviews_unsupported,omitempty"`
+	Errors             []RepoError `json:"errors,omitempty"`
 	// ReviewersSilentAfterS is how long, in seconds, reviewers may be silent
 	// before the group is reviewers_silent.
 	ReviewersSilentAfterS int64 `json:"reviewers_silent_after_s"`

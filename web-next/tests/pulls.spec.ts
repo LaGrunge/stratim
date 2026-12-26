@@ -64,7 +64,7 @@ test('lists everybody’s, in the server’s order, with the counts of the state
   expect(counts.slice(1).reduce((n, c) => n + Number(c), 0)).toBe(10);
   // the rail counts them, and the user's moves among them with what is to approve
   await expect(page.locator('.rail nav a.on')).toContainText('Pull requests10');
-  await expect(page.locator('.rail nav .n.mine')).toHaveText('4');
+  await expect(page.locator('.rail nav .n.mine')).toHaveText('5');
   await page.waitForTimeout(300);
   expect(lists).toEqual(['']);
 });
@@ -76,7 +76,7 @@ test('the rail tells how many are open on another page without asking for the li
   });
   await page.goto('/main');
   await expect(page.locator('.rail nav a', { hasText: 'Pull requests' }).locator('.n')).toHaveText('10');
-  expect(lists).toEqual(['?author=LaGrunge']);
+  expect(lists).toEqual(['?person=LaGrunge']);
 });
 
 test('a tab, a menu and the search filter the list; the URL has them all, and back undoes them', async ({ page }) => {

@@ -17,7 +17,7 @@ import { useRouterState } from '@tanstack/react-router';
 import { pullsAt, q } from '../../lib/api/client';
 import { useAfterPaint, useMe } from '../../lib/hooks';
 import { isTrouble } from '../../lib/model/kind';
-import { myMoves } from '../../lib/model/moves';
+import { countMoves } from '../../lib/model/moves';
 import { loadSnapshot } from '../../lib/snapshot';
 import { useChosenScope } from '../../lib/prefs';
 
@@ -44,7 +44,7 @@ export function useRailCounts(): RailCounts {
     select: (s) => s.matches.some((m) => m.routeId === '/pulls' || m.routeId === '/team'),
   });
   const mine = useQuery({
-    ...q.pulls({ repo, author: me ?? '' }),
+    ...q.pulls({ repo, person: me ?? '' }),
     enabled: ready && me !== undefined && !onPulls,
     retry: false,
   });
@@ -53,9 +53,7 @@ export function useRailCounts(): RailCounts {
   const approvals = useQuery({ ...q.approvals(repo), enabled: ready, retry: false });
   const newest = pullsAt(all) > pullsAt(mine) ? all.data : (mine.data ?? all.data);
   return {
-    // none while a part of it is not known
-    moves:
-      newest && me && approvals.data ? myMoves(newest.items.filter((p) => p.author === me)) + approvals.data.total : 0,
+    moves: (me && countMoves(newest, heads.data, approvals.data)) || 0,
     open: newest?.counts.total ?? 0,
     red: heads.data ? heads.data.items.filter(isTrouble).length : 0,
   };

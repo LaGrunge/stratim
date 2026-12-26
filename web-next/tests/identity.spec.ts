@@ -96,11 +96,9 @@ test.describe('a row begins with what the screen is about', () => {
     expect((await box(move)).x + (await box(move)).width).toBeLessThan((await box(row.locator('> .g'))).x);
     // of what it is a move: the title comes after it
     await expect(move).toHaveAccessibleDescription(/for outer joins/);
-    // a word in place of a button stands where the text of a button would begin, and opens the row
-    const word = page.getByTestId('pull-3315').getByText('CI running');
-    expect(await inkLeft(word)).toBeCloseTo((await box(move)).x + 14, 0);
-    await word.click();
-    await expect(page).toHaveURL(new RegExp(REPO + '/pull/3315$'));
+    // the row opens it wherever it is clicked
+    await row.locator('> .g').click();
+    await expect(page).toHaveURL(new RegExp(REPO + '/pull/3312$'));
   });
 
   test('Pull requests: the person, for how long it is so, then the state', async ({ page }) => {
@@ -172,8 +170,6 @@ test.describe('a row begins with what the screen is about', () => {
     const first = async (row: Locator) => {
       await expect(row.locator('> :first-child')).toHaveText(/^(\d\d:\d\d|\d+[mhd]|now)$/);
     };
-    await page.goto('/');
-    await first(page.getByTestId('side-latest').locator('.lt').first());
     await page.goto(REPO + '/p/4518');
     await first(page.getByTestId('run-4518'));
     await first(page.getByTestId('run-4502'));
@@ -249,12 +245,11 @@ test.describe('Tab goes as the eye does', () => {
       seen.push(await focused(page));
     }
     expect(seen.map((f) => f.row)).toEqual(['pull-33', 'pull-33', 'pull-3312', 'pull-3312']);
-    expect(seen[0]!.name).toBe('Open cause');
+    expect(seen[0]!.name).toBe('Fix CI');
     expect(seen[1]!.name).toContain('replay from the cursor');
-    expect(seen[2]!.name).toBe('Open cause');
+    expect(seen[2]!.name).toBe('Fix CI');
     expect(seen[1]!.x).toBeGreaterThan(seen[0]!.x);
-    // the keys of the list do what they did, the one to approve first
-    await page.keyboard.press('j');
+    // the keys of the list do what they did
     await page.keyboard.press('j');
     await page.keyboard.press('j');
     await expect(page.getByTestId('pull-3312')).toHaveAttribute('aria-current', 'true');
@@ -426,7 +421,7 @@ test('until the answer is in, bars stand where the rows will begin', async ({ pa
     // another scope is asked for on the page as it stands
     await page.locator('button.scope').click();
     await page.getByRole('menuitemcheckbox', { name: /mariadb-columnstore-engine/ }).click();
-    const bar = page.locator('.sk i').first();
+    const bar = page.locator('.sk i:not(.bk i)').first();
     await expect(bar, s.name).toBeVisible();
     expect((await box(bar)).x, s.name).toBeCloseTo(place.x, 0);
     go();
@@ -598,7 +593,7 @@ test('the items of the narrow rail are named with their counts', async ({ page }
   const names = () => page.locator('.rail nav a').evaluateAll((all) => all.map((a) => a.getAttribute('aria-label')));
   await expect
     .poll(names)
-    .toEqual(['Actions 4', 'Pull requests 10', 'Main 1', 'Pipelines', 'Flakes', 'Stats', 'Team', 'Settings']);
+    .toEqual(['Actions 5', 'Pull requests 10', 'Main 1', 'Pipelines', 'Flakes', 'Stats', 'Team', 'Settings']);
   for (const name of (await names()) as string[])
     await expect(page.getByRole('link', { name, exact: true })).toHaveCount(1);
 });

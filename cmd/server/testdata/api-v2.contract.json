@@ -8001,7 +8001,16 @@
         "moves": {
           "type": "integer"
         },
+        "nobody": {
+          "type": "integer"
+        },
         "reviewers_silent_after_s": {
+          "type": "integer"
+        },
+        "reviews_unread": {
+          "type": "integer"
+        },
+        "reviews_unsupported": {
           "type": "integer"
         }
       }

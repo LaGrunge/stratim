@@ -31,8 +31,10 @@ import { DEFAULT_BRANCHES, FAILED, iso, seconds, time, type View } from './pulls
 /** What the heads tell: how each row stands is told by its name. */
 export type HeadsMode = 'whole' | 'green' | 'red' | 'cron' | 'missed' | 'spent' | 'once' | 'waits' | 'held' | 'both';
 let headsMode: HeadsMode = 'whole';
-export function setHeads(mode: HeadsMode) {
+let brokenBy: string | undefined;
+export function setHeads(mode: HeadsMode, owner?: string) {
   headsMode = mode;
+  brokenBy = owner;
 }
 
 /** The crons of the fixture repositories: their runs are the cron pipelines with this title. */
@@ -168,10 +170,12 @@ export function headList(
 }
 
 /** With how many are the user's to repair. */
-export const withMoves = (list: Omit<HeadList, 'moves'>): HeadList => ({
-  ...list,
-  moves: list.items.filter((h) => h.break?.owner === ME).length,
-});
+export function withMoves(list: Omit<HeadList, 'moves'>): HeadList {
+  const items = !brokenBy
+    ? list.items
+    : list.items.map((h) => (h.break ? { ...h, break: { ...h.break, owner: brokenBy! } } : h));
+  return { ...list, items, moves: items.filter((h) => h.break?.owner === ME).length };
+}
 
 /** GET /api/v2/repos/state, of the heads and the pull requests of the fixture. */
 export function repoStates(heads: HeadView[], pulls: PullView[]): { items: RepoState[] } {

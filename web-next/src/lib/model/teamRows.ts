@@ -19,6 +19,7 @@ import { count } from '../format';
 import {
   countOf,
   groupWaits,
+  idOf,
   isBase,
   phrase,
   waitsByPull,
@@ -40,21 +41,6 @@ export function whatOf(waits: readonly Wait[]): string {
   return what.length === 1 && what[0] === 'answer' ? `${n} answers` : count(n, 'PR');
 }
 
-const TO: Record<string, string> = {
-  review: 'to review',
-  're-review': 'to review again',
-  answer: 'to answer',
-  'fix the base': 'to fix the base',
-  move: 'to move it',
-};
-
-/** Who is to do what about one pull request, each thing once with everybody it is waited for of. */
-export function tasksOf(waits: readonly Wait[]): { to: string; who: Person[] }[] {
-  const by = new Map<string, Set<Person>>();
-  for (const { on, what } of waits) if (on) by.set(what, (by.get(what) ?? new Set()).add(on));
-  return [...by].map(([what, who]) => ({ to: TO[what] ?? what, who: [...who] }));
-}
-
 /** Those they wait for, as a row tells them; what waits for nothing is told in the details only. */
 export const waitedFor = (p: Person): WaitGroup[] => groupWaits(p.waits.filter((w) => w.kind !== 'rest'));
 
@@ -71,8 +57,6 @@ export function moveLines(moves: readonly Move[]): { moves: Move[]; words: strin
   if (lines.length > 2) lines = [lines[0]!, [...fix, ...rest]];
   return lines.map((x) => ({ moves: x, words: mixed(x) }));
 }
-
-export const idOf = (p: PullView) => `${p.repo}#${p.number}`;
 
 /** So many lines of a side are shown until all are asked for. */
 export const MANY = 20;

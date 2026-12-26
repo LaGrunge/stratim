@@ -17,8 +17,6 @@
 import { Link } from '@tanstack/react-router';
 import { useId, type ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
-import { count } from '../../lib/format';
-import { firstCause } from '../../lib/model/firstCause';
 import {
   nobodyWhy,
   oldest,
@@ -28,13 +26,16 @@ import {
   type Move,
   type Person,
   type Wait,
+  tasksOf,
 } from '../../lib/model/team';
-import { linesOf, MANY, tasksOf } from '../../lib/model/teamRows';
+import { linesOf, MANY } from '../../lib/model/teamRows';
 import { Glyph, Icon } from '../glyphs';
 import { pullLink } from '../../lib/links';
+import { Names, useTold } from '../Names';
+import { Cause, OfMove, owing, why } from '../OfMove';
 import { openRow, PullTitle } from '../PullTitle';
 import { RepoTag } from '../RepoTag';
-import { Age, BOTS, Names, useLate, useTold, type ViewProps } from './parts';
+import { Age, BOTS, useLate, type ViewProps } from './parts';
 import './Details.css';
 
 function Line({
@@ -84,64 +85,6 @@ function Line({
   );
 }
 
-/** Why CI failed, when that is what to do about it. */
-function Cause({ p }: { p: PullView }) {
-  const first = p.head && firstCause(p.head);
-  if (!first?.cause) return null;
-  return (
-    <>
-      <Glyph kind="cause" size={11} />
-      <b className="cl">{first.step.name}</b>
-      <span className="why">{first.cause.title}</span>
-    </>
-  );
-}
-
-const why = (text: string) => <span className="why">{text}</span>;
-const owing = (p: PullView) => (p.reviewers ?? []).filter((r) => r.task && !r.team).map((r) => r.login);
-
-function OfMove({ m, who }: { m: Move; who: Person }) {
-  const { p } = m;
-  if (m.slot === 'review') {
-    const others = owing(p).filter((l) => personKey(l) !== who.key);
-    return (
-      <>
-        {p.author_bot || !p.author ? (
-          why(p.author ? `opened by ${p.author}` : 'its author has no account any more')
-        ) : (
-          <>
-            <Names logins={[p.author]} />
-            {why('waits')}
-          </>
-        )}
-        {others.length > 0 && (
-          <span className="ot">
-            asked too: <Names logins={others} />
-          </span>
-        )}
-      </>
-    );
-  }
-  if (p.mover_role === 'main_owner')
-    return why(`${p.target_branch || 'its base branch'} is red, and this waits for it`);
-  if (m.slot === 'fix' && p.head?.failed_steps?.some((s) => s.cause)) return <Cause p={p} />;
-  if (p.group === 'awaiting_author' && p.unanswered?.length)
-    return (
-      <>
-        <Names logins={p.unanswered.map((r) => r.login ?? '')} />
-        {why(p.threads_open ? `asked · ${count(p.threads_open, 'open thread')}` : 'asked')}
-      </>
-    );
-  if (p.group === 'reviewers_silent')
-    return (
-      <>
-        <Names logins={owing(p)} />
-        {why('did not answer')}
-      </>
-    );
-  return why(whyOf(p));
-}
-
 function OfWaits({ waits }: { waits: Wait[] }) {
   const { p, kind } = waits[0]!;
   const tasks = tasksOf(waits);
@@ -164,6 +107,7 @@ function OfWaits({ waits }: { waits: Wait[] }) {
   if (kind === 'admin') return why('an admin of the repository, to approve the run');
   if (kind === 'nobody') return why(nobodyWhy(p));
   if (kind === 'unread') return why(p.group ? 'its reviews are not read yet' : 'not known yet');
+  // not parked for good: its author is asked about it after two weeks
   return why(
     p.group === 'dnm' ? 'its title says not to merge it' : 'nothing CI knows of: its reviews are not told here',
   );

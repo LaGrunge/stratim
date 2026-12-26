@@ -1189,7 +1189,7 @@ for (const fork of [false, true])
     await page.goto('/');
     const run = page.getByTestId('run-ci');
     if (fork) {
-      await expect(page.getByText('Waits for a push')).toBeVisible();
+      await expect(page.getByTestId('pull-3301').getByRole('link', { name: /^Push/ })).toBeVisible();
       await expect(run).toHaveCount(0);
     } else await expect(run).toHaveAttribute('href', new RegExp(`${RUN}\\?branch=feat/mcol-5401`));
   });

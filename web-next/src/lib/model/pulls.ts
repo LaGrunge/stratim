@@ -15,36 +15,11 @@
 // Open pull requests as Actions v0 and the PR page show them: the buckets of
 // CI (the server decides them; this orders and names them), the next moves,
 // and the causes of the failed steps.
-import { type Bucket, type Cause, type Pipeline, type PullView, type Step } from '../api/types';
-import { BUCKETS } from './pullsSearch';
+import { type Cause, type Pipeline, type PullView, type Step } from '../api/types';
 import { KIND_WORD } from './words';
 import { kindOf, runsStill } from './kind';
-import { BUCKET_META, type BucketMeta } from './moves';
 import { firstCause } from './firstCause';
 import { isReady, READY } from './ready';
-
-/** How a move is coloured (UI-DECISIONS §4): fix = fail, review = accent, merge = ok, waiting = idle. */
-export interface BucketGroup {
-  bucket: Bucket | string;
-  meta: BucketMeta;
-  items: PullView[];
-}
-
-/** The pull requests by bucket, in the buckets' order; a bucket this client does not know goes last. */
-export function groupByBucket(items: readonly PullView[]): BucketGroup[] {
-  const by = new Map<string, PullView[]>();
-  for (const p of items) {
-    const list = by.get(p.bucket);
-    if (list) list.push(p);
-    else by.set(p.bucket, [p]);
-  }
-  const known = BUCKETS.filter((b) => by.has(b)).map((b) => ({ bucket: b, meta: BUCKET_META[b], items: by.get(b)! }));
-  const other = [...by.keys()]
-    .filter((b) => !(BUCKETS as readonly string[]).includes(b))
-    .sort()
-    .map((b) => ({ bucket: b, meta: { title: b, tone: 'idle' as const, mine: false }, items: by.get(b)! }));
-  return [...known, ...other];
-}
 
 /** The next move of a row: what its button says, or the text in its place. */
 export type NextMove =

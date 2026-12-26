@@ -242,6 +242,6 @@ test.describe('the icon and the pictures of people', () => {
     await page.goto(P4518);
     await expect(page.getByTestId('pipeline-header').getByTestId('avatar')).toBeVisible();
     await page.goto('/');
-    await expect(page.getByTestId('pull-3312').getByTestId('avatar')).toBeVisible();
+    await expect(page.locator('.act .pr').getByTestId('avatar').first()).toBeVisible();
   });
 });

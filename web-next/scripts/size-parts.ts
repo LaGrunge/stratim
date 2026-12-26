@@ -39,11 +39,12 @@ export interface Budget {
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
   [ENTRY]: { name: 'every page', js: 127.2, css: 5.95 },
-  routes: { name: 'Actions', js: 18.4, css: 1.9 },
+  routes: { name: 'Actions', js: 24.4, css: 2.35 },
+  ListNotes: { name: 'what is missing on Actions', js: 2.6, css: 0.3, within: 'routes' },
   pulls: { name: 'Pull requests', js: 29.45, css: 3.4 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 12.7, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
-  pipelines: { name: 'Pipelines', js: 24, css: 2.2 },
+  pipelines: { name: 'Pipelines', js: 24.05, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 66.1, css: 7.7 },
   _settings: { name: 'the list of places in the settings', js: 17.1, css: 1.2 },
   '_settings.r._owner._repo.settings.crons': {
@@ -90,7 +91,7 @@ export const BUDGETS: Record<string, Budget> = {
   TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },
   'r._owner._repo.run': { name: 'the form that starts a pipeline', js: 18.6, css: 1.74 },
   Branches: { name: 'the branches to choose of', js: 1.12, within: 'r._owner._repo.run' },
-  team: { name: 'Team', js: 21.6, css: 4.3 },
+  team: { name: 'Team', js: 22.6, css: 4.5 },
   Files: { name: 'the files of a pipeline', js: 6.75, css: 1.55, within: 'r._owner._repo.p._number' },
   TextFile: { name: 'a text file of an output', js: 4.15, css: 1.2, within: 'Files' },
   Config: { name: 'the config of a pipeline', js: 2.4, css: 2, within: 'r._owner._repo.p._number' },
@@ -175,7 +176,7 @@ export const BUDGETS: Record<string, Budget> = {
  */
 export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   ShellPhone: { name: 'every page', css: 2.55 },
-  ActionsPhone: { name: 'Actions', css: 0.7 },
+  ActionsPhone: { name: 'Actions', css: 0.73 },
   PullsPhone: { name: 'Pull requests', css: 1.25 },
   MainPhone: { name: 'Main', css: 0.82 },
   RunPhone: { name: 'the form that starts a pipeline', css: 0.7 },

@@ -30,7 +30,7 @@ import type {
 } from '../src/lib/api/types.ts';
 import { REPO, ticketsOf } from './data.ts';
 import { STR_REPO } from './history.ts';
-import { movesIn, withTurn } from './team.ts';
+import { askedFor, toldOf, withTurn } from './team.ts';
 
 /** What the forge says of an open pull request; the rest comes from its newest pipeline. */
 interface ForgePull {
@@ -347,6 +347,7 @@ export function pullList(
   now: number,
   eventId: number,
   numbers: readonly number[] = [],
+  person = '',
 ): PullList {
   const every = OPEN.filter((f) => repos.has(f.repo) && !ended.has(f.number)).map((f) =>
     withTurn(pullView(all, f, view)),
@@ -355,9 +356,9 @@ export function pullList(
   const counts = { fix_ci: 0, rerun_ci: 0, approve: 0, running: 0, green: 0, total: every.length };
   for (const p of every) counts[p.bucket as keyof typeof counts]++;
   const items = every
-    .filter((p) => (!author || p.author === author) && (!numbers.length || numbers.includes(p.number)))
+    .filter((p) => askedFor(author, person)(p) && (!numbers.length || numbers.includes(p.number)))
     .sort((a, b) => ORDER.indexOf(a.bucket) - ORDER.indexOf(b.bucket) || time(a.since) - time(b.since));
-  return { items, counts, moves: movesIn(every), event_id: eventId };
+  return { items, counts, ...toldOf(every), event_id: eventId };
 }
 
 export function seconds(from: string | undefined, to: string | undefined): number | undefined {

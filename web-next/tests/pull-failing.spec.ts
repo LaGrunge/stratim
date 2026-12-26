@@ -90,8 +90,8 @@ for (const width of [1440, 1100, 820, 390, 360])
       await expect(row).not.toContainText('failed already');
       if (at === '/') await expect(row.getByTestId('open-cause')).toBeVisible();
       expect(await cut(run)).toBe(false);
-      // one line, as the rows beside it have; on a phone all of it
-      if (width < 700) expect(await cut(why)).toBe(false);
+      // one line, as the rows beside it have; on a phone the list has room for all of it
+      if (width < 700 && at !== '/') expect(await cut(why)).toBe(false);
       else expect((await why.boundingBox())!.height).toBeLessThan(26);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     });

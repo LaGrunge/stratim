@@ -66,25 +66,20 @@ test.describe('Actions', () => {
     const api = await apiBefore(page, commit);
     console.log('  requests:', api.join(', '));
     expect(api[0]).toBe('/api/v2/whoami');
-    expect(api.slice(1).sort()).toEqual(['/api/v2/approvals', '/api/v2/heads', '/api/v2/pulls?author=LaGrunge']);
+    expect(api.slice(1).sort()).toEqual(['/api/v2/approvals', '/api/v2/heads', '/api/v2/pulls?person=LaGrunge']);
   });
 
-  test('buckets in order, with the cause under a red row and the counts below', async ({ page }) => {
+  test('groups in order, with the cause under a red row and the counts below', async ({ page }) => {
     await page.goto('/');
-    const sections = page.locator('[data-bucket]');
-    await expect(sections.first()).toHaveAttribute('data-bucket', 'held');
-    expect(await sections.evaluateAll((s) => s.map((x) => x.getAttribute('data-bucket')))).toEqual([
-      'held',
-      'fix_ci',
-      'rerun_ci',
-      'running',
-      'green',
-    ]);
-    await expect(page.getByTestId('pull-3312')).toContainText('rocky9-amd64 › unit-tests');
-    await expect(page.getByTestId('pull-3312')).toContainText('try 2');
+    const sections = page.locator('[data-group]');
+    await expect(sections.first()).toHaveAttribute('data-group', 'mine');
+    await expect(sections.last()).toHaveAttribute('data-group', 'others');
+    await expect(sections).toHaveCount(2);
+    await expect(page.getByTestId('pull-3312')).toContainText(/gtest:?.*OuterNullable failed/);
+    await expect(page.getByTestId('pull-3312').locator('.s')).toHaveAttribute('title', /^rocky9-amd64 › unit-tests/);
     await expect(page.getByTestId('actions-foot')).toContainText('10 open PRs');
     // the rail counts the moves and the red heads
-    await expect(page.locator('.rail nav .n.mine')).toHaveText('4');
+    await expect(page.locator('.rail nav .n.mine')).toHaveText('5');
     await expect(page.locator('.rail nav .n.alert')).toHaveText('1');
     await expect(page.getByTestId('side-heads')).toContainText('red once, #4517');
   });
@@ -92,17 +87,13 @@ test.describe('Actions', () => {
   test('j/k move, Enter opens the pull request, c opens the cause', async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('pull-3312').waitFor();
-    await page.locator('[data-bucket="held"]').waitFor();
-    // the first is the one to approve
-    for (let i = 0; i < 3; i++) await page.keyboard.press('j');
+    for (let i = 0; i < 2; i++) await page.keyboard.press('j');
     await expect(page.locator('.pr.sel')).toHaveAttribute('data-testid', 'pull-3312');
     await page.keyboard.press('c');
     await expect(page).toHaveURL(new RegExp(`${REPO}/p/4518\\?step=\\d+`));
     await page.goto('/');
     await page.getByTestId('pull-3312').waitFor();
-    await page.locator('[data-bucket="held"]').waitFor();
-    // the first is the one to approve
-    for (let i = 0; i < 3; i++) await page.keyboard.press('j');
+    for (let i = 0; i < 2; i++) await page.keyboard.press('j');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp(`${REPO}/pull/3312$`));
     await expect(page.getByTestId('matrix')).toBeVisible();
@@ -113,7 +104,6 @@ test.describe('Actions', () => {
     await page.getByTestId('heads').waitFor();
     await page.locator('.rail nav a', { hasText: 'Actions' }).click();
     await page.getByTestId('pull-3312').waitFor();
-    await page.locator('[data-bucket="held"]').waitFor();
     for (let i = 0; i < 2; i++) await page.keyboard.press('j');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/pull\/\d+$/);
@@ -167,9 +157,8 @@ test.describe('Actions', () => {
   test('r restarts the row under the cursor: a stopped run whole', async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('pull-3301').waitFor();
-    await page.locator('[data-bucket="held"]').waitFor();
-    // #3301 is the fourth row: one is to approve, Fix CI has two
-    for (let i = 0; i < 4; i++) await page.keyboard.press('j');
+    // #3301 is the third row: Fix CI has two
+    for (let i = 0; i < 3; i++) await page.keyboard.press('j');
     await expect(page.locator('.pr.sel')).toHaveAttribute('data-testid', 'pull-3301');
     const post = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/restart'));
     await page.keyboard.press('r');
@@ -177,7 +166,9 @@ test.describe('Actions', () => {
     expect(req.headers()['idempotency-key']).toBeTruthy();
     // #3301 was stopped, not failed: all of it runs again
     expect(req.postDataJSON()).toMatchObject({ failed_only: false });
-    await expect(page.getByTestId('pull-3301').getByTestId('restarted')).toBeVisible();
+    // it waits for CI now
+    await expect(page.getByTestId('waits-for').locator('.wl', { hasText: '#3301' })).toBeVisible();
+    await expect(page.getByTestId('pull-3301')).toHaveCount(0);
   });
 });
 
@@ -398,7 +389,7 @@ test('the filters of Pipelines stay on the page, and on one line where there is 
   }
 });
 
-test('Actions: the avatars are round, a long name of a cron keeps off its state', async ({ page }) => {
+test('Actions: a long name of a cron keeps off its state', async ({ page }) => {
   for (const [width, name] of [1280, 1440].flatMap((w) =>
     ['pr-ubuntu26.04-11.8/nightly', LONG_NAME].map((n) => [w, n] as const),
   )) {
@@ -406,15 +397,7 @@ test('Actions: the avatars are round, a long name of a cron keeps off its state'
     await longCron(page, name);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.locator('.side .lt .av').first().waitFor();
     await page.getByTestId('side-heads').getByText(name).waitFor();
-    const sizes = await page.locator('.side .lt .av').evaluateAll((l) =>
-      l.map((e) => {
-        const { width, height } = e.getBoundingClientRect();
-        return `${width}x${height}`;
-      }),
-    );
-    expect(new Set(sizes)).toEqual(new Set(['20x20']));
     const row = page.getByTestId('side-heads').locator('.br', { hasText: name });
     // the name, and what is said after it
     const text = Math.max(await textRight(row.locator('.nm')), await right(row.locator('.nm .c')));

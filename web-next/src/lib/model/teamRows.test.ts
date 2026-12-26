@@ -14,8 +14,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { PullView } from '../api/types';
-import { groupWaits, teamOf } from './team';
-import { linesOf, mixed, moveLines, tasksOf, waitedFor, whatOf } from './teamRows';
+import { groupWaits, teamOf, tasksOf } from './team';
+import { linesOf, mixed, moveLines, waitedFor, whatOf } from './teamRows';
 
 const pull = (number: number, author: string, group: string, extra: Partial<PullView> = {}): PullView => ({
   repo: 'o/r',

@@ -21,41 +21,40 @@ test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset');
 });
 
-const section = (page: Page) => page.locator('[data-bucket="held"]');
+const section = (page: Page) => page.locator('[data-group="others"]');
 const moves = (page: Page) => page.locator('.act-hd p');
 
-test('what is to approve is first, with why and since when, and goes once decided', async ({ page, context }) => {
+test('what is to approve is told with why and since when, and goes once decided', async ({ page, context }) => {
   await page.goto('/');
-  await expect(page.locator('.act-l [data-bucket]').first()).toHaveAttribute('data-bucket', 'held');
-  await expect(section(page)).toContainText('To approve');
+  await expect(section(page)).toContainText('Others wait for you');
   await expect(section(page).locator('.id')).toHaveText('col#3318');
-  await expect(section(page).locator('.s')).toHaveText('by anna · from a fork');
-  await expect(section(page).locator('.cks')).toContainText('pipeline #4524');
+  await expect(section(page).locator('.s')).toHaveText(/anna\s*from a fork/);
   await expect(page.getByTestId('actions-foot')).toContainText('10 open PRs');
   await expect(page.getByTestId('actions-foot')).not.toContainText('to approve');
   await expect(section(page).locator('.age')).toHaveText('2m');
-  await expect(moves(page)).toContainText('4 moves are yours');
-  await expect(page.locator('.rail nav .n.mine')).toHaveText('4');
-  const review = section(page).getByRole('link', { name: 'Review' });
+  await expect(moves(page)).toContainText('5 moves are yours');
+  await expect(page.locator('.rail nav .n.mine')).toHaveText('5');
+  const review = section(page).getByRole('link', { name: 'Approve the run' });
   await expect(review).toHaveAttribute('href', new RegExp(`${HELD}$`));
 
   const other = await context.newPage();
   await other.goto(`/r/${HELD}`);
   await other.getByTestId('approve').click();
   await expect(section(page)).toHaveCount(0, { timeout: 8000 });
-  await expect(moves(page)).toContainText('3 moves are yours');
+  await expect(moves(page)).toContainText('4 moves are yours');
 });
 
-test('the keys go through it to the pull requests', async ({ page }) => {
+test('the keys go through the pull requests to it', async ({ page }) => {
   await page.goto('/');
   await expect(section(page)).toBeVisible();
-  await expect(page.locator('.act-l [data-bucket]:not([data-bucket="held"]) .pr').first()).toBeVisible();
+  const own = page.locator('[data-group="mine"] .pr');
+  await expect(own).toHaveCount(4);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('j');
+  await expect(own.last()).toHaveAttribute('aria-current', 'true');
+  await expect(section(page).locator('.sel')).toHaveCount(0);
   await page.keyboard.press('j');
   await expect(section(page).locator('.sel')).toHaveCount(1);
-  await page.keyboard.press('j');
-  await expect(section(page).locator('.sel')).toHaveCount(0);
   await expect(page.locator('.act-l .pr.sel')).toHaveCount(1);
-  await page.keyboard.press('k');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`${HELD}$`));
 });
@@ -63,10 +62,10 @@ test('the keys go through it to the pull requests', async ({ page }) => {
 test('one who may not push has none; where that is not known it is told', async ({ page }) => {
   await page.request.post('/__fixture/rights?mode=pull');
   await page.goto('/');
-  await expect(page.locator('.act-l [data-bucket]').first()).toBeVisible();
+  await expect(page.locator('[data-group="mine"]')).toBeVisible();
   await expect(section(page)).toHaveCount(0);
   await expect(page.getByTestId('approvals-asking')).toHaveCount(0);
-  await expect(moves(page)).toContainText('3 moves are yours');
+  await expect(moves(page)).toContainText('4 moves are yours');
   await page.request.post('/__fixture/rights?mode=away');
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
@@ -78,9 +77,9 @@ test('one who may not push has none; where that is not known it is told', async 
 for (const width of [390, 360])
   test.describe(`a phone of ${width} px`, () => {
     test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
-    test('it is first there too, and fits', async ({ page }) => {
+    test('it is there too, and fits', async ({ page }) => {
       await page.goto('/');
-      const review = section(page).getByRole('link', { name: 'Review' });
+      const review = section(page).getByRole('link', { name: 'Approve the run' });
       expect((await review.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await review.tap();
@@ -105,7 +104,7 @@ async function many(page: Page, count: number, total = count) {
 async function noPulls(page: Page) {
   await page.route('**/api/v2/pulls?*', async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...((await response.json()) as object), items: [] } });
+    await route.fulfill({ response, json: { ...((await response.json()) as object), items: [], moves: 0 } });
   });
 }
 
@@ -124,7 +123,7 @@ test('while it is not known what waits nothing is said of it; not read, that is 
   const pulls = page.waitForResponse('**/api/v2/pulls?*');
   await page.goto('/');
   await pulls;
-  await expect(page.locator('.act-l .sk')).toBeVisible();
+  await expect(page.locator('.act-l .sk').first()).toBeVisible();
   await expect(page.locator('.act')).not.toContainText(NOTHING);
   answer();
   const unread = page.getByRole('alert');
@@ -154,13 +153,12 @@ test('with nothing to approve and no pull requests nothing is waiting', async ({
 test('ten of many are shown, the rest once asked for, and it is told that there are more', async ({ page }) => {
   await many(page, 100, 105);
   await page.goto('/');
-  await expect(section(page).locator('.bk')).toContainText('105waiting for you, longest first');
-  await expect(moves(page)).toContainText('108 moves are yours');
+  await expect(section(page).locator('.bk')).toContainText('105the longest first');
+  await expect(moves(page)).toContainText('109 moves are yours');
   await expect(section(page).locator('.pr')).toHaveCount(10);
-  // the keys go on to the pull requests, not through what is not shown
-  for (let i = 0; i < 11; i++) await page.keyboard.press('j');
-  await expect(page.locator('.act-l .pr.sel')).toHaveCount(1);
-  await expect(section(page).locator('.pr.sel')).toHaveCount(0);
+  // the keys end at the last that is shown
+  for (let i = 0; i < 16; i++) await page.keyboard.press('j');
+  await expect(section(page).locator('.pr').last()).toHaveAttribute('aria-current', 'true');
   await section(page).getByRole('button', { name: 'Show 90 more' }).press('Enter');
   await expect(section(page).locator('.pr')).toHaveCount(100);
   await expect(section(page)).toContainText('5 more, shown as these are decided');
@@ -226,9 +224,9 @@ for (const width of [1440, 390])
 test('decided by the user it is gone at once, though no event tells', async ({ page }) => {
   await many(page, 3);
   await page.goto('/');
-  await expect(moves(page)).toContainText('6 moves are yours');
+  await expect(moves(page)).toContainText('7 moves are yours');
   await page.route('**/api/v2/events*', (route) => route.abort());
-  await section(page).locator('.pr').first().getByRole('link', { name: 'Review' }).click();
+  await section(page).locator('.pr').first().getByRole('link', { name: 'Approve the run' }).click();
   // the next answer does not come: what is shown is what the page knows itself
   await page.unroute('**/api/v2/approvals*');
   await page.route('**/api/v2/approvals*', () => {});
@@ -237,7 +235,7 @@ test('decided by the user it is gone at once, though no event tells', async ({ p
   await page.goBack();
   await expect(section(page).locator('.pr')).toHaveCount(2);
   await expect(section(page).locator('.n').first()).toHaveText('2');
-  await expect(page.locator('.rail nav .n.mine')).toHaveText('5');
+  await expect(page.locator('.rail nav .n.mine')).toHaveText('6');
 });
 
 test("the user's own pull request that waits is told once", async ({ page }) => {
@@ -250,7 +248,7 @@ test("the user's own pull request that waits is told once", async ({ page }) => 
   });
   await page.goto('/');
   await expect(section(page)).toBeVisible();
-  await expect(page.locator('[data-bucket="approve"]')).toHaveCount(0);
+  await expect(page.getByTestId('waits-for')).not.toContainText('an admin');
   await expect(page.locator('.act-l')).toContainText('MCOL-5523');
   expect(await page.locator('.act-l .pr', { hasText: 'MCOL-5523' }).count()).toBe(1);
 });
