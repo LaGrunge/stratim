@@ -181,4 +181,6 @@ test('every state is drawn', async ({ page }) => {
   expect(await page.locator('svg.g').evaluateAll((l) => l.filter((e) => !e.querySelector('circle, path')).length)).toBe(
     0,
   );
+  // nothing of them comes with the text that is copied
+  expect(await page.locator('svg.g').evaluateAll((l) => l.map((e) => e.textContent).join(''))).toBe('');
 });

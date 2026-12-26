@@ -30,11 +30,14 @@ export const beatDelay = (now = performance.now()) => `-${Math.round(now % BEAT_
 /**
  * What is in the symbol of a glyph, read from the sprite once: a list has
  * hundreds of glyphs, and for each use of a symbol the browser makes a tree of
- * elements of its own. There is no sprite in a test without a page.
+ * elements of its own. Without its line breaks, which would be text of the page.
+ * There is no sprite in a test without a page.
  */
 const insides: Record<string, { __html: string }> = {};
 const insideOf = (kind: string) =>
-  (insides[kind] ??= { __html: globalThis.document?.getElementById('g-' + kind)?.innerHTML ?? '' });
+  (insides[kind] ??= {
+    __html: globalThis.document?.getElementById('g-' + kind)?.innerHTML.replace(/\n\s*/g, '') ?? '',
+  });
 
 export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause' | 'credit'; size?: number; label?: string }) {
   const svg = {
