@@ -55,7 +55,15 @@ MODULE="go.woodpecker-ci.org/woodpecker/v3"
 
 STAGE="$(mktemp -d)"
 SMOKE_TAG="$REPO_PREFIX-server:smoke-$SHA"
-trap 'rm -rf "$STAGE"; docker image rm -f "$SMOKE_TAG" >/dev/null 2>&1 || true' EXIT
+# the containers of smoke_ui, and their network
+SMOKE_NAME="stratim-smoke-$SHA-$$"
+cleanup() {
+  rm -rf "$STAGE"
+  docker rm -f -v "$SMOKE_NAME-server" "$SMOKE_NAME-db" >/dev/null 2>&1 || true
+  docker network rm "$SMOKE_NAME" >/dev/null 2>&1 || true
+  docker image rm -f "$SMOKE_TAG" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 # the web UI, which the server embeds
 if (( SKIP_UI )); then
@@ -121,7 +129,37 @@ smoke_jsonnet() {
   [[ "$out" == *'"steps"'* ]] || die "unexpected jsonnet output from the server image: $out"
 }
 
+# The server has no other web UI than the one it embeds; make sure the image
+# serves it, page and script, before anything is pushed. The server needs a
+# database to start.
+smoke_ui() {
+  local db="$SMOKE_NAME-db" server="$SMOKE_NAME-server" url="" page script
+  log "checking the web UI of the server image"
+  docker network create "$SMOKE_NAME" >/dev/null
+  docker run -d --name "$db" --network "$SMOKE_NAME" --tmpfs /var/lib/mysql \
+    -e MARIADB_DATABASE=stratim -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes docker.io/mariadb:13.0 >/dev/null
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  timeout 120 bash -c 'until docker exec "$1" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; do sleep 1; done' _ "$db" ||
+    die "the database to check the server image with does not start: $(docker logs --tail 20 "$db" 2>&1)"
+  docker run -d --name "$server" --network "$SMOKE_NAME" -p 127.0.0.1::8000 \
+    -e WOODPECKER_HOST=http://127.0.0.1:8000 -e WOODPECKER_AGENT_SECRET=smoke \
+    -e WOODPECKER_GITHUB=true -e WOODPECKER_FORGE_CLIENT=smoke -e WOODPECKER_FORGE_SECRET=smoke \
+    -e WOODPECKER_DATABASE_DRIVER=mysql -e WOODPECKER_DATABASE_DATASOURCE="root@tcp($db:3306)/stratim?parseTime=true" \
+    "$SMOKE_TAG" >/dev/null
+  url="http://$(docker port "$server" 8000/tcp)"
+  page="$(curl -fsS --retry 60 --retry-delay 1 --retry-all-errors --max-time 5 "$url/" 2>/dev/null)" ||
+    die "the server image does not serve its web UI: $(docker logs --tail 20 "$server" 2>&1)"
+  [[ "$page" == "$(sed 's#/BASE_PATH##g' web-next/dist/index.html)" ]] ||
+    die "the server image serves at / what is not the page of web-next/dist: ${page:0:500}"
+  script="$(grep -o '/assets/[^"]*\.js' <<<"$page" | head -n 1)"
+  curl -fsS --max-time 5 -o /dev/null "$url${script:-/assets/none.js}" ||
+    die "the server image does not serve the script of its web UI: $script"
+  docker rm -f -v "$server" "$db" >/dev/null
+  docker network rm "$SMOKE_NAME" >/dev/null
+}
+
 smoke_jsonnet
+smoke_ui
 image server linux/amd64
 image agent linux/amd64,linux/arm64
 image autoscaler linux/amd64
