@@ -562,6 +562,9 @@ test('a changed form asks once before it is left, and its menu tells what it is 
   await page.keyboard.press('Enter');
   await expect(leaving).toHaveCount(0);
   await expect(page.getByTestId('cron-time')).toHaveValue('22:15');
+  await page.getByRole('main').getByRole('link', { name: 'Secrets', exact: true }).click();
+  await expect(leaving).toBeVisible();
+  await leaving.getByRole('button', { name: 'Stay' }).click();
   // the reload is asked about by the browser
   const asked = page.waitForEvent('dialog');
   await page.evaluate(() => void setTimeout(() => location.reload()));

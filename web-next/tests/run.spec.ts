@@ -298,6 +298,10 @@ test('a variable of one’s own is added; one like a secret stays out of the add
   await page.keyboard.type('hush');
   await expect(page.getByRole('group', { name: 'Variable MY_TOKEN' })).toContainText('not in the address');
   await expect(page.getByRole('group', { name: 'Variable MTR_SUITE' })).not.toContainText('not in the address');
+  await expect(page.getByRole('main').getByRole('link', { name: 'Secrets', exact: true })).toHaveAttribute(
+    'href',
+    /^\/r\/[^/]+\/[^/]+\/settings\/secrets$/,
+  );
   await expect(says(page)).toContainText('MTR_SUITE and MY_TOKEN set');
   const request = sent(page);
   await start(page).click();

@@ -544,7 +544,7 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
             </>
           )}
           <Params
-            repoId={repo.id}
+            repo={repo.full_name}
             preview={known}
             settled={!!known || !!error}
             unread={!!known && unread(known)}

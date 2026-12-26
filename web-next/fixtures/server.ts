@@ -1211,7 +1211,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   ) {
     const [, login = '', token, org, repo] = m;
     const asked = req.method === 'DELETE' ? {} : await body(req);
-    const signed = req.headers['x-csrf-token'] === CSRF;
+    const signed = req.headers['x-csrf-token'] === csrf();
     const a: Answer = signed
       ? await peopleChange(() =>
           org

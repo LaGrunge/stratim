@@ -580,7 +580,7 @@ export function CronForm({
               </section>
             ) : (
               <Params
-                repoId={repo.id}
+                repo={repo.full_name}
                 preview={known}
                 settled={!!known || !!askQ.error || !!p}
                 unread={!!known && unread(known)}

@@ -22,6 +22,7 @@ import type { UserContents, UserRow } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { reasonOf } from '../../lib/reason';
 import { useSecondClick } from '../../lib/secondClick';
+import { Why } from '../SignedOut';
 import type { useRows } from './useRows';
 
 type Repo = UserContents['repos'][number];
@@ -172,7 +173,7 @@ function Repos({
                 <span className="ok">Handed over</span>
               ) : how ? (
                 <span className="no">
-                  {how.known ? 'Not handed over.' : 'Not known whether it is handed over.'} {how.why}
+                  {how.known ? 'Not handed over.' : 'Not known whether it is handed over.'} <Why text={how.why} />
                 </span>
               ) : r.state === 'no_access' ? (
                 <span className="no">The forge refuses their access</span>

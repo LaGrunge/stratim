@@ -17,7 +17,9 @@ import { useId, useState } from 'react';
 import type { NewUser } from '../../lib/api/people';
 import type { UserList } from '../../lib/api/types';
 import { useLayout } from '../../lib/layout';
+import { Why } from '../SignedOut';
 import { Field, FormFrame } from './HeldForm';
+import { useTyped } from './useRows';
 
 export interface UserFormProps {
   list: UserList;
@@ -44,6 +46,7 @@ export default function UserForm({
   const [admin, setAdmin] = useState(false);
   const [tried, setTried] = useState(false);
   const typed = login.trim();
+  useTyped(!!typed || admin);
   const there = items.some((u) => u.login.toLowerCase() === typed.toLowerCase() && u.forge_id === forge);
   // one the last try has added is told by what became of that
   const fault = !typed
@@ -62,7 +65,7 @@ export default function UserForm({
         failed && (
           <>
             <b>{failed.known ? `${adding} was not added.` : `It is not known whether ${adding} was added.`}</b>{' '}
-            {failed.why}
+            <Why text={failed.why} />
           </>
         )
       }
