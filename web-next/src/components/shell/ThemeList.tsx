@@ -16,7 +16,6 @@
 import { Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 import { setTheme, THEME_LABEL, THEMES, useTheme, type Theme } from '../../lib/prefs';
-import { APP_BASE } from '../../lib/base';
 
 /** The swatch of a theme: its ground and its accent. */
 const SWATCH: Record<Theme, [string, string]> = {
@@ -49,11 +48,6 @@ export default function ThemeList({ onClose }: { onClose: () => void }) {
           {t === theme && <Icon name="check" size={14} />}
         </button>
       ))}
-      <div className="pop-sep" role="separator" />
-      <a role="menuitem" className="pop-i" href={APP_BASE + 'legacy/'} data-testid="old-ui">
-        <span className="pop-t">Open the old UI</span>
-        <Icon name="ext" size={14} />
-      </a>
     </Pop>
   );
 }

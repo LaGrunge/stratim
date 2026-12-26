@@ -400,8 +400,6 @@ test('who may not change them sees the values, and who may', async ({ page }) =>
   await expect(rule(page)).toContainText('Set by the repository, inherited is Required');
   await expect(rule(page).getByRole('radio')).toHaveCount(0);
   await expect(rule(page).getByRole('button')).toHaveCount(0);
-  // the old UI lets them in nowhere
-  await expect(page.getByText('Still in the old UI')).toBeHidden();
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'Organizations' })).toContainText('mariadb-corporation');
   await expect(page.getByRole('region', { name: 'Server' })).toHaveCount(0);
@@ -759,19 +757,16 @@ test('the page of all settings leads to each level', async ({ page }) => {
   await mine.getByRole('link', { name: 'Tokens' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your settings');
   await expect(page.getByRole('heading', { name: 'Your own token' })).toBeVisible();
-  await expect(page.locator('a[href*="/legacy/user/cli"], a[href*="/legacy/user/bot"]')).toHaveCount(0);
   await page.goBack();
   await page.getByRole('region', { name: 'Server' }).getByRole('link').click();
   await expect(sections(page).getByRole('link', { name: /^Queue/ })).toHaveAttribute('aria-current', 'page');
   await expect(sections(page).getByRole('link', { name: /^Users/ })).toHaveAttribute('href', '/settings/server/users');
-  await expect(page.getByText('Still in the old UI')).toHaveCount(0);
   await expect(page.locator('.rail a.on')).toHaveText('Settings');
 });
 
-test('the sections of a repository, none of them of the old UI', async ({ page }) => {
+test('the sections of a repository', async ({ page }) => {
   await page.request.post('/__fixture/crons?mode=many');
   await page.goto(AT);
-  await expect(sections(page)).not.toContainText('Still in the old UI');
   const crons = sections(page).getByRole('link', { name: 'Crons' });
   await expect(crons).toContainText('3 broken');
   await crons.click();

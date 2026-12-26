@@ -19,7 +19,6 @@ import {
   cronsNote,
   holds,
   madeAnew,
-  oldPath,
   ownIn,
   PULLS_KEYS,
   repoCount,
@@ -113,13 +112,6 @@ describe('the page of all settings', () => {
     expect(repoCount([r(1)], 1)).toBe('1 repository');
     expect(repoCount([], 1)).toBe('0 repositories');
   });
-});
-
-it('leads to the old UI by the level', () => {
-  expect(oldPath('repo', 7)).toBe('legacy/repos/7/settings');
-  expect(oldPath('org', 3)).toBe('legacy/orgs/3/settings');
-  expect(oldPath('you')).toBe('legacy/user');
-  expect(oldPath('server')).toBe('legacy/admin');
 });
 
 it('names a value it does not know as the server does', () => {

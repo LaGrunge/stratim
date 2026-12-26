@@ -80,16 +80,6 @@
     color: var(--ink2);
     font: 500 14px/20px var(--sans);
   }
-  /* with what it is about */
-  .stg .sn a:has(small) {
-    height: auto;
-    padding-block: 7px;
-  }
-  .stg .sn a small {
-    display: block;
-    color: var(--ink3);
-    font: 400 13px/18px var(--sans);
-  }
   .stg .sn a:hover {
     color: var(--ink);
   }
@@ -100,12 +90,6 @@
   }
   .stg .sn .ic {
     color: var(--ink3);
-  }
-  .stg .sn p {
-    padding: 8px 0 8px 10px;
-    color: var(--ink3);
-    font-size: 13px;
-    line-height: 20px;
   }
   .stg .own {
     color: var(--ink2);
@@ -133,11 +117,8 @@
     .stg .sn .lst {
       display: block;
     }
-    .stg .sn :is(.own, .ic) {
+    .stg .sn .own {
       margin-left: auto;
-    }
-    .stg .sn p {
-      padding: 14px 0 4px 10px;
     }
   }
 

@@ -54,7 +54,6 @@ test('tells each forge, what is of it, where it is set and what it lacks', async
   await open(page);
   const nav = page.getByRole('navigation', { name: 'Sections' });
   await expect(nav.getByRole('link', { name: /^Forges/ })).toHaveText('Forges4');
-  await expect(page.locator('a[href*="/legacy/admin/forges"]')).toHaveCount(0);
   await expect(row(page, 1)).toContainText('github.com');
   await expect(row(page, 1)).toContainText('11 repositories and 25 users');
   await expect(row(page, 1)).toContainText('By the environment');

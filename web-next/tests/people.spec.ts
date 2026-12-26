@@ -75,8 +75,6 @@ test('it is told who is an admin and why, and what hangs on each user', async ({
   await expect(nav.getByRole('link', { name: /^Users/ })).toHaveText('Users7');
   await expect(nav.getByRole('link', { name: /^Organizations/ })).toHaveText('Organizations3');
   await expect(nav.getByRole('link', { name: /^Repositories/ })).toHaveText('Repositories4 need you');
-  // of the old UI they are gone
-  await expect(page.locator('a[href*="legacy/admin/users"], a[href*="legacy/admin/orgs"]')).toHaveCount(0);
 });
 
 test('a long list is searched, and drawn by parts', async ({ page }) => {

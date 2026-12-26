@@ -22,7 +22,6 @@ import { Link } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { repositoryQ } from '../../lib/api/repository';
 import { settingsQ } from '../../lib/api/settings';
-import { APP_BASE } from '../../lib/base';
 import { useLayout, useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { agentsMark } from '../../lib/model/agentsMark';
@@ -30,8 +29,6 @@ import {
   AGENTS,
   brokenCrons,
   CRONS,
-  oldPath,
-  oldSections,
   PULLS_KEYS,
   REPOSITORY,
   sectionsOf,
@@ -125,7 +122,7 @@ const countIn = ({ place, read }: ReturnType<typeof useSecrets | typeof useRegis
 
 function Frame({
   level,
-  of: { id, settings, error, retry } = {},
+  of: { settings, error, retry } = {},
   name,
   section,
   summary,
@@ -153,9 +150,6 @@ function Frame({
   const sees = (s: Section) =>
     s === AGENTS ? agents.may && !!agents.place && !agents.refused : !s.held || !lists[s.held].refused;
   const sections = sectionsOf(level, settings).filter(sees);
-  const own = level === 'you' || level === 'server';
-  // where the old UI lets nobody else in, they are not led
-  const old = own || settings?.can_change ? oldSections(level) : [];
   const { secrets, registries } = lists;
   // not till all of it is known: it would not be true yet
   if (settings && !summary && [secrets, registries].every(({ place, read }) => !place || read.data || read.error))
@@ -192,26 +186,6 @@ function Frame({
           );
         })}
       </div>
-      {!!old.length && (
-        <>
-          <p>Still in the old UI</p>
-          <div className="lst">
-            {old.map((o) => (
-              <a key={o.title} href={APP_BASE + oldPath(level, id) + o.path} title={own ? undefined : o.about}>
-                {own ? (
-                  <span>
-                    {o.title}
-                    <small>{o.about}</small>
-                  </span>
-                ) : (
-                  o.title
-                )}
-                <Icon name="ext" size={13} />
-              </a>
-            ))}
-          </div>
-        </>
-      )}
     </nav>
   );
   // on a phone a section is a page of its own

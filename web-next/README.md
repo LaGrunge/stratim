@@ -1,16 +1,15 @@
-# web-next — the new Stratim UI (U1: shell and pipelines list; U2: the pipeline page and its log)
+# web-next — the Stratim UI (U1: shell and pipelines list; U2: the pipeline page and its log)
 
-The new UI: the shell, the pipelines list and the pipeline page with its log. The stack was chosen
+The UI: the shell, the pipelines list and the pipeline page with its log. The stack was chosen
 by the U0 spike on the hardest screen, the pipeline page of a 215-step pipeline with live events and
 a log of millions of lines: [SPIKE.md](SPIKE.md) (a historical record).
 
 Stack: React 19, TypeScript (strict), Vite, TanStack Router, TanStack Query, TanStack Virtual,
-Tailwind 4 (theme tokens as CSS variables), Vitest, Playwright, pnpm, Node ≥ 24. It does not touch
-`web/` or its build. CI (`.woodpecker/web.jsonnet`, on changes to `web-next/`) runs its typecheck,
-format check, unit tests, build and size budgets, and every Playwright test
+Tailwind 4 (theme tokens as CSS variables), Vitest, Playwright, pnpm, Node ≥ 24. CI
+(`.woodpecker/web.jsonnet`, on changes to `web-next/`) runs its typecheck, format check, unit tests, build and size budgets, and every Playwright test
 of `tests/` (`next-e2e-…`, in parts that `scripts/e2e-part.sh` deals) but the speed budgets, which
 `perf-ui` times (`perf.jsonnet`).
-Dependencies are installed under the same policy as `web/` (`pnpm-workspace.yaml`: no build
+Dependencies are installed under the policy of `pnpm-workspace.yaml` (no build
 scripts, releases at least a day old).
 
 ## Run it with fixtures
@@ -68,8 +67,7 @@ summary's, so that the page gets its pipeline's events at debug. Going back to t
 
 `/settings` leads to those of each repository (`/r/{owner}/{name}/settings/{section}`), organization
 (`/o/{org}/settings/{section}`), of the user and of the server, in one frame (`src/components/settings/Frame.tsx`).
-The sections of a level are in `src/lib/model/settings.ts`; those the old UI still has are listed there with where they
-are. What is picked holds at once and can be undone. All reading and changing is in `src/lib/api/settings.ts`.
+The sections of a level are in `src/lib/model/settings.ts`. What is picked holds at once and can be undone. All reading and changing is in `src/lib/api/settings.ts`.
 
 ## Pull requests
 
@@ -190,9 +188,8 @@ workflows and steps and the cancel route are written by hand there and in `clien
 
 ## Served by the server at the root
 
-The server embeds `web-next/dist` (the Go package in `webnext.go`, as `web/` has `web.go`) and
-serves it at `{root}/`, the old UI at `{root}/legacy/` (`{root}/next/…` redirects to `{root}/…`), where `{root}` is the server's root
-path (the path of `WOODPECKER_HOST`, e.g. `/ci` of `https://example.net/ci`, else `""`). `make build-ui`, the release workflow and
+The server embeds `web-next/dist` (the Go package in `webnext.go`) and serves it at `{root}/`, where
+`{root}` is the server's root path (the path of `WOODPECKER_HOST`, e.g. `/ci` of `https://example.net/ci`, else `""`). `make build-ui`, the release workflow and
 `scripts/build_images.sh` build it. `dist/.gitkeep` is committed (the build puts it back after it
 empties `dist/`), so the Go build compiles without a build of the UI; the server then answers
 `{root}/` with 404.
@@ -201,7 +198,7 @@ The contract between the build and the server:
 
 - **Placeholder.** The production build is made with Vite `base: '/BASE_PATH/'`. The server
   replaces every `/BASE_PATH` in the text files it serves (`.html`, `.js`, `.mjs`, `.css`,
-  `.json`, `.map`, `.webmanifest`, `.svg`, `.txt`) with `{root}`, as it does for the old UI;
+  `.json`, `.map`, `.webmanifest`, `.svg`, `.txt`) with `{root}`;
   binary files (fonts, images) are served as they are. So the URLs Vite writes into
   `index.html`, the chunks and the CSS (`url(...)` of the fonts) come out right for any root.
   `pnpm dev` keeps `base: '/'` (Vite's `command === 'serve'`).
@@ -215,12 +212,11 @@ The contract between the build and the server:
 - **Routes and caching.** Files under `assets/` (Vite's hashed names) are answered with
   `Cache-Control: public, max-age=31536000, immutable`, and 404 when missing. Any other file that
   is in `dist/` (e.g. `fonts/…` of `public/`) is answered with `no-cache` and an `ETag`. Every
-  other path the server does not answer itself (the API, login, the old UI) is a route of the
+  other path the server does not answer itself (the API, login) is a route of the
   app: `index.html` with `no-cache` and an `ETag`.
-- **The session.** It is the same origin as the old UI: the session cookie of a login there
-  authenticates the API calls (`credentials: 'same-origin'`); `{root}/web-config.js` tells the
-  user and the CSRF token, as for the old UI. A read answered 401 sends the browser to
-  `{root}/login`, which the server forwards to the old UI's login.
+- **The session.** The session cookie of a login
+  authenticates the API calls (`credentials: 'same-origin'`); `GET /api/v2/whoami` tells the
+  user and the CSRF token. A read answered 401 leads to `{root}/login`, a page of the app.
 - **Fixtures.** `pnpm build:fixtures` builds with `base: '/'` and the perf marks into
   `dist-fixtures/` (git-ignored), never into `dist/`, and `pnpm serve:fixtures` serves it from the
   fixture server. `scripts/build_images.sh --skip-ui` refuses a `dist/` that is not a production
