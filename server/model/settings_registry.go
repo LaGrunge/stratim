@@ -110,6 +110,8 @@ type SettingSpec struct {
 	Type SettingType `json:"type" swaggertype:"string"`
 	// Options are the values of one_of and some_of.
 	Options []SettingOption `json:"options,omitempty"`
+	// Placeholder is an example of a text, shown in its field when it is empty.
+	Placeholder string `json:"placeholder,omitempty"`
 	// Levels are where it is set: of a repo, or of an org for the repos that do not.
 	Levels []SettingsAt `json:"levels"`
 	// Default is what holds when nobody sets it, as the server is set to; absent for
@@ -194,6 +196,10 @@ func NewSettingsSchema(server *ServerSettings, orgAgents bool) *SettingsSchema {
 		}
 		if of.most != nil {
 			spec.Max = of.most(server)
+		}
+		if spec.Key == ConfigFile.Key() && len(server.ConfigPaths) > 0 {
+			spec.About += server.usualPlaces()
+			spec.Placeholder = server.ConfigPaths[0]
 		}
 		schema.Settings = append(schema.Settings, spec)
 	}

@@ -100,7 +100,7 @@ type Backend interface {
 	RestartPlan(ctx context.Context, id int64, how RestartHow) (*view.RestartPlan, error)
 	// Cancel cancels a pending, running or blocked pipeline; one that ended
 	// already is a conflict.
-	Cancel(ctx context.Context, id int64, reason string) (*view.PipelineSummary, error)
+	Cancel(ctx context.Context, id int64, reason string, again bool) (*view.PipelineSummary, error)
 	// Repos are the repos the user may read, the one of the newest pipeline
 	// first, limit of them at most.
 	Repos(limit int) (*view.RepoList, error)

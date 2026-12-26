@@ -6933,7 +6933,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/cancel": {
             "post": {
-                "description": "Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a\nbot token needs the restart scope and the repo among those it may use. The body is optional. A\npipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the\nfirst one took. Of a canceled pipeline whose workflows still run the after of a step or their\nfinalizers, a cancel stops those too: until in the after of a step tells how long that may go on.\nwaited_for_by of the answer names the restarts that took over its workflows that had not\nended: they do not pass now.",
+                "description": "Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a\nbot token needs the restart scope and the repo among those it may use. The body is optional. A\npipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the\nfirst one took. Of a canceled pipeline whose workflows still run the after of a step or their\nfinalizers, one with again stops those too: until in the after of a step tells how long that may go on.\nwaited_for_by of the answer names the restarts that took over its workflows that had not\nended: they do not pass now.",
                 "produces": [
                     "application/json"
                 ],
@@ -11335,6 +11335,10 @@ const docTemplate = `{
         "CancelRequest": {
             "type": "object",
             "properties": {
+                "again": {
+                    "description": "Again stops what a canceled pipeline still runs, the after of its steps and its\nfinalizers. Without it a pipeline canceled meanwhile is left to finish.",
+                    "type": "boolean"
+                },
                 "reason": {
                     "description": "Reason is recorded in the audit of a call made with a bot token.",
                     "type": "string"
@@ -17685,6 +17689,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/SettingOption"
                     }
+                },
+                "placeholder": {
+                    "description": "Placeholder is an example of a text, shown in its field when it is empty.",
+                    "type": "string"
                 },
                 "section": {
                     "type": "string"

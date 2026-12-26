@@ -189,3 +189,19 @@ test('Actions: a head in which no workflow ran, without an error, restarts all o
   await page.keyboard.press('r');
   expect((await post).postDataJSON()).toMatchObject({ failed_only: false });
 });
+
+test('the errors of workflows are told beside a failed step, under its cause, and without one', async ({ page }) => {
+  await page.request.post('/__fixture/workflow-errors');
+  await page.goto(REPO + '/p/4509');
+  const own = page.getByTestId('workflow-errors');
+  await expect(own).toContainText('the agent was lost 3 times');
+  const cause = page.getByTestId('cause-lines');
+  expect((await own.boundingBox())!.y).toBeGreaterThan((await cause.boundingBox())!.y);
+
+  await page.request.post('/__fixture/workflow-errors?steps=0');
+  await page.goto(REPO + '/p/4502');
+  const card = page.getByTestId('failed-without-step');
+  await expect(card.getByRole('listitem').first()).toContainText('the agent was lost 3 times');
+  await expect(card.getByRole('listitem').first()).toContainText(', ');
+  await expect(own, 'told once').toHaveCount(0);
+});

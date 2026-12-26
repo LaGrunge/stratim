@@ -203,3 +203,26 @@ test('more than three repositories of an address are one tag', async ({ page }) 
   await page.getByRole('button', { name: 'Show the repositories in scope' }).click();
   await expect(rows(page).first()).toBeVisible();
 });
+
+test('Jump to finds any repository of the user, read once it is opened', async ({ page }) => {
+  await page.request.post('/__fixture/many-repos');
+  await page.goto('/pipelines');
+  await page.evaluate((r) => localStorage.setItem('stratim.scope', r), COL);
+  const asked: string[] = [];
+  page.on('request', (r) => r.url().includes('/api/v2/repos?limit=') && asked.push(r.url()));
+  await page.goto('/pipelines');
+  await rows(page).first().waitFor();
+  expect(asked).toHaveLength(0);
+  await page.keyboard.press('Control+k');
+  const jump = page.getByRole('dialog', { name: 'Jump to' });
+  await expect(jump).toContainText('more repositories');
+  // those in scope come first, then the others; the keys bring a row into view
+  await expect(jump.locator('[role=option]:has-text("/")').first()).toContainText(COL);
+  for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown');
+  await expect(jump.locator('[aria-selected=true]')).toBeInViewport();
+  await jump.locator('input').fill('tool-19');
+  await expect(jump.getByRole('option').first()).toContainText('acme/tool-190');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/repo=acme(\/|%2F)tool-190/);
+  expect(asked).toHaveLength(1);
+});

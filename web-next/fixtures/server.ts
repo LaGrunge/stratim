@@ -30,6 +30,9 @@
 // POST /__fixture/cut breaks the event streams off;
 // POST /__fixture/canceled?by=user|token|step|newer has #4502 canceled so, and POST /__fixture/config-error warns #4509 of
 // a key of its config that is none, or has the one of ?number= fail by a config that is no YAML, with its event;
+// POST /__fixture/many-repos gives the user 240 repositories more;
+// POST /__fixture/workflow-errors gives errors to the workflows of #4509, or with ?steps=0 of #4502, none of whose steps failed;
+// POST /__fixture/finishing has #4519 canceled while its agents still run its finishing steps;
 // POST /__fixture/waits has #4524 wait for agents, with ?now=taken one takes its first workflow, with ?now=lost
 // that one ended and nothing runs;
 // POST /__fixture/pulls?crowd=190 opens as many more
@@ -744,6 +747,9 @@ function list(req: IncomingMessage, res: ServerResponse, u: URL) {
 /** The default branch of each fixture repository. */
 const DEFAULT_BRANCHES: Record<string, string> = { [STR_REPO]: 'main' };
 
+/** Repositories without a pipeline (/__fixture/many-repos). */
+let crowd: [string, number][] = [];
+
 /** GET /api/v2/repos: the user's repositories, the one of the newest pipeline first. */
 function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
   const limitRaw = u.searchParams.get('limit');
@@ -758,6 +764,7 @@ function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
   const mode = settingsMode();
   const items = Object.entries(REPOS)
     .filter(([name, id]) => (named.length ? named.includes(name) : idOf(String(id)) && !isOff(id)))
+    .concat(named.length ? [] : crowd)
     .sort(([a], [b]) => (newest.get(b) ?? 0) - (newest.get(a) ?? 0) || a.localeCompare(b))
     .slice(0, limit)
     .map(([is, id]) => {
@@ -772,7 +779,7 @@ function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
         default_branch: DEFAULT_BRANCHES[is] ?? 'stable-23.10',
         forge_url: 'https://github.com/' + full_name,
         active: !isOff(id),
-        org_id: orgOf(is).id,
+        org_id: orgOf(is)?.id ?? 99,
         ...(named.length
           ? {
               ...standsOf(id, push),
@@ -981,8 +988,22 @@ function file(res: ServerResponse, name: string, data: string) {
 }
 
 /** Cancel: the running steps are killed, the waiting ones skipped, the pipeline killed. */
-function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
+async function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
   if (refused(req, res)) return;
+  const { again } = await body(req);
+  // its agent ends the finishing steps, and tells so a moment later
+  if (again && p.status === 'killed' && p.workflows.some((w) => w.stopping)) {
+    setTimeout(() => {
+      for (const w of p.workflows.filter((w) => w.stopping)) {
+        w.status = 'killed';
+        w.finished_at = iso(Date.now());
+        delete w.stopping;
+        for (const s of w.steps) if (s.status === 'running') s.status = 'killed';
+        emit(p, 'workflow.finished', 'info', { workflow_id: w.id, status: 'killed' }, `${w.name} killed`);
+      }
+    }, 500);
+    return send(req, res, 200, summary(p));
+  }
   if (!['pending', 'running', 'blocked'].includes(p.status))
     return send(req, res, 409, { error: { code: 'conflict', message: 'the pipeline has already finished' } });
   if (p.id === LIVE_ID) clearInterval(liveTimer);
@@ -1623,6 +1644,7 @@ createServer((req, res) => {
   const u = new URL(req.url ?? '/', 'http://fixture');
   if (u.pathname === '/__fixture/reset' && req.method === 'POST') {
     init();
+    crowd = [];
     if (u.searchParams.get('live') === '0') clearInterval(liveTimer);
     res.writeHead(204).end();
     return;
@@ -1647,6 +1669,37 @@ createServer((req, res) => {
     const p = pipelines.get(WARNED_ID)!;
     p.status = 'killed';
     p.canceled = canceledBy(u.searchParams.get('by'));
+    return void res.writeHead(204).end();
+  }
+  if (u.pathname === '/__fixture/finishing' && req.method === 'POST') {
+    const p = pipelines.get(LIVE_ID)!;
+    clearInterval(liveTimer);
+    p.status = 'killed';
+    p.finished_at = iso(Date.now());
+    p.canceled = canceledBy('user');
+    for (const w of p.workflows)
+      if (w.status === 'running') w.stopping = true;
+      else if (w.status === 'pending') w.status = 'skipped';
+    emit(p, 'pipeline.finished', 'warning', { status: p.status }, `#${p.number} killed`);
+    return void res.writeHead(204).end();
+  }
+  if (u.pathname === '/__fixture/many-repos' && req.method === 'POST') {
+    crowd = Array.from({ length: 240 }, (_, i) => [`acme/tool-${String(i).padStart(3, '0')}`, 7000 + i]);
+    return void res.writeHead(204).end();
+  }
+  if (u.pathname === '/__fixture/workflow-errors' && req.method === 'POST') {
+    // steps=0: of a pipeline without a failed step
+    const p = pipelines.get(u.searchParams.get('steps') === '0' ? WARNED_ID : STEPS_AND_ERROR_ID)!;
+    p.status = 'failure';
+    const texts = [
+      'the agent was lost 3 times',
+      'the agent was lost 3 times',
+      'no space left on device',
+      'the workspace could not be made: permission denied',
+      'the network of the workflow is gone',
+      'the runtime does not answer',
+    ];
+    p.workflows.forEach((w, i) => (w.error = texts[i]));
     return void res.writeHead(204).end();
   }
   if (u.pathname === '/__fixture/config-error' && req.method === 'POST') {

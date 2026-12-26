@@ -124,7 +124,7 @@ func setupStore(ctx context.Context, c *cli.Command, settings model.ServerSettin
 
 // serverSettings are what the server is set to for its repos and organizations.
 func serverSettings(c *cli.Command) (model.ServerSettings, error) {
-	is := model.ServerSettings{MaxTimeoutMinutes: c.Int64("max-pipeline-timeout")}
+	is := model.ServerSettings{MaxTimeoutMinutes: c.Int64("max-pipeline-timeout"), ConfigPaths: c.StringSlice("default-pipeline-configs")}
 	timeout := c.Int64("default-pipeline-timeout")
 	if is.MaxTimeoutMinutes > 0 {
 		timeout = min(timeout, is.MaxTimeoutMinutes)

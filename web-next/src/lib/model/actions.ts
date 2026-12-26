@@ -29,6 +29,13 @@ export function canCancel(status: Status): boolean {
 }
 
 /**
+ * A pipeline that was canceled, of which agents still run the finishing steps
+ * (on_finish, after): a second cancel stops those too.
+ */
+export const stillFinishing = (p: Pick<PipelineSummary, 'status' | 'canceled' | 'workflows'>): boolean =>
+  p.status === 'killed' && !!p.canceled && p.workflows.some((w) => w.stopping && canCancel(w.status));
+
+/**
  * The restart a pipeline offers: of the failed workflows when something
  * failed or was killed, else of all. One that did not run (no workflow) has
  * nothing failed to restart: all of it runs. Before it has ended, only one
@@ -115,7 +122,7 @@ export function actionError(action: Action, repo: string, e: unknown): string {
         // the server tells what became of it: "the pipeline does not wait for an approval: anna declined it already"
         if (deciding) return sentence(e.message || 'It does not wait for an approval any more');
         return action === 'cancel'
-          ? 'It has already finished: nothing to cancel.'
+          ? 'It has already ended: nothing to cancel.'
           : `It cannot be restarted: ${e.message || 'conflict'}.`;
       case 429:
         return 'Too many requests: try again in a moment.';

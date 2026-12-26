@@ -196,7 +196,13 @@ func TestCancelV2After(t *testing.T) {
 	require.NoError(t, env.store.StepUpdate(steps[0]))
 
 	for i, told := range []bool{true, false} {
-		status, body := env.call(t, http.MethodPost, cancelPath(p), userAuth(t, env.user), nil)
+		if i == 1 {
+			// one that came after another is not taken for a second
+			status, body := env.call(t, http.MethodPost, cancelPath(p), userAuth(t, env.user), nil)
+			require.Equal(t, http.StatusConflict, status, string(body))
+			scheduler.AssertNumberOfCalls(t, "CancelWorkflows", 1)
+		}
+		status, body := env.call(t, http.MethodPost, cancelPath(p), userAuth(t, env.user), CancelRequest{Again: i == 1})
 		require.Equal(t, http.StatusOK, status, string(body))
 		var summary view.PipelineSummary
 		require.NoError(t, json.Unmarshal(body, &summary))

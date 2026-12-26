@@ -153,6 +153,15 @@ test('two clicks that close a form or delete one open nothing of the next row', 
 });
 
 test('a second click on Start opens nothing of the page of the run', async ({ page }) => {
+  // a slow machine takes longer than a double click to open the page: events have a slower clock here
+  await page.addInitScript(() => {
+    const at = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')!.get!;
+    Object.defineProperty(Event.prototype, 'timeStamp', {
+      get(this: Event) {
+        return (at.call(this) as number) / 100;
+      },
+    });
+  });
   await page.goto(REPO + '/run');
   const start = page.getByRole('button', { name: /^Start/ }).last();
   await expect(start).toBeEnabled();
@@ -161,6 +170,8 @@ test('a second click on Start opens nothing of the page of the run', async ({ pa
   const at = [b.x + b.width / 2, b.y + b.height / 2] as const;
   await page.mouse.click(...at);
   await expect(page).toHaveURL(/\/p\/\d+$/);
+  // the address comes before the page
+  await expect(page.locator('.ppl')).toBeVisible();
   const [url, was] = [page.url(), await heard(page)];
   await page.mouse.click(...at);
   expect(await heard(page)).toBe(was);

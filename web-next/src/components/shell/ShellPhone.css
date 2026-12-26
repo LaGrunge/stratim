@@ -590,6 +590,11 @@ body {
       max-height: none;
       padding: 8px;
     }
+    /* the end of a repository's name is what tells it apart */
+    .jump-l .jl {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
     .jump-l .jh {
       max-width: 45%;
       overflow: hidden;

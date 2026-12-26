@@ -4987,6 +4987,9 @@
     "CancelRequest": {
       "type": "object",
       "properties": {
+        "again": {
+          "type": "boolean"
+        },
         "reason": {
           "type": "string"
         }
@@ -9523,6 +9526,9 @@
           "items": {
             "$ref": "#/definitions/SettingOption"
           }
+        },
+        "placeholder": {
+          "type": "string"
         },
         "section": {
           "type": "string"

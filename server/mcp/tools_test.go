@@ -842,7 +842,7 @@ func TestCancelAfter(t *testing.T) {
 		{Name: "test", Variant: "OS=a", Status: "running", Stopping: true, Steps: steps}, {Name: "other", Status: "running", Steps: steps},
 	}}
 	h.backend.pipelines[0].Status = "running"
-	assert.Contains(t, h.ok("ci_cancel", map[string]any{"pipeline": 48213}), "\nmtr of test OS=a goes on with its after until 14:32:10 UTC at most: cancel again to stop it")
+	assert.Contains(t, h.ok("ci_cancel", map[string]any{"pipeline": 48213}), "\nmtr of test OS=a goes on with its after until 14:32:10 UTC at most: cancel with again=true to stop it")
 	h.backend.pipelines[0].Status = "killed"
 	assert.Contains(t, h.ok("ci_status", map[string]any{"pipeline": 48213}), "\nmtr of test OS=a goes on with its after until 14:32:10 UTC at most\n")
 	h.backend.pipelines[0].Status = "running"

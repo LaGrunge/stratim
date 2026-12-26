@@ -17,6 +17,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { APP_BASE } from '../lib/base';
 import { loginsQ } from '../lib/api/logins';
+import { setTitle } from '../lib/title';
 import { Unread } from './Unread';
 import './Door.css';
 
@@ -33,7 +34,7 @@ export const Door = ({ children }: { children: ReactNode }) => (
 export function Say({ title, failed, children }: { title: string; failed?: string; children?: ReactNode }) {
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    document.title = title.endsWith('Stratim') ? title : `${title} · Stratim`;
+    setTitle(title);
     head.current?.focus();
   }, [title]);
   return (

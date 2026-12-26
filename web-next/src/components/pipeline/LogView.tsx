@@ -312,7 +312,7 @@ export function LogView({
     const to = spotOf(held(at));
     if (to.item !== now.item || to.y !== now.y) setNow(to);
   });
-  // a header that had the focus and is not drawn any more, or is drawn at the top now
+  // a header or a link that had the focus and is not drawn any more, or is drawn at the top now
   const focused = useRef<HTMLElement>(undefined);
   useLayoutEffect(() => {
     const el = focused.current;
@@ -634,8 +634,12 @@ export function LogView({
         tabIndex={0}
         onWheel={onWheel}
         onKeyDown={onKey}
-        onFocus={(e) => (focused.current = (e.target as HTMLElement).dataset.head ? e.target : undefined)}
-        onBlur={() => (focused.current = undefined)}
+        onFocus={(e) => (focused.current = e.target.matches('[data-head], a') ? e.target : undefined)}
+        onBlur={(e) => {
+          focused.current = undefined;
+          // the browser had brought a link beyond the edge into view
+          e.target.closest('.x')?.scrollTo(0, 0);
+        }}
         data-testid="log"
         aria-label="Log"
         role="log"
@@ -800,7 +804,7 @@ const Head = memo(function Head({
         data-head={under ? undefined : keyOf(g)}
       >
         <i aria-hidden="true">{shut ? '▶' : '▼'}</i>
-        <span className="gn">{paint({ text: g.title }, match)}</span>
+        <span className="gn">{paint({ text: g.title }, match, false)}</span>
         <span className="gm">
           {hit && (
             <span className="gc">

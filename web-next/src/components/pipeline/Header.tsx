@@ -32,6 +32,7 @@ import {
   restartableWorkflows,
   noRestart,
   restartOffer,
+  stillFinishing,
   type Action,
 } from '../../lib/model/actions';
 import { hasPipelineErrors, pipelineWarnings } from '../../lib/model/pipelineErrors';
@@ -90,6 +91,9 @@ function forgeLinks(p: PipelineSummary): { label: string; href: string; mono?: s
   return out;
 }
 
+/** An agent stops a step within seconds: later the button to tell it so is back. */
+const TELL_AGAIN_MS = 30_000;
+
 function openExternal(href: string) {
   window.open(href, '_blank', 'noopener,noreferrer');
 }
@@ -134,7 +138,15 @@ export const Header = memo(function Header({
   const [doing, setDoing] = useState<'first' | 'metadata'>();
   /** the run that came of a restart while another pipeline was on the page */
   const [made, setMade] = useState<{ of: number; run: PipelineSummary }>();
-  const [confirming, setConfirming] = useState(false);
+  /** what is asked before it is done: to cancel it, or to stop its finishing steps too */
+  const [asking, setAsking] = useState<'cancel' | 'finish'>();
+  /** the finishing steps were told to stop, and end soon: they can be told again if they do not */
+  const [ending, setEnding] = useState(false);
+  useEffect(() => {
+    if (!ending) return;
+    const t = setTimeout(() => setEnding(false), TELL_AGAIN_MS);
+    return () => clearTimeout(t);
+  }, [ending]);
   /** the note of a restart without an answer was put away */
   const [quiet, setQuiet] = useState(false);
   const offer = restartOffer(p.status, counts.fail + counts.killed, p.workflows.length, restartableWorkflows(p));
@@ -157,6 +169,10 @@ export const Header = memo(function Header({
   }, []);
   // one that waits for an approval is declined
   const cancelable = canCancel(p.status) && p.status !== 'blocked';
+  const finishing = stillFinishing(p);
+  const stops = finishing && ending;
+  // somebody else canceled it meanwhile: a yes to the one question is none to the other
+  if (asking && (asking === 'finish') !== finishing) setAsking(undefined);
   const links = forgeLinks(p);
   const primary = links[0];
   const phone = useLayout() === 'phone';
@@ -170,7 +186,8 @@ export const Header = memo(function Header({
     setMade(undefined);
     setFirst(undefined);
     setDoing(undefined);
-    setConfirming(false);
+    setAsking(undefined);
+    setEnding(false);
     setQuiet(false);
     setChoice('failed');
   }, [p.id]);
@@ -222,20 +239,21 @@ export const Header = memo(function Header({
   };
 
   const askCancel = () => {
-    setConfirming(true);
+    setAsking(finishing ? 'finish' : 'cancel');
     // who waits for it, no event tells
     void qc.invalidateQueries({ queryKey: keys.pipeline(p.id), exact: true });
   };
 
   const cancel = async () => {
     if (busy) return;
-    setConfirming(false);
+    setAsking(undefined);
     setBusy('cancel');
     setFirst(undefined);
     setError(undefined);
     setMoved(undefined);
     try {
-      keepAnswer(qc, await cancelPipeline(qc, p.id));
+      keepAnswer(qc, await cancelPipeline(qc, p.id, finishing));
+      if (finishing && idRef.current === p.id) setEnding(true);
     } catch (e) {
       setError(actionError('cancel', p.repo, e));
     } finally {
@@ -283,11 +301,16 @@ export const Header = memo(function Header({
   useShortcuts({
     r: () => void restart(),
     u: () => (pr ? toPull() : primary && openExternal(primary.href)),
-    C: () => cancelable && !busy && askCancel(),
+    C: () => (cancelable || (finishing && !stops)) && !busy && askCancel(),
   });
 
-  const question = cancelable && confirming && (
-    <CancelConfirm note={cancelNote(p)} onYes={() => void cancel()} onNo={() => setConfirming(false)} />
+  const question = (cancelable || finishing) && asking && (
+    <CancelConfirm
+      again={finishing}
+      note={finishing ? 'Their work is left undone' : cancelNote(p)}
+      onYes={() => void cancel()}
+      onNo={() => setAsking(undefined)}
+    />
   );
   const more = (
     <MoreMenu
@@ -381,18 +404,28 @@ export const Header = memo(function Header({
           <kbd>r</kbd>
         </button>
       )}
-      {cancelable &&
+      {(cancelable || finishing) &&
         (question || (
           <button
             className="btn"
             onClick={askCancel}
-            disabled={!!busy}
-            aria-busy={busy === 'cancel'}
+            disabled={!!busy || stops}
+            aria-busy={busy === 'cancel' || stops}
             data-testid="cancel"
-            title="Cancel the pipeline (Shift C)"
+            title={
+              finishing
+                ? 'It was canceled, and its finishing steps still run: stop them too (Shift C)'
+                : 'Cancel the pipeline (Shift C)'
+            }
           >
             <Icon name="x" />
-            {busy === 'cancel' ? 'Cancelling…' : 'Cancel'}
+            {finishing
+              ? busy === 'cancel' || stops
+                ? 'Stopping…'
+                : 'Stop finishing steps'
+              : busy === 'cancel'
+                ? 'Cancelling…'
+                : 'Cancel'}
           </button>
         ))}
       {pr ? (
@@ -733,7 +766,18 @@ function Timing({ p, now }: { p: PipelineSummary; now: number }) {
 }
 
 /** In place of the Cancel button: "Cancel pipeline? Yes / No"; Esc is No. */
-function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void; onNo: () => void }) {
+function CancelConfirm({
+  again,
+  note,
+  onYes,
+  onNo,
+}: {
+  /** a second time: only its finishing steps still run */
+  again: boolean;
+  note?: string;
+  onYes: () => void;
+  onNo: () => void;
+}) {
   const noRef = useRef<HTMLButtonElement>(null);
   useSecondClick();
   // it takes the place of Cancel: the second tap of two on that is no answer
@@ -755,9 +799,14 @@ function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void
     return () => document.removeEventListener('keydown', key, true);
   }, [onNo]);
   return (
-    <div className="confirm" role="group" aria-label="Cancel the pipeline?" data-testid="cancel-confirm">
+    <div
+      className="confirm"
+      role="group"
+      aria-label={again ? 'Stop the finishing steps?' : 'Cancel the pipeline?'}
+      data-testid="cancel-confirm"
+    >
       <span>
-        Cancel pipeline?
+        {again ? 'Stop the finishing steps too?' : 'Cancel pipeline?'}
         {note && (
           <span className="note" data-testid="cancel-note">
             {note}
@@ -765,7 +814,7 @@ function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void
         )}
       </span>
       <button className="btn sm danger" onClick={onYes} disabled={!ready} data-testid="cancel-yes">
-        Yes, cancel
+        {again ? 'Yes, stop' : 'Yes, cancel'}
       </button>
       <button className="btn sm" ref={noRef} onClick={onNo}>
         No<kbd>Esc</kbd>

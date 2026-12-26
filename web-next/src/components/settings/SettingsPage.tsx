@@ -17,9 +17,9 @@
 import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { q } from '../../lib/api/client';
+import { MOST_REPOS, q } from '../../lib/api/client';
 import { queueQ } from '../../lib/api/queueRead';
-import { MOST_REPOS, settingsQ } from '../../lib/api/settings';
+import { settingsQ } from '../../lib/api/settings';
 import { tokensQ } from '../../lib/api/tokenList';
 import type { RepoState } from '../../lib/api/types';
 import { apiPath } from '../../lib/base';
@@ -40,7 +40,7 @@ import narrow from './SettingsPhone.css?url';
 import './Settings.css';
 
 export function SettingsPage() {
-  const reposQ = useQuery(settingsQ.repos());
+  const reposQ = useQuery(q.allRepos());
   const orgsQ = useQuery(settingsQ.orgs());
   // of the newest: the note of the others waits till they are opened
   const states = useQuery(q.repoStates([])).data;

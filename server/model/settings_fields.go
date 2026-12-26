@@ -82,7 +82,7 @@ var (
 	// ConfigFile is where the config is, empty for the usual places.
 	ConfigFile = text(SettingSpec{
 		Key: "config_file", Section: sectionBuilds, Title: "Configuration file", Levels: ofRepoBuilds, Holds: HoldsNextPipeline,
-		About: "The file, or with a slash at its end the folder, of the workflows. Empty: .woodpecker/, then .woodpecker.yaml and .woodpecker.yml.",
+		About: "The file, or with a slash at its end the folder, of the workflows.", // and usualPlaces
 		Words: []string{"path", "yaml", "woodpecker", "folder", "config"},
 	}, nil)
 	AcceptPulls = boolean(SettingSpec{
@@ -404,6 +404,25 @@ type ServerSettings struct {
 	// MaxTimeoutMinutes is the longest TimeoutMinutes others than the admins of the
 	// server set, 0 for any.
 	MaxTimeoutMinutes int64
+	// ConfigPaths are where the config is looked for when ConfigFile is empty, the first
+	// that is there.
+	ConfigPaths []string
+}
+
+// usualPlaces tells where the config is looked for, as in "Empty: a/, then b and c.".
+func (s *ServerSettings) usualPlaces() string {
+	if len(s.ConfigPaths) == 0 {
+		return ""
+	}
+	first, then := s.ConfigPaths[0], s.ConfigPaths[1:]
+	if len(then) == 0 {
+		return " Empty: " + first + "."
+	}
+	last := then[len(then)-1]
+	if between := then[:len(then)-1]; len(between) > 0 {
+		last = strings.Join(between, ", ") + " and " + last
+	}
+	return " Empty: " + first + ", then " + last + "."
 }
 
 // Below puts what holds when no level sets it below the levels, of a repo or, nil, of

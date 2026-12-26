@@ -77,4 +77,49 @@ describe('paint', () => {
   ])('says nothing of %s', (text) => {
     expect(drawn(text)).toBe(text);
   });
+
+  describe('the addresses', () => {
+    /** [address] for a link */
+    const links = (text: string, s?: LogLine['s'], match?: Matcher) =>
+      drawn(text, s, match).replace(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g, (_, to: string, shown: string) => {
+        expect(shown.replace(/<[^>]*>/g, '')).toBe(to);
+        return `[${shown}]`;
+      });
+
+    it('are links to a new tab that is told nothing of this one', () => {
+      expect(drawn('https://ci.dev/1')).toBe(
+        '<a href="https://ci.dev/1" target="_blank" rel="noopener noreferrer">https://ci.dev/1</a>',
+      );
+    });
+
+    it.each([
+      ['see https://ci.dev/a?b=c&d#e.', 'see [https://ci.dev/a?b=c&amp;d#e].'],
+      ['(https://ci.dev/a), then', '([https://ci.dev/a]), then'],
+      ['<https://ci.dev/a>', '&lt;[https://ci.dev/a]&gt;'],
+      ['"url":"http://ci.dev:80/a","n":1', '&quot;url&quot;:&quot;[http://ci.dev:80/a]&quot;,&quot;n&quot;:1'],
+      ['https://en.wiki/A_(b)).', '[https://en.wiki/A_(b)]).'],
+      ['http://[::1]:80/ and HTTPS://A.B', '[http://[::1]:80/] and [HTTPS://A.B]'],
+      ['ftp://a.b javascript://a.b xhttp://a.b', 'ftp://a.b javascript://a.b xhttp://a.b'],
+      ['https:// http://$HOST https://...', 'https:// http://$HOST https://...'],
+      ['error: https://ci.dev/a', '<f>error:</> [https://ci.dev/a]'],
+      ['«https://ci.dev/a» “https://ci.dev/b”', '«[https://ci.dev/a]» “[https://ci.dev/b]”'],
+      ['https://a.b/x,https://c.d/y;http://e.f', '[https://a.b/x],[https://c.d/y];[http://e.f]'],
+      ['[https://a.b/x](https://a.b/x)', '[[https://a.b/x]]([https://a.b/x])'],
+      ['http://a.b http://ci.dev/lo…', '[http://a.b] http://ci.dev/lo…'],
+    ])('%s', (text, want) => {
+      expect(links(text)).toBe(want);
+    });
+
+    it('keep the colors and the match, also those that go over an edge', () => {
+      expect(links('at http://a.b/c ok', [[0, 11, 2]])).toBe('<c2 b0>at </>[<c2 b0>http://a</>.b/c] ok');
+      expect(links('at http://a.b/c ok', undefined, on(10, 13))).toBe('at [http://<mark>a.b</mark>/c] ok');
+      expect(links('at http://a.b/c ok', [[0, 18, 2]], on(1, 5))).toBe(
+        '<c2 b0>a</><mark>t </mark>[<mark>ht</mark><c2 b0>tp://a.b/c</>]<c2 b0> ok</>',
+      );
+    });
+
+    it('are none inside of a button', () => {
+      expect(renderToStaticMarkup(paint({ text: 'http://a.b' }, undefined, false))).toBe('http://a.b');
+    });
+  });
 });

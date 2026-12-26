@@ -16,9 +16,9 @@
 // from client.ts: only the pages of the settings need them.
 import { queryOptions } from '@tanstack/react-query';
 import { apiPath } from '../base';
-import { get, HttpError, keys } from './client';
+import { get, HttpError } from './client';
 import type { SettingsOverrides } from './generated';
-import type { LevelSettings, Org, OrgList, RepoList, SettingsSchema } from './types';
+import type { LevelSettings, Org, OrgList, SettingsSchema } from './types';
 
 /** Who sets: a repository, or an organization for all of its own. */
 export type SetsAt = 'repo' | 'org';
@@ -26,9 +26,6 @@ export type SetsAt = 'repo' | 'org';
 export const settingsPath = (at: SetsAt, id: number) => `api/v2/${at}s/${id}/settings`;
 /** The key of all of them. */
 export const allSettings = ['settings'] as const;
-
-/** The most repositories an answer has. */
-export const MOST_REPOS = 200;
 
 export const settingsQ = {
   of: (at: SetsAt, id: number) =>
@@ -78,12 +75,5 @@ export const settingsQ = {
         get<Org>(`api/orgs/lookup/${encodeURIComponent(name)}${forge ? `?forge_id=${forge}` : ''}`, signal),
       staleTime: 5 * 60_000,
       retry: false,
-    }),
-  /** All repositories of the user: the lists take the newest of them. */
-  repos: () =>
-    queryOptions({
-      queryKey: [...keys.repos, MOST_REPOS],
-      queryFn: ({ signal }) => get<RepoList>(`api/v2/repos?limit=${MOST_REPOS}`, signal),
-      staleTime: 5 * 60_000,
     }),
 };

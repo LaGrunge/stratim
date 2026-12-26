@@ -56,3 +56,9 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+// after the first page is asked for; a tab without it is called as the app
+void import('./components/shell/tabTitle').then(
+  ({ watchTitle }) => watchTitle(router, queryClient),
+  () => undefined,
+);
