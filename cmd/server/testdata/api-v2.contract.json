@@ -4987,6 +4987,9 @@
     "CancelRequest": {
       "type": "object",
       "properties": {
+        "again": {
+          "type": "boolean"
+        },
         "reason": {
           "type": "string"
         }

@@ -211,6 +211,17 @@ test('a canceled pipeline whose finishing steps still run is canceled again', as
   await expect(button, 'nothing runs any more').toHaveCount(0);
 });
 
+test('a pipeline canceled by another while it was asked is not asked on: yes to one is not yes to the other', async ({
+  page,
+}) => {
+  await page.goto(`${REPO}4519`);
+  await page.getByTestId('cancel').click();
+  await expect(page.getByTestId('cancel-confirm')).toContainText('Cancel pipeline?');
+  await page.request.post('/__fixture/finishing');
+  await expect(page.getByTestId('cancel')).toHaveText('Stop finishing steps');
+  await expect(page.getByTestId('cancel-confirm')).toHaveCount(0);
+});
+
 test('the menu of a step has its log as a file', async ({ page }) => {
   const copied = await copies(page);
   await page.goto(`${REPO}4518?step=${UNIT}`);

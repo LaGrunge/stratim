@@ -1268,14 +1268,16 @@ var cancelTool = &Tool{
 	Props: []Prop{
 		propPipeline,
 		{Name: "reason", Type: "string", Desc: "why, for the audit"},
+		{Name: "again", Type: "boolean", Desc: "stop its finalizers too"},
 	},
 	Call: callCancel,
 }
 
 func callCancel(ctx context.Context, env *Env, args json.RawMessage) (string, error) {
 	var a struct {
-		Pipeline Int `json:"pipeline"`
-		Reason   Str `json:"reason"`
+		Pipeline Int  `json:"pipeline"`
+		Reason   Str  `json:"reason"`
+		Again    bool `json:"again"`
 	}
 	if err := decode(args, &a); err != nil {
 		return "", err
@@ -1284,14 +1286,14 @@ func callCancel(ctx context.Context, env *Env, args json.RawMessage) (string, er
 		return "", view.InvalidError("pipeline: give a pipeline id, e.g. from ci_status")
 	}
 	env.Target(int64(a.Pipeline), 0)
-	sum, err := env.Backend.Cancel(ctx, int64(a.Pipeline), string(a.Reason))
+	sum, err := env.Backend.Cancel(ctx, int64(a.Pipeline), string(a.Reason), a.Again)
 	if err != nil {
 		return "", err
 	}
 	var o out
 	o.linef("canceled pipeline %d #%d", sum.ID, sum.Number)
 	o.linef("%s · %s", sum.Status, sum.URL)
-	for _, line := range slices.Concat(afterLines(sum, ": cancel again to stop it"), canceledLines(sum)) {
+	for _, line := range slices.Concat(afterLines(sum, ": cancel with again=true to stop it"), canceledLines(sum)) {
 		o.linef("%s", line)
 	}
 	return o.text(), nil

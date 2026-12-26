@@ -102,6 +102,10 @@ describe('paint', () => {
       ['ftp://a.b javascript://a.b xhttp://a.b', 'ftp://a.b javascript://a.b xhttp://a.b'],
       ['https:// http://$HOST https://...', 'https:// http://$HOST https://...'],
       ['error: https://ci.dev/a', '<f>error:</> [https://ci.dev/a]'],
+      ['«https://ci.dev/a» “https://ci.dev/b”', '«[https://ci.dev/a]» “[https://ci.dev/b]”'],
+      ['https://a.b/x,https://c.d/y;http://e.f', '[https://a.b/x],[https://c.d/y];[http://e.f]'],
+      ['[https://a.b/x](https://a.b/x)', '[[https://a.b/x]]([https://a.b/x])'],
+      ['http://a.b http://ci.dev/lo…', '[http://a.b] http://ci.dev/lo…'],
     ])('%s', (text, want) => {
       expect(links(text)).toBe(want);
     });

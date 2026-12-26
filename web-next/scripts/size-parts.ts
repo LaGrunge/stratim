@@ -33,13 +33,13 @@ export interface Budget {
 
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
-  [ENTRY]: { name: 'every page', js: 128, css: 5.9 },
+  [ENTRY]: { name: 'every page', js: 126.8, css: 5.9 },
   routes: { name: 'Actions', js: 18.4, css: 1.9 },
   pulls: { name: 'Pull requests', js: 29.45, css: 3.4 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 12.1, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
   pipelines: { name: 'Pipelines', js: 23.9, css: 2.2 },
-  'r._owner._repo.p._number': { name: 'a pipeline', js: 65.4, css: 7.7 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 65.9, css: 7.7 },
   'r._owner._repo.settings.crons': { name: 'the crons of a repository', js: 25, css: 3.8 },
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 33.4, css: 3.12 },
   'r._owner._repo.settings.crons_._cron': { name: 'the form of a cron', js: 33.4, css: 3.12 },
@@ -48,7 +48,7 @@ export const BUDGETS: Record<string, Budget> = {
   'settings_._level._-_section_': { name: 'the settings of the user and of the server', js: 22.3, css: 2.1 },
   'r._owner._repo.settings._-_section_': { name: 'the settings of a repository', js: 22.3, css: 2.1 },
   'o._org.settings._-_section_': { name: 'the settings of an organization', js: 22.3, css: 2.1 },
-  login: { name: 'the page of the login', js: 3.5, css: 0.6 },
+  login: { name: 'the page of the login', js: 3.75, css: 0.6 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
   stats: { name: 'Stats', js: 20.7, css: 4.3 },
   TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },
@@ -83,7 +83,7 @@ export const BUDGETS: Record<string, Budget> = {
     within: 'r._owner._repo.settings._-_section_',
   },
   Tokens: { name: 'the tokens in the settings', js: 12.9, css: 2.7, within: 'settings_._level._-_section_' },
-  'cli.auth': { name: 'the page a login of the CLI opens', js: 4.9, css: 0.6 },
+  'cli.auth': { name: 'the page a login of the CLI opens', js: 5.05, css: 0.6 },
   Agents: {
     name: 'the agents in the settings',
     js: 18.2,
@@ -111,7 +111,8 @@ export const BUDGETS: Record<string, Budget> = {
   ScopeList: { name: 'the repositories to choose of', js: 1.45, css: 0.3 },
   ThemeList: { name: 'the themes to choose of', js: 0.8 },
   flap: { name: 'the bird that flaps its wings', js: 10.4 },
-  JumpTo: { name: 'Jump to', js: 1.6, css: 0.6 },
+  tabTitle: { name: 'the title of the tab', js: 1.9 },
+  JumpTo: { name: 'Jump to', js: 1.75, css: 0.6 },
   RunTip: { name: 'a run of a strip, told to a finger', js: 1.65, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
   tabLive: { name: 'the event stream of the tab', js: 4.6 },

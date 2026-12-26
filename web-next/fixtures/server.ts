@@ -988,10 +988,11 @@ function file(res: ServerResponse, name: string, data: string) {
 }
 
 /** Cancel: the running steps are killed, the waiting ones skipped, the pipeline killed. */
-function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
+async function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
   if (refused(req, res)) return;
+  const { again } = await body(req);
   // its agent ends the finishing steps, and tells so a moment later
-  if (p.status === 'killed' && p.workflows.some((w) => w.stopping)) {
+  if (again && p.status === 'killed' && p.workflows.some((w) => w.stopping)) {
     setTimeout(() => {
       for (const w of p.workflows.filter((w) => w.stopping)) {
         w.status = 'killed';
@@ -1679,6 +1680,7 @@ createServer((req, res) => {
     for (const w of p.workflows)
       if (w.status === 'running') w.stopping = true;
       else if (w.status === 'pending') w.status = 'skipped';
+    emit(p, 'pipeline.finished', 'warning', { status: p.status }, `#${p.number} killed`);
     return void res.writeHead(204).end();
   }
   if (u.pathname === '/__fixture/many-repos' && req.method === 'POST') {

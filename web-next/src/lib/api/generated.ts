@@ -182,6 +182,7 @@ export interface BreakSuspect {
 export type Bucket = 'fix_ci' | 'rerun_ci' | 'approve' | 'running' | 'green';
 
 export interface CancelRequest {
+  again?: boolean;
   reason?: string;
 }
 

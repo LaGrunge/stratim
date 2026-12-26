@@ -217,6 +217,8 @@ type PipelineRestartOptions struct {
 type PipelineCancelOptions struct {
 	// Reason is recorded in the audit of a bot token.
 	Reason string `json:"reason,omitempty"`
+	// Again stops the after of steps and the finalizers a canceled pipeline still runs.
+	Again bool `json:"again,omitempty"`
 }
 
 // Whoami tells who the requests of the client are made by.

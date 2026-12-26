@@ -584,7 +584,7 @@ func (b *fakeBackend) RestartPlan(_ context.Context, id int64, how RestartHow) (
 	return b.plan, nil
 }
 
-func (b *fakeBackend) Cancel(_ context.Context, id int64, reason string) (*view.PipelineSummary, error) {
+func (b *fakeBackend) Cancel(_ context.Context, id int64, reason string, _ bool) (*view.PipelineSummary, error) {
 	sum, err := b.Pipeline(id)
 	if err != nil {
 		return nil, err

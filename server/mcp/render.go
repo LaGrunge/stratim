@@ -580,7 +580,7 @@ func nameOf(name, variant string) string {
 // afterLines tell which steps of the workflows a cancel stopped go on with their after,
 // with the advice for them:
 //
-//	mtr of test goes on with its after until 14:32:10 UTC at most: cancel again to stop it
+//	mtr of test goes on with its after until 14:32:10 UTC at most: cancel with again=true to stop it
 //	mtr of test: its after is being stopped
 func afterLines(sum *view.PipelineSummary, advice string) []string {
 	var lines []string

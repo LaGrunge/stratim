@@ -91,6 +91,9 @@ function forgeLinks(p: PipelineSummary): { label: string; href: string; mono?: s
   return out;
 }
 
+/** An agent stops a step within seconds: later the button to tell it so is back. */
+const TELL_AGAIN_MS = 30_000;
+
 function openExternal(href: string) {
   window.open(href, '_blank', 'noopener,noreferrer');
 }
@@ -135,9 +138,15 @@ export const Header = memo(function Header({
   const [doing, setDoing] = useState<'first' | 'metadata'>();
   /** the run that came of a restart while another pipeline was on the page */
   const [made, setMade] = useState<{ of: number; run: PipelineSummary }>();
-  const [confirming, setConfirming] = useState(false);
-  /** the finishing steps were told to stop, and end soon */
+  /** what is asked before it is done: to cancel it, or to stop its finishing steps too */
+  const [asking, setAsking] = useState<'cancel' | 'finish'>();
+  /** the finishing steps were told to stop, and end soon: they can be told again if they do not */
   const [ending, setEnding] = useState(false);
+  useEffect(() => {
+    if (!ending) return;
+    const t = setTimeout(() => setEnding(false), TELL_AGAIN_MS);
+    return () => clearTimeout(t);
+  }, [ending]);
   /** the note of a restart without an answer was put away */
   const [quiet, setQuiet] = useState(false);
   const offer = restartOffer(p.status, counts.fail + counts.killed, p.workflows.length, restartableWorkflows(p));
@@ -162,6 +171,8 @@ export const Header = memo(function Header({
   const cancelable = canCancel(p.status) && p.status !== 'blocked';
   const finishing = stillFinishing(p);
   const stops = finishing && ending;
+  // somebody else canceled it meanwhile: a yes to the one question is none to the other
+  if (asking && (asking === 'finish') !== finishing) setAsking(undefined);
   const links = forgeLinks(p);
   const primary = links[0];
   const phone = useLayout() === 'phone';
@@ -175,7 +186,7 @@ export const Header = memo(function Header({
     setMade(undefined);
     setFirst(undefined);
     setDoing(undefined);
-    setConfirming(false);
+    setAsking(undefined);
     setEnding(false);
     setQuiet(false);
     setChoice('failed');
@@ -228,20 +239,20 @@ export const Header = memo(function Header({
   };
 
   const askCancel = () => {
-    setConfirming(true);
+    setAsking(finishing ? 'finish' : 'cancel');
     // who waits for it, no event tells
     void qc.invalidateQueries({ queryKey: keys.pipeline(p.id), exact: true });
   };
 
   const cancel = async () => {
     if (busy) return;
-    setConfirming(false);
+    setAsking(undefined);
     setBusy('cancel');
     setFirst(undefined);
     setError(undefined);
     setMoved(undefined);
     try {
-      keepAnswer(qc, await cancelPipeline(qc, p.id));
+      keepAnswer(qc, await cancelPipeline(qc, p.id, finishing));
       if (finishing && idRef.current === p.id) setEnding(true);
     } catch (e) {
       setError(actionError('cancel', p.repo, e));
@@ -293,12 +304,12 @@ export const Header = memo(function Header({
     C: () => (cancelable || (finishing && !stops)) && !busy && askCancel(),
   });
 
-  const question = (cancelable || finishing) && confirming && (
+  const question = (cancelable || finishing) && asking && (
     <CancelConfirm
       again={finishing}
       note={finishing ? 'Their work is left undone' : cancelNote(p)}
       onYes={() => void cancel()}
-      onNo={() => setConfirming(false)}
+      onNo={() => setAsking(undefined)}
     />
   );
   const more = (

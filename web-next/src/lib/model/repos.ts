@@ -17,7 +17,6 @@
 // (the one of the newest pipeline first). Pure, so it is tested without a
 // browser; lib/scope.ts wires it to the query cache and the preferences.
 import type { Repo, RepoList } from '../api/types';
-import { repoTag } from './kind';
 import { MAX_REPOS, REPO_RE } from './pipelines';
 
 /** How many of the user's repositories a list shows: as many as one API query takes. */
@@ -59,25 +58,4 @@ export function defaultBranches(repos: readonly Repo[] | undefined): Map<string,
   const m = new Map<string, string>();
   for (const r of repos ?? []) if (r.default_branch) m.set(r.full_name, r.default_branch);
   return m;
-}
-
-/** How many repositories a search shows: of more the reader types on. */
-const FOUND = 50;
-
-/**
- * The repositories by a part of their name or their tag: those in scope first, then
- * the user's others in the API's order; more: how many are left out. Unless mine are
- * all of them (whole), an owner/name that is none of these is offered as it is typed.
- */
-export function findRepos(
-  text: string,
-  scope: readonly string[],
-  mine: readonly Repo[] = [],
-  whole = false,
-): { repos: string[]; more: number } {
-  const all = [...new Set([...scope, ...mine.map((r) => r.full_name)])];
-  const t = text.toLowerCase();
-  const found = t ? all.filter((r) => r.toLowerCase().includes(t) || repoTag(r).includes(t)) : all;
-  if (!found.length && !whole && REPO_RE.test(text)) return { repos: [text], more: 0 };
-  return { repos: found.slice(0, FOUND), more: Math.max(0, found.length - FOUND) };
 }

@@ -272,8 +272,9 @@ export const api = {
   restart: (id: number, req: RestartRequest, csrf: string | undefined, key: string) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/restart`, req, postHeaders(csrf, key)),
   /** 200: the pipeline's summary, canceled; 409 once it has finished. */
-  cancel: (id: number, csrf: string | undefined) =>
-    post<PipelineSummary>(`api/v2/pipelines/${id}/cancel`, {}, postHeaders(csrf)),
+  /** again: what a canceled one still runs to finish is stopped too. */
+  cancel: (id: number, again: boolean, csrf: string | undefined) =>
+    post<PipelineSummary>(`api/v2/pipelines/${id}/cancel`, again ? { again } : {}, postHeaders(csrf)),
   /** 200: the pipeline's summary, approved or declined; 409 once somebody decided, or it does not wait any more. */
   decide: (id: number, decision: Decision, csrf: string | undefined) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/${decision}`, {}, postHeaders(csrf)),
@@ -345,8 +346,8 @@ async function sendTwice<T>(
   }
 }
 
-export async function cancelPipeline(qc: QueryClient, id: number): Promise<PipelineSummary> {
-  return withCsrf(qc, (csrf) => api.cancel(id, csrf));
+export async function cancelPipeline(qc: QueryClient, id: number, again = false): Promise<PipelineSummary> {
+  return withCsrf(qc, (csrf) => api.cancel(id, again, csrf));
 }
 
 export async function decidePipeline(qc: QueryClient, id: number, decision: Decision): Promise<PipelineSummary> {

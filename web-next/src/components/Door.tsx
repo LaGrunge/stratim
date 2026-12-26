@@ -17,7 +17,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { APP_BASE } from '../lib/base';
 import { loginsQ } from '../lib/api/logins';
-import { setTitle } from './shell/tabTitle';
+import { setTitle } from '../lib/title';
 import { Unread } from './Unread';
 import './Door.css';
 

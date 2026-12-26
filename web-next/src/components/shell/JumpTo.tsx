@@ -26,7 +26,7 @@ import { MOST_REPOS, q } from '../../lib/api/client';
 import { useScope } from '../../lib/scope';
 import { useBackCloses } from '../../lib/sheets';
 import { repoTag } from '../../lib/model/kind';
-import { findRepos } from '../../lib/model/repos';
+import { findRepos } from '../../lib/model/findRepos';
 import { repoParams } from '../../lib/model/pipelines';
 import './JumpTo.css';
 
@@ -62,9 +62,10 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
   const mine = all.data?.items;
   /** the server lists no more than the newest */
   const whole = !!mine && mine.length < MOST_REPOS;
+  /** the number of a pipeline is typed, which no other repository is asked for */
+  const n = /^#?(\d{1,9})$/.exec(text.trim())?.[1];
   const { entries, more } = useMemo(() => {
     const t = text.trim().toLowerCase();
-    const n = /^#?(\d{1,9})$/.exec(t)?.[1];
     if (n)
       return {
         entries: scope.map(
@@ -103,17 +104,19 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
       ],
       more: found.more,
     };
-  }, [navigate, scope, mine, whole, text]);
+  }, [navigate, scope, mine, whole, text, n]);
   /** said under what is found: that it may not be all */
-  const note = more
-    ? `${more} more repositories: type more of the name.`
-    : all.isPending
-      ? 'Reading your other repositories…'
-      : !mine
-        ? 'Your other repositories could not be read.'
-        : !whole && text.trim()
-          ? `Only your ${MOST_REPOS} newest repositories are searched: type owner/name for another.`
-          : undefined;
+  const note = n
+    ? undefined
+    : more
+      ? `${more} more ${more === 1 ? 'repository' : 'repositories'}: type more of the name.`
+      : all.isPending
+        ? 'Reading your other repositories…'
+        : !mine
+          ? 'Your other repositories could not be read.'
+          : !whole && text.trim()
+            ? `Only your ${MOST_REPOS} newest repositories are searched: type owner/name for another.`
+            : undefined;
 
   const pick = (e: Entry | undefined) => {
     if (!e) return;
@@ -175,7 +178,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
               <span className="jh">{e.hint}</span>
             </li>
           ))}
-          {!entries.length && !all.isPending && <li className="none">Nothing here by that name.</li>}
+          {!entries.length && (n || !all.isPending) && <li className="none">Nothing here by that name.</li>}
           {note && <li className="none">{note}</li>}
         </ul>
       </div>

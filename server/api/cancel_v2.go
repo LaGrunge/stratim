@@ -36,6 +36,9 @@ const cancelReasonMaxLen = 200
 type CancelRequest struct {
 	// Reason is recorded in the audit of a call made with a bot token.
 	Reason string `json:"reason"`
+	// Again stops what a canceled pipeline still runs, the after of its steps and its
+	// finalizers. Without it a pipeline canceled meanwhile is left to finish.
+	Again bool `json:"again"`
 } //	@name	CancelRequest
 
 // CancelPipelineV2
@@ -45,7 +48,7 @@ type CancelRequest struct {
 //	@Description	bot token needs the restart scope and the repo among those it may use. The body is optional. A
 //	@Description	pipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the
 //	@Description	first one took. Of a canceled pipeline whose workflows still run the after of a step or their
-//	@Description	finalizers, a cancel stops those too: until in the after of a step tells how long that may go on.
+//	@Description	finalizers, one with again stops those too: until in the after of a step tells how long that may go on.
 //	@Description	waited_for_by of the answer names the restarts that took over its workflows that had not
 //	@Description	ended: they do not pass now.
 //	@Router			/v2/pipelines/{pipeline_id}/cancel [post]
@@ -86,19 +89,22 @@ func cancelPipelineV2(c *gin.Context, views *view.Service) (*view.PipelineSummar
 		return nil, badRequest("reason: want at most %d bytes", cancelReasonMaxLen)
 	}
 	session.SetBotAuditReason(c, req.Reason)
-	return cancelPipelineV2Core(c, views, id, req.Reason)
+	return cancelPipelineV2Core(c, views, id, req.Reason, req.Again)
 }
 
 // cancelPipelineV2Core cancels the pipeline as the user of the request, over
 // API v2 and MCP alike; the reason is checked, not recorded: the caller
 // records it.
-func cancelPipelineV2Core(c *gin.Context, views *view.Service, id int64, reason string) (*view.PipelineSummary, error) {
+func cancelPipelineV2Core(c *gin.Context, views *view.Service, id int64, reason string, again bool) (*view.PipelineSummary, error) {
 	if len(reason) > cancelReasonMaxLen {
 		return nil, badRequest("reason: want at most %d bytes", cancelReasonMaxLen)
 	}
 	pl, repo, err := pipelineForPush(c, id, "canceling")
 	if err != nil {
 		return nil, err
+	}
+	if pl.Status == model.StatusKilled && !again {
+		return nil, notCancelable(pl.Status)
 	}
 	// who waits for what the cancel stops is told as of before it
 	before, err := views.Pipeline(v2Access(c), pl.ID)

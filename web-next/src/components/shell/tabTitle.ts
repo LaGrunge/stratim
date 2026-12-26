@@ -13,22 +13,16 @@
 // limitations under the License.
 
 // The title of the browser's tab, of every page but the ones of nobody signed in (Door.tsx tells
-// theirs by setTitle). It goes by the router and the query cache, beside React: no page is drawn for it.
+// theirs by setTitle). It goes by the router and the query cache, beside React: no page is drawn for it,
+// and none waits for it.
 import type { QueryClient } from '@tanstack/react-query';
 import type { AnyRouter } from '@tanstack/react-router';
 import { keys } from '../../lib/api/client';
 import type { PipelineSummary } from '../../lib/api/types';
 import { kindOf, repoName } from '../../lib/model/kind';
 import { statusWord } from '../../lib/model/words';
+import { setTitle } from '../../lib/title';
 import { NAV } from './nav';
-
-const APP = 'Stratim';
-
-export function setTitle(...parts: (string | undefined)[]) {
-  const title = parts.filter(Boolean).join(' · ');
-  const whole = title.endsWith(APP) ? title : title ? `${title} · ${APP}` : APP;
-  if (document.title !== whole) document.title = whole;
-}
 
 /** The page of the router, as far as its title goes. */
 export interface Shown {
@@ -82,13 +76,16 @@ export function watchTitle(router: AnyRouter, qc: QueryClient) {
       shown && titleParts(shown, pipeline ? qc.getQueryData<PipelineSummary>(keys.pipeline(pipeline)) : undefined);
     if (parts) setTitle(...parts);
   };
-  router.subscribe('onResolved', () => {
+  const look = () => {
     // of an address that leads nowhere it is the root
     const last = router.state.matches.at(-1);
     shown = last && { routeId: last.routeId, params: last.params, search: last.search as Shown['search'] };
     pipeline = last?.routeId === '/r/$owner/$repo/p/$number' ? (last.loaderData as { id?: number })?.id : undefined;
     tell();
-  });
+  };
+  router.subscribe('onResolved', look);
+  // the first page may have been there before this
+  if (router.state.resolvedLocation) look();
   qc.getQueryCache().subscribe(({ type, query: { queryKey } }) => {
     if (type === 'updated' && pipeline && queryKey[0] === 'pipeline' && queryKey[1] === pipeline) tell();
   });

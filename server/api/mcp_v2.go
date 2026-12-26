@@ -515,7 +515,7 @@ func (b *mcpBackend) RestartPlan(_ context.Context, id int64, how mcp.RestartHow
 	return restartPlanV2(b.c, b.deps.Views, id, pipeline.FailedRestart{Run: how.Run, FromStart: how.FromStart})
 }
 
-func (b *mcpBackend) Cancel(_ context.Context, id int64, reason string) (*view.PipelineSummary, error) {
+func (b *mcpBackend) Cancel(_ context.Context, id int64, reason string, again bool) (*view.PipelineSummary, error) {
 	if !b.CanRestart() {
 		return nil, &view.Error{Kind: view.MissingScope, Msg: "missing scope: restart", Scope: string(model.BotScopeRestart)}
 	}
@@ -529,7 +529,7 @@ func (b *mcpBackend) Cancel(_ context.Context, id int64, reason string) (*view.P
 	}
 	session.SetBotAuditReason(b.c, audit)
 	//nolint:contextcheck // the cancel is of the request, as over API v2
-	return cancelPipelineV2Core(b.c, b.deps.Views, id, reason)
+	return cancelPipelineV2Core(b.c, b.deps.Views, id, reason, again)
 }
 
 func (b *mcpBackend) Repos(limit int) (*view.RepoList, error) {

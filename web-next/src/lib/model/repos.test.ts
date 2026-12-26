@@ -14,8 +14,9 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { Repo, RepoList } from '../api/types';
+import { findRepos } from './findRepos';
 import { MAX_REPOS } from './pipelines';
-import { AUTO_SCOPE, autoScope, defaultBranches, findRepos, parseRepos, scopeOf } from './repos';
+import { AUTO_SCOPE, autoScope, defaultBranches, parseRepos, scopeOf } from './repos';
 
 const repo = (full_name: string, default_branch = 'main'): Repo => {
   const [owner = '', name = ''] = full_name.split('/');
@@ -76,9 +77,10 @@ describe('the repositories in scope', () => {
     expect(findRepos('COL', [], mine).repos).toEqual(['acme/mariadb-columnstore']);
     // one the list may lack is offered as it is typed
     expect(findRepos('Acme/Other', [], mine).repos).toEqual(['Acme/Other']);
+    expect(findRepos('acme/mariadb', [], mine).repos).toEqual(['acme/mariadb-columnstore', 'acme/mariadb']);
     expect(findRepos('Acme/Other', [], mine, true).repos).toEqual([]);
     expect(findRepos('other', [], mine).repos).toEqual([]);
     const many = Array.from({ length: 70 }, (_, i) => repo('o/r' + i, ''));
-    expect(findRepos('o/r', [], many)).toMatchObject({ more: 20, repos: { length: 50 } });
+    expect(findRepos('o/r', [], many)).toMatchObject({ more: 20, repos: { length: 51 } });
   });
 });
