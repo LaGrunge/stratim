@@ -114,6 +114,17 @@ describe('who has the move and who waits for whom', () => {
     expect([t.unread, t.unsupported, t.total]).toEqual([2, 1, 5]);
   });
 
+  it('CI that fails and runs on is to be fixed already', () => {
+    const red = (group: string, also?: string[]) => {
+      const p = pull('dagny', group, 'author', { also });
+      return [moveOf(p).verb, whyOf(p)];
+    };
+    for (const group of ['ready_red', 'draft_red']) {
+      expect(red(group, ['behind', 'ci_running'])).toEqual(['Fix CI', 'CI is failing, the run goes on']);
+      expect(red(group, ['behind'])).toEqual(['Fix CI', 'CI failed']);
+    }
+  });
+
   it('bots are no people: their pull requests are by themselves, a review of one is still owed', () => {
     const bot = { author_bot: true };
     const t = team([

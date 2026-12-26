@@ -139,6 +139,27 @@ describe('buildMatrix', () => {
 
   const ok = ['success'];
   const red = ['failure'];
+  it('says in the CI line that the run goes on when some of it failed', () => {
+    const at = (...failed: string[]) => {
+      const cells = [...failed.map((name) => cell(name, 'failure')), cell('test', 'running')];
+      const head = pipe(9, 'running', { steps_ok: 57, steps_total: 68 });
+      const p = pull(1, 'fix_ci', { head_sha: 'd19463e0', head });
+      return blockerLine(
+        p,
+        buildMatrix({
+          pull: { ...p, state: 'open' },
+          event_id: 1,
+          commits: [commit('d19463e0', [attempt(9, 'running', cells)], true)],
+          rows: cells.map((c) => c.name),
+        }),
+      );
+    };
+    expect(at('a', 'b', 'c').title).toBe('3 checks fail already on the head d19463e, CI still runs');
+    expect(at('a').title).toBe('1 check fails already on the head d19463e, CI still runs');
+    expect(at().title).toBe('Some checks fail already on the head d19463e, CI still runs');
+    expect(at('a').detail).toBe('57 of 68 steps passed so far · restart what failed now, or wait for the rest');
+  });
+
   it.each([
     ['one run', [red], 'failed', []],
     ['red from the start', [red, ['failure', 'failure']], 'failed on all 3 runs', []],

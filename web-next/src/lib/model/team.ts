@@ -94,6 +94,7 @@ export const personKey = (login: string, forgeId?: number) =>
 
 type Own = [tone: MoveTone, slot: Slot, verb: string, words: string, why: string];
 const RED: Own = ['bad', 'fix', 'Fix CI', 'to fix', 'CI failed'];
+const FAILING: Own = ['bad', 'fix', 'Fix CI', 'to fix', 'CI is failing, the run goes on'];
 
 /** What the author has to do in a group, and why. */
 const OWN: Record<string, Own> = {
@@ -123,6 +124,7 @@ const MAIN: Own = ['bad', 'fix', 'Fix the base', 'to fix', 'its base branch is r
 function ownOf(p: PullView): Own {
   const group = p.group ?? '';
   if (p.mover_role === 'main_owner') return MAIN;
+  if ((group === 'ready_red' || group === 'draft_red') && p.also?.includes('ci_running')) return FAILING;
   if (group === 'no_ci' || group === 'draft_no_ci') return p.head ? OWN.no_ci! : NO_RUN;
   if (group === 'no_reviewer' && p.reviewers?.some((r) => r.team && r.requested))
     return ['warn', 'sort', 'Ask a reviewer', 'no reviewer', 'only a team was asked to review it'];

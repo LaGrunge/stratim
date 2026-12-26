@@ -23,9 +23,9 @@ type PullGroup string
 const (
 	// PullGroupMainRed: CI is red only on what the default branch fails too.
 	PullGroupMainRed PullGroup = "main_red"
-	// PullGroupDraftRed: a draft whose CI is red.
+	// PullGroupDraftRed: a draft whose CI is red, or runs and will be.
 	PullGroupDraftRed PullGroup = "draft_red"
-	// PullGroupReadyRed: CI is red.
+	// PullGroupReadyRed: CI is red, or runs and will be.
 	PullGroupReadyRed PullGroup = "ready_red"
 	// PullGroupCIBlocked: the pipeline waits for an approval.
 	PullGroupCIBlocked PullGroup = "ci_blocked"
@@ -97,6 +97,9 @@ const (
 	PullTagNoReviewer PullTag = "no_reviewer"
 	PullTagBaseGone   PullTag = "base_gone"
 	PullTagDormant    PullTag = "dormant"
+	// PullTagCIRunning: CI is red already while the head pipeline still runs. More
+	// may fail; what failed can be restarted now.
+	PullTagCIRunning PullTag = "ci_running"
 )
 
 // PullTaskKind is what a reviewer owes.

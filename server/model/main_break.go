@@ -313,13 +313,31 @@ func BreakOwner(runs []*Pipeline) string {
 // MayBlameMain tells whether the default branch of the repo may be why the pull
 // request is red.
 func (p *Pull) MayBlameMain(repo *Repo) bool {
-	return p.State == PullOpen && p.BaseRef != "" && p.BaseRef == repo.Branch && p.HeadStatus.Failed()
+	return p.intoMain(repo) && p.HeadStatus.Failed()
+}
+
+func (p *Pull) intoMain(repo *Repo) bool {
+	return p.State == PullOpen && p.BaseRef != "" && p.BaseRef == repo.Branch
+}
+
+// MayExcuse tells whether the default branch of the repo may be why the head of the
+// pull request, which runs, fails. Not once it was told to fail, was being the row
+// before: the move does not go back and forth while a pipeline runs.
+func (p *Pull) MayExcuse(repo *Repo, was *Pull) bool {
+	return p.intoMain(repo) && (p.HeadFailingAt == 0 || p.HeadPipelineID != was.HeadPipelineID)
+}
+
+// Excuses tells whether the head of the pull request, one that MayExcuse, failed so
+// far only what the branch fails too: more may fail, so nobody is called until it
+// ended, or failed more.
+func (b *MainBreak) Excuses(p *Pull, failed map[string]int64) bool {
+	return b.OwnerFor(p, failed) != ""
 }
 
 // OwnerFor is who is to repair the default branch for the pull request to pass,
 // one that MayBlameMain: it failed only steps, given by their keys, that the
 // branch is confirmed to fail too, in a pipeline that may have had that of it. Else
-// empty.
+// empty, as when a workflow of it failed without a step: that the branch never has.
 func (b *MainBreak) OwnerFor(p *Pull, failed map[string]int64) string {
 	if b == nil || !b.Confirmed || len(failed) == 0 || p.HeadCreatedAt <= b.GreenAt {
 		return ""

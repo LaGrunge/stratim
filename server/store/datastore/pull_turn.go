@@ -72,11 +72,95 @@ func mainOwner(sess *xorm.Session, repo *model.Repo, row *model.Pull) (string, e
 	if err != nil || b == nil || b.Branch != repo.Branch {
 		return "", err
 	}
-	failed, err := failedSteps(sess, row.HeadPipelineID)
+	failed, err := allFailed(sess, row.HeadPipelineID)
 	if err != nil {
 		return "", err
 	}
 	return b.OwnerFor(row, failed[row.HeadPipelineID]), nil
+}
+
+// headFails tells whether the head of the row, which was the other before, runs and
+// will end red: not by what the default branch fails too, until it is told to fail.
+func headFails(sess *xorm.Session, repo *model.Repo, row, was *model.Pull) (bool, error) {
+	if !row.HeadRuns() {
+		return false, nil
+	}
+	failing, err := failingRuns(sess, row.HeadPipelineID)
+	if err != nil || !failing[row.HeadPipelineID] || !row.MayExcuse(repo, was) {
+		return failing[row.HeadPipelineID], err
+	}
+	b, err := keptBreak(sess, repo.ID)
+	if err != nil || b == nil || b.Branch != repo.Branch {
+		return true, err
+	}
+	failed, err := allFailed(sess, row.HeadPipelineID)
+	if err != nil {
+		return false, err
+	}
+	return !b.Excuses(row, failed[row.HeadPipelineID]), nil
+}
+
+// PullsFailing are those of the pipelines, which run, that will end red.
+func (s storage) PullsFailing(pipelineIDs ...int64) (map[int64]bool, error) {
+	sess := s.engine.NewSession()
+	defer sess.Close()
+	return failingRuns(sess, pipelineIDs...)
+}
+
+// failingRuns is PullsFailing in a session: those of which a workflow failed, one
+// taken over too, or runs on after a step of it failed. One that lost its agent and
+// runs again has no such step any more.
+func failingRuns(sess *xorm.Session, pipelineIDs ...int64) (map[int64]bool, error) {
+	const idsAtOnce = 100
+	failing := make(map[int64]bool)
+	for ids := range slices.Chunk(pipelineIDs, idsAtOnce) {
+		takenBy, ran, err := takenOver(sess, ids)
+		if err != nil {
+			return nil, err
+		}
+		var workflows []*model.Workflow
+		if err := sess.Cols("id", "pipeline_id", "pid", "state").In("pipeline_id", ids).Find(&workflows); err != nil {
+			return nil, err
+		}
+		for _, w := range workflows {
+			takenBy[w.ID] = append(takenBy[w.ID], w.PipelineID)
+		}
+		type key struct {
+			pipelineID int64
+			pid        int
+		}
+		running := make(map[key]int64)
+		var in []int64
+		for _, w := range slices.Concat(ran, workflows) {
+			switch {
+			case w.State.Failed():
+				for _, id := range takenBy[w.ID] {
+					failing[id] = true
+				}
+			case !w.State.IsDone():
+				running[key{w.PipelineID, w.PID}] = w.ID
+				in = append(in, w.PipelineID)
+			}
+		}
+		if len(in) == 0 {
+			continue
+		}
+		slices.Sort(in)
+		var steps []*model.Step
+		// one whose failure cancels the pipeline has it killed, not red
+		if err := sess.Distinct("pipeline_id", "ppid").
+			Where(builder.In("pipeline_id", slices.Compact(in)).And(builder.In("state", failedStatuses)).
+				And(builder.NotIn("COALESCE(failure, '')", model.FailureIgnore, model.FailureCancel))).
+			Find(&steps); err != nil {
+			return nil, err
+		}
+		for _, step := range steps {
+			for _, id := range takenBy[running[key{step.PipelineID, step.PPID}]] {
+				failing[id] = true
+			}
+		}
+	}
+	return failing, nil
 }
 
 // mainPushes are the last pipelines of pushes to the default branch of the repo
@@ -168,6 +252,46 @@ func failedSteps(sess *xorm.Session, pipelineIDs ...int64) (model.FailedSteps, e
 	return failed, nil
 }
 
+// PullFailed are the PullFailedSteps and the workflows that failed without one.
+func (s storage) PullFailed(pipelineIDs ...int64) (model.FailedSteps, error) {
+	sess := s.engine.NewSession()
+	defer sess.Close()
+	return allFailed(sess, pipelineIDs...)
+}
+
+// allFailed is PullFailed in a session.
+func allFailed(sess *xorm.Session, pipelineIDs ...int64) (model.FailedSteps, error) {
+	failed, err := failedSteps(sess, pipelineIDs...)
+	if err != nil {
+		return nil, err
+	}
+	const idsAtOnce = 100
+	for ids := range slices.Chunk(pipelineIDs, idsAtOnce) {
+		takenBy, ran, err := takenOver(sess, ids)
+		if err != nil {
+			return nil, err
+		}
+		var workflows []*model.Workflow
+		if err := sess.Cols("id", "pipeline_id", "name", "environ", "state").In("pipeline_id", ids).Find(&workflows); err != nil {
+			return nil, err
+		}
+		for _, w := range workflows {
+			takenBy[w.ID] = append(takenBy[w.ID], w.PipelineID)
+		}
+		for _, w := range slices.Concat(ran, workflows) {
+			if !w.State.Failed() {
+				continue
+			}
+			for _, id := range takenBy[w.ID] {
+				if !slices.Contains(slices.Collect(maps.Values(failed[id])), w.ID) {
+					failed.Add(&model.FailedStep{PipelineID: id, WorkflowID: w.ID, Workflow: w.Name, Environ: w.Environ})
+				}
+			}
+		}
+	}
+	return failed, nil
+}
+
 // takenOver are the workflows the pipelines took over from others, and which of
 // the pipelines took each, by its id.
 func takenOver(sess *xorm.Session, pipelineIDs []int64) (takenBy map[int64][]int64, ran []*model.Workflow, err error) {
@@ -186,7 +310,7 @@ func takenOver(sess *xorm.Session, pipelineIDs []int64) (takenBy map[int64][]int
 	}
 	const idsAtOnce = 1000
 	for ids := range slices.Chunk(slices.Sorted(maps.Keys(takenBy)), idsAtOnce) {
-		if err := sess.Cols("id", "pipeline_id", "pid", "name", "environ").In("id", ids).Find(&ran); err != nil {
+		if err := sess.Cols("id", "pipeline_id", "pid", "name", "environ", "state").In("id", ids).Find(&ran); err != nil {
 			return nil, nil, err
 		}
 	}

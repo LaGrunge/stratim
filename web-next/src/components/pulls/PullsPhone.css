@@ -224,6 +224,11 @@
       line-height: 20px;
       white-space: normal;
     }
+    .pulls .it .s.on-fail,
+    .pulls .it .s.on-fail .path {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
     .pulls .it .s .repo-n {
       max-width: 100%;
     }

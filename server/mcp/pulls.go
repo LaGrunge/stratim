@@ -88,8 +88,14 @@ func callPulls(_ context.Context, env *Env, args json.RawMessage) (string, error
 	for _, e := range list.Errors {
 		o.linef("%s: %s, may be incomplete or outdated", oneLine(e.Repo), e.Code)
 	}
+	runs := false
 	for i := range list.Items[:min(len(list.Items), pullsListed)] {
 		env.pullLine(&o, &list.Items[i], a.Repo == "")
+		runs = runs || slices.Contains(list.Items[i].Also, string(model.PullTagCIRunning))
+	}
+	if runs {
+		// not in the description, which every session pays for
+		o.linef("ci_running: the head pipeline still runs, more may fail; what failed can be restarted now")
 	}
 	if more := len(list.Items) - pullsListed; more > 0 {
 		o.linef("not listed, waiting for less: %d", more)

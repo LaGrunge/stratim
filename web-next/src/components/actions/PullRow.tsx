@@ -32,6 +32,7 @@ import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { Avatar } from '../avatar';
 import { openRow, PullTitle } from '../PullTitle';
+import { FailingRun } from '../FailingRun';
 import { StoppedCause } from '../StoppedCause';
 
 export const pullKey = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`;
@@ -152,6 +153,12 @@ function Sub({ p, names, me }: { p: PullView; names: ReadonlyMap<string, string>
           {by}
           <StoppedCause error={line.error} word={line.word} />
         </div>
+      );
+    case 'failing':
+      return (
+        <FailingRun line={line} head={head!} eta={head!.eta_s}>
+          {by}
+        </FailingRun>
       );
     case 'red':
       return (

@@ -402,6 +402,9 @@ type PullAround struct {
 	// MainOwner is who is to repair the default branch for it to pass, empty
 	// when nobody is.
 	MainOwner string
+	// Failing: its head pipeline runs, and will end red by what failed of it
+	// already, see MainBreak.Excuses.
+	Failing bool
 	// Settings are those of its repo, inherited ones too.
 	Settings SettingsInForce
 }

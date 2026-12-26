@@ -163,6 +163,9 @@ type Facts struct {
 	// else when it was created, HeadCreated always that.
 	HeadFinished int64
 	HeadCreated  int64
+	// FailingAt is since when that pipeline was seen to fail, 0 when it was not:
+	// CI is red from then on, though it runs.
+	FailingAt int64
 	// MainRed: CI is red only on what the default branch fails too. It is
 	// set only with MainOwner, who is to repair that, or, once it is not so any
 	// more, was: MainOwnerAt is since when.
@@ -204,6 +207,9 @@ type Facts struct {
 	// changes Updated, and does not end a wait.
 	Was      model.PullGroup
 	WasSince int64
+
+	// failing: it is red though it runs, as settle found.
+	failing bool
 }
 
 // Task is what a reviewer owes, since when.
@@ -334,6 +340,9 @@ func Classify(f Facts, now time.Time) Verdict {
 func (f *Facts) settle() {
 	if f.Stale {
 		f.CI = CINone
+	}
+	if f.failing = f.CI == CIRunning && f.FailingAt != 0; f.failing {
+		f.CI = CIRed
 	}
 	if f.Mergeable != model.PullMergeableYes && f.Mergeable != model.PullMergeableNo {
 		f.Mergeable, f.MergeState = model.PullMergeableUnknown, model.PullMergeStateUnknown
@@ -686,8 +695,9 @@ func ciEnded(f *Facts) int64 {
 }
 
 // ciBlamed is since when a red CI is for who has to repair it: the owner of
-// the default branch, or the author once it is theirs again.
-func ciBlamed(f *Facts) int64 { return max(ciEnded(f), f.MainOwnerAt) }
+// the default branch, or the author once it is theirs again. That it ends changes
+// nothing for who repairs what failed before.
+func ciBlamed(f *Facts) int64 { return max(cmp.Or(f.FailingAt, ciEnded(f)), f.MainOwnerAt) }
 
 // ciRuns is since when CI runs or waits to, 0 when it does not.
 func ciRuns(f *Facts) int64 {
@@ -801,6 +811,7 @@ func alsoOf(f *Facts, group model.PullGroup, asleep bool) []model.PullTag {
 		model.PullGroupNoReviewer)
 	add(model.PullTagBaseGone, f.BaseGone, model.PullGroupRetarget)
 	add(model.PullTagDormant, asleep, model.PullGroupDormant)
+	add(model.PullTagCIRunning, f.failing)
 	return also
 }
 
