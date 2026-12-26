@@ -61,7 +61,7 @@ export function SignedOut() {
     if (!signedOut()) return;
     // the next page has nothing typed: it is read once somebody is signed in, who is led back at once
     signedIn();
-    toLogin();
+    toLogin(true);
   }, [path]);
   // back from the other tab: whether somebody signed in there
   useEffect(() => {
