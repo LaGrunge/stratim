@@ -242,7 +242,8 @@ test('the styles held back of a report, a pull request or a pipeline: its skelet
 
 test('styles that never come: the list after 5 s, and no skeleton again', async ({ page }) => {
   await page.route(/assets\/PipelinesPhone-.*\.css/, () => {});
-  await page.goto('/pipelines');
+  // the page is not loaded either while they are waited for
+  await page.goto('/pipelines', { waitUntil: 'commit' });
   await expect(page.locator('.pls .sk')).toBeVisible();
   await expect(page.locator('.pls .num').first()).toBeVisible({ timeout: 8000 });
   const set = (name: string) => page.locator('.fb-seg').getByRole('radio', { name });
