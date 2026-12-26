@@ -525,3 +525,25 @@ for (const theme of ['graphite', 'espresso', 'porcelain', 'linen'])
         expect(over, `${width} ${search}`).toEqual([]);
       }
   });
+
+test('the keys of the map choose one day, wherever they go', async ({ page }) => {
+  await page.goto('/flakes?view=map&days=84');
+  const row = (i: number) => page.locator(`[data-row="${i}"]`);
+  const chosen = async (...cells: string[]) =>
+    expect(await page.locator('.wc .at').evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.cell))).toEqual(
+      cells,
+    );
+  await row(1).focus();
+  await chosen();
+  // over the edge of a week, and back
+  for (let i = 0; i < 9; i++) {
+    await page.keyboard.press('ArrowRight');
+    await chosen('1.' + i);
+  }
+  for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowLeft');
+  await chosen('1.6');
+  await row(2).focus();
+  await chosen('2.6');
+  await row(2).blur();
+  await chosen();
+});
