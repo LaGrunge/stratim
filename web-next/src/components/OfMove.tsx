@@ -18,7 +18,7 @@ import { count } from '../lib/format';
 import { firstCause } from '../lib/model/firstCause';
 import { personKey, whyOf, type Move } from '../lib/model/team';
 import { Glyph } from './glyphs';
-import { Names } from './Names';
+import { Names, useName } from './Names';
 
 /** Why CI failed, when that is what to do about it. */
 export function Cause({ p }: { p: PullView }) {
@@ -40,6 +40,7 @@ export const owing = (p: PullView) => (p.reviewers ?? []).filter((r) => r.task &
 /** Why it is their move, and who waits for it. */
 export function OfMove({ m, who }: { m: Move; who: { key: string } }) {
   const { p } = m;
+  const name = useName();
   if (m.slot === 'review') {
     const others = owing(p).filter((l) => personKey(l) !== who.key);
     return (
@@ -49,7 +50,7 @@ export function OfMove({ m, who }: { m: Move; who: { key: string } }) {
         ) : (
           <>
             <Names logins={[p.author]} />
-            {why('waits')}
+            {why(name(p.author) === 'you' ? 'wait' : 'waits')}
           </>
         )}
         {others.length > 0 && (

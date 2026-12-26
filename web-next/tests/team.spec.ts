@@ -103,7 +103,7 @@ test('a person opens in place, and a line of it is the pull request', async ({ p
   await expect(moves.getByRole('heading')).toHaveText('Your move');
   await expect(moves.locator('.ln .vb')).toHaveText(['Review again', 'Review', 'Answer', 'Merge']);
   await expect(waits).toContainText('CI is running');
-  await expect(page.locator('.dt footer a')).toHaveAttribute('href', '/pulls?author=LaGrunge');
+  await expect(page.locator('.dt footer a').last()).toHaveAttribute('href', '/pulls?author=LaGrunge');
   await expect(moves.locator('.ln .tt').first()).toHaveAttribute('href', /\/pull\/5104$/);
   await more.click();
   await expect(page.locator('.dt')).toHaveCount(0);

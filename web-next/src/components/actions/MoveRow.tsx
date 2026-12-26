@@ -28,7 +28,7 @@ import { Glyph } from '../glyphs';
 import { OfMove } from '../OfMove';
 import { RepoName } from '../RepoTag';
 import { StoppedCause } from '../StoppedCause';
-import { Button } from './Button';
+import { Button, Told } from './Button';
 import { Row, titleId } from './Row';
 import { useAgain, type OnRestart, type RowAction } from './useRestarts';
 
@@ -38,6 +38,7 @@ export const MoveRow = memo(function MoveRow({
   names,
   now,
   selected,
+  theirs,
   action: acted,
   onRestart,
 }: {
@@ -47,6 +48,8 @@ export const MoveRow = memo(function MoveRow({
   names: ReadonlyMap<string, string>;
   now: number;
   selected: boolean;
+  /** of another: told, not offered */
+  theirs: boolean;
   action: RowAction | undefined;
   onRestart: OnRestart;
 }) {
@@ -71,17 +74,21 @@ export const MoveRow = memo(function MoveRow({
       selected={selected}
       told={told}
       move={
-        <Button
-          does={does}
-          tone={m.tone}
-          by={titleId(key)}
-          repo={p.repo}
-          again={again}
-          action={action}
-          lost={lost}
-          onRestart={onRestart}
-          title={m.slot === 'merge' ? readyWhy(p) : undefined}
-        />
+        theirs ? (
+          <Told tone={m.tone}>{does.t === 'restart' ? m.verb : does.label}</Told>
+        ) : (
+          <Button
+            does={does}
+            tone={m.tone}
+            by={titleId(key)}
+            repo={p.repo}
+            again={again}
+            action={action}
+            lost={lost}
+            onRestart={onRestart}
+            title={m.slot === 'merge' ? readyWhy(p) : undefined}
+          />
+        )
       }
     >
       <Reason m={m} who={who} repo={<RepoName repo={p.repo} names={names} />} />

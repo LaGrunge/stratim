@@ -16,9 +16,12 @@
 // server judged them (group, movers, the tasks of the reviewers). A move of
 // one person is the wait of another, and both are told from the same pull
 // request. People are by name, never by how much they have to do.
+import { personKey } from './person';
 import { count } from '../format';
 import type { PeopleList, PullView } from '../api/types';
 import type { MoveTone } from './moves';
+
+export { personKey };
 
 /** The kinds of moves, in the order they are told in. */
 export type Slot = 'review' | 'fix' | 'sort' | 'merge';
@@ -80,15 +83,6 @@ export interface Team {
   /** of how many the forge does not tell the reviews */
   unsupported: number;
 }
-
-/**
- * Who a login is of. A forge keeps the case of one, and takes any. The same
- * login on two forges may be of two people: they are one here as long as the
- * pull requests do not tell the forge of a login, and then nothing else is to
- * leave it out.
- */
-export const personKey = (login: string, forgeId?: number) =>
-  (forgeId === undefined ? '' : forgeId + ':') + login.toLowerCase();
 
 type Own = [tone: MoveTone, slot: Slot, verb: string, words: string, why: string];
 const RED: Own = ['bad', 'fix', 'Fix CI', 'to fix', 'CI failed'];
@@ -336,6 +330,16 @@ export function teamOf(
     unread,
     unsupported,
   };
+}
+
+/** All whose queue can be looked at, by name: those of Team, whether they have anything to do or not. Bots have none. */
+export function peopleOf(
+  pulls: readonly PullView[],
+  people: Pick<PeopleList, 'items'> | undefined,
+  me?: string,
+): Person[] {
+  const { people: busy, free } = teamOf(pulls, people, me);
+  return [...busy, ...free].sort(byName);
 }
 
 /** A pull request that waits too long, and who can move it: people by login, or what stands for them. */

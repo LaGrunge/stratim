@@ -28,7 +28,7 @@ import { NAV } from './nav';
 export interface Shown {
   routeId: string;
   params: Record<string, string | undefined>;
-  search: { repo?: unknown; deploy?: unknown };
+  search: { repo?: unknown; deploy?: unknown; as?: unknown };
 }
 
 /** The state of a pipeline in a word or two: they come first, a tab is narrow. */
@@ -64,6 +64,7 @@ export function titleParts({ routeId: id, params, search }: Shown, p?: PipelineS
   if (org || level)
     return [...(section ? [sentence(section)] : []), org ?? (level === 'server' ? 'Server' : 'You'), 'Settings'];
   const screen = NAV.find((n) => n.to === routeId)?.label ?? 'Nothing here';
+  if (routeId === '/' && typeof search.as === 'string') return [`${screen} of ${search.as}`];
   // a list of one repository by its address
   const only = Array.isArray(search.repo) ? (search.repo.length === 1 ? search.repo[0] : undefined) : search.repo;
   return typeof only === 'string' ? [screen, repoName(only)] : [screen];

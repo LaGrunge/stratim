@@ -162,14 +162,20 @@ export function Details({ p, sel, whole, onWhole, unread }: { p: Person; unread:
         <Rest of={waits!.length} whole={whole} onWhole={onWhole} />
         {!waits!.length && <p className="q">Nobody.</p>}
       </section>
-      {p.pulls.length > 0 && (
-        <footer>
-          <Link to="/pulls" search={{ author: p.pulls[0]!.author }} className="lnk">
-            {mine ? 'Your pull requests' : `Pull requests of ${p.login}`}
-          </Link>
-          <Icon name="chev-r" size={13} />
-        </footer>
-      )}
+      <footer>
+        <Link to="/" search={mine ? {} : { as: p.login }} className="lnk">
+          {mine ? 'Your queue' : `Queue of ${p.login}`}
+        </Link>
+        <Icon name="chev-r" size={13} />
+        {p.pulls.length > 0 && (
+          <>
+            <Link to="/pulls" search={{ author: p.pulls[0]!.author }} className="lnk">
+              {mine ? 'Your pull requests' : `Pull requests of ${p.login}`}
+            </Link>
+            <Icon name="chev-r" size={13} />
+          </>
+        )}
+      </footer>
     </div>
   );
 }

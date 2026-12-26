@@ -26,7 +26,7 @@ import { Glyph } from '../glyphs';
 import { Strip } from '../heads/Strip';
 import { openRow } from '../PullTitle';
 import { RepoName, RepoTag } from '../RepoTag';
-import { Button } from './Button';
+import { Button, Told } from './Button';
 import { titleId } from './Row';
 import { useAgain, type OnRestart, type RowAction } from './useRestarts';
 
@@ -52,6 +52,7 @@ export function BrokenCard({
   names,
   now,
   selected,
+  theirs,
   action: acted,
   onRestart,
 }: {
@@ -60,6 +61,8 @@ export function BrokenCard({
   names: ReadonlyMap<string, string>;
   now: number;
   selected: boolean;
+  /** of another: told, not offered */
+  theirs: boolean;
   action: RowAction | undefined;
   onRestart: OnRestart;
 }) {
@@ -92,7 +95,9 @@ export function BrokenCard({
       aria-current={selected ? 'true' : undefined}
       onClick={openRow}
     >
-      {does ? (
+      {theirs ? (
+        <Told tone={tone}>{does?.label ?? 'Fix the base'}</Told>
+      ) : does ? (
         <Button
           does={does}
           tone={tone}
@@ -118,7 +123,7 @@ export function BrokenCard({
           </Link>
           {since && (
             <span className="i2 by">
-              {once ? 'may be a flake' : 'you pushed last'}
+              {once ? 'may be a flake' : `${theirs ? 'they' : 'you'} pushed last`}
               {since.finished_at && ` · ${shortAge(since.finished_at, now)}`}
             </span>
           )}

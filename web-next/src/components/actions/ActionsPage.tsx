@@ -29,10 +29,10 @@ import { useLayout, useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { unfoldTo, useUnfolded } from '../../lib/unfold';
 import { folded } from '../../lib/model/fold';
-import { sameTagged } from '../../lib/model/kind';
+import { repoName, sameTagged } from '../../lib/model/kind';
 import { againOf, mineOf, type Broken, type Mine } from '../../lib/model/mine';
 import { countMoves } from '../../lib/model/moves';
-import { ageWords, idOf, type Move } from '../../lib/model/team';
+import { ageWords, idOf, peopleOf, personKey, type Move } from '../../lib/model/team';
 import { saveSnapshot } from '../../lib/snapshot';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
@@ -49,9 +49,12 @@ import { MoveRow } from './MoveRow';
 import { lateLeft } from './late';
 import { MainAndCrons } from './Side';
 import { useRestarts } from './useRestarts';
+import { Theirs, ViewAs } from './ViewAs';
 import { WaitsFor } from './WaitsFor';
 import narrow from './ActionsPhone.css?url';
 import './ActionsPage.css';
+
+const NoQueue = lazyPart('What was found of that name could not be shown.', () => import('./NoQueue'));
 
 const route = getRouteApi('/');
 
@@ -84,9 +87,19 @@ export function ActionsPage() {
   const who = useQuery({ ...q.whoami(), enabled: false });
   const chosen = useChosenScope();
   const repo = chosen ?? askedRepos();
+  const navigate = useNavigate();
+  const { as: asked } = route.useSearch();
+  const as = asked && personKey(asked) !== personKey(me) ? asked : undefined;
+  // the user's own queue has no name in its address, nor in the title of the tab
+  const own = !!asked && !!me && !as;
+  useEffect(() => {
+    if (own) void navigate({ to: '/', search: {}, replace: true });
+  }, [own, navigate]);
+  /** whose queue it is */
+  const whose = as ?? me;
   // no login, nobody's pull requests to ask for: an empty person would be everybody
-  const pullsQ = useQuery({ ...q.pulls({ repo, person: me }), enabled: me !== '', refetchInterval: pullsLeft });
-  useKeep(q.pulls({ repo, person: me }).queryKey, pullsQ.data, pullsQ.dataUpdatedAt);
+  const pullsQ = useQuery({ ...q.pulls({ repo, person: whose }), enabled: me !== '', refetchInterval: pullsLeft });
+  useKeep(q.pulls({ repo, person: whose }).queryKey, pullsQ.data, as ? 0 : pullsQ.dataUpdatedAt);
   const heldQ = useQuery(q.approvals(repo));
   useKeep(q.approvals(repo).queryKey, heldQ.data, heldQ.dataUpdatedAt);
   const headsQ = useQuery(q.heads(repo));
@@ -95,7 +108,6 @@ export function ActionsPage() {
   const layout = useLayout();
   const live = useLive();
   const now = useClock(30_000);
-  const navigate = useNavigate();
 
   const list = pullsQ.data;
   const eventId = list?.event_id;
@@ -104,11 +116,12 @@ export function ActionsPage() {
   }, [live, eventId]);
 
   const [unfolded, unfold] = useUnfolded('actions');
-  const waits = heldQ.data;
+  // the runs that the user may approve: which another may is not known
+  const waits = as ? NO_RUNS : heldQ.data;
   const held = useMemo(() => folded(waits?.items ?? [], unfolded), [waits, unfolded]);
   const mine = useMemo(
-    () => (list ? mineOf(list.items, headsQ.data, waits?.items ?? [], me) : undefined),
-    [list, headsQ.data, waits, me],
+    () => (list ? mineOf(list.items, headsQ.data, waits?.items ?? [], whose) : undefined),
+    [list, headsQ.data, waits, whose],
   );
   const names = useMemo(
     () => sameTagged([...held, ...(list?.items ?? []), ...(mine?.broken ?? [])].map((p) => p.repo)),
@@ -116,7 +129,7 @@ export function ActionsPage() {
   );
   const [pointed, setPointed] = useState(false);
   const onRow = useRef(false);
-  const cards = useCards(mine?.broken, pointed || onRow.current);
+  const cards = useCards(mine?.broken, pointed || onRow.current, whose);
   const items = useMemo<Item[]>(
     () => [
       ...cards.top.map((b) => ({ key: brokenKey(b), b })),
@@ -128,7 +141,7 @@ export function ActionsPage() {
   );
   const { at, shortcuts } = useListCursor(
     useMemo(() => items.map((x) => x.key), [items]),
-    [me, ...repo].join(),
+    [whose, ...repo].join(),
     (i) => document.querySelector(`[data-pull="${items[i]?.key}"]`)?.scrollIntoView({ block: 'nearest' }),
   );
   const chosenItem = items[at];
@@ -136,11 +149,29 @@ export function ActionsPage() {
   onRow.current = sel !== undefined;
 
   // what did not come yet may still be the user's to do: it is asked for again
-  const known = (x: typeof heldQ | typeof headsQ | typeof pullsQ) => !!x.data || x.isError || x.failureCount > 0;
+  const known = (x: Pick<typeof pullsQ, 'isError' | 'failureCount'> & { data?: unknown }) =>
+    !!x.data || x.isError || x.failureCount > 0;
   const late = useLate(pullsQ.dataUpdatedAt);
   // the rows do not wait long for the runs to approve and the branches; that there is nothing does
-  const settled =
-    known(pullsQ) && (!!mine || pullsQ.isError) && ((known(heldQ) && known(headsQ)) || (late && items.length > 0));
+  const read =
+    known(pullsQ) &&
+    (!!mine || pullsQ.isError) &&
+    (((!!as || known(heldQ)) && known(headsQ)) || (late && items.length > 0));
+  // of whom there is nothing at all it is asked whether there is anybody of that name,
+  // in all that the list of people is made of
+  const idle = !!as && !!list && !items.length;
+  const bot = idle && list.items.some((p) => p.author_bot && personKey(p.author ?? '') === personKey(as));
+  const absent = idle && !list.items.length;
+  const peopleQ = useQuery({ ...q.people(repo), enabled: absent });
+  const allQ = useQuery({ ...q.pulls({ repo }), enabled: absent });
+  const settled = read && !(absent && !(known(peopleQ) && known(allQ)));
+  const somebody = useMemo(
+    () => !absent || peopleOf(allQ.data?.items ?? [], peopleQ.data).some((p) => p.key === personKey(as)),
+    [absent, allQ.data, peopleQ.data, as],
+  );
+  const sure = [list, peopleQ.data, allQ.data].every((x) => x && !x.errors?.length);
+  const none = bot ? 'bot' : somebody ? undefined : sure ? 'nobody' : 'unsure';
+  const login = (as && mine?.me.login) || whose;
   const drawn = settled && !!mine && styled;
   useLayoutEffect(() => {
     if (!drawn) return;
@@ -161,13 +192,15 @@ export function ActionsPage() {
     const { p } = chosenItem.m;
     if (p.head && p.bucket === 'fix_ci') void navigate(causeLink(p) ?? runLink(p.repo, p.head.number));
   };
-  const again = !chosenItem
-    ? undefined
-    : 'm' in chosenItem
-      ? againOf(chosenItem.m)
-      : 'b' in chosenItem
-        ? flakeOf(chosenItem.b, now)
-        : undefined;
+  // of another nothing is done here
+  const again =
+    !chosenItem || as
+      ? undefined
+      : 'm' in chosenItem
+        ? againOf(chosenItem.m)
+        : 'b' in chosenItem
+          ? flakeOf(chosenItem.b, now)
+          : undefined;
   useShortcuts({
     ...shortcuts,
     Enter: open,
@@ -178,18 +211,26 @@ export function ActionsPage() {
     },
   });
 
-  const told = useMemo<Told>(() => ({ me, now, person: (login) => mine?.person(login) }), [me, now, mine]);
-  const moves = countMoves(list, headsQ.data, waits);
+  const tellsOf = useMemo<Told>(() => ({ me, now, person: (login) => mine?.person(login) }), [me, now, mine]);
+  const moves = as ? (headsQ.data && !none ? items.length : undefined) : countMoves(list, headsQ.data, waits);
   // of what is not read, or not all of it, there is no telling that it is nothing
   const whole = !!waits && !!headsQ.data && !waits.asking.length && !list?.reviews_unread && !list?.errors?.length;
-  const nothing = !items.length && !!mine && whole;
-  const old = oldOf([pullsQ, heldQ, headsQ], now);
-  const group = { names, now, sel };
+  const nothing = !items.length && !!mine && whole && !none;
+  const old = oldOf(as ? [pullsQ, headsQ] : [pullsQ, heldQ, headsQ], now);
+  const where =
+    repo.length === 1
+      ? `in ${repoName(repo[0]!)}`
+      : repo.length
+        ? `in the ${repo.length} chosen repositories`
+        : 'in your repositories';
+  const group = { names, now, sel, theirs: !!as };
+  const banner = as && settled && mine && !none && <Theirs login={login} where={where} />;
   const card = (b: Broken) => (
     <BrokenCard
       key={brokenKey(b)}
       b={b}
       names={names}
+      theirs={!!as}
       now={now}
       selected={sel === brokenKey(b)}
       action={acts[brokenKey(b)]}
@@ -198,7 +239,7 @@ export function ActionsPage() {
   );
 
   return (
-    <TeamContext value={told}>
+    <TeamContext value={tellsOf}>
       <div className="act">
         <div className="phd act-hd">
           <ScreenTitle icon="actions">Actions</ScreenTitle>
@@ -207,13 +248,13 @@ export function ActionsPage() {
             <p aria-live="polite">
               {moves > 0 && (
                 <b>
-                  {moves} {moves === 1 ? 'move is' : 'moves are'} yours
+                  {moves} {moves === 1 ? 'move is' : 'moves are'} {as ? 'theirs' : 'yours'}
                 </b>
               )}
               {moves > 0 && mine.waiting > 0 && ' · '}
               {mine.waiting > 0
-                ? `${mine.waiting} ${moves > 0 ? '' : 'of yours '}${mine.waiting === 1 ? 'waits' : 'wait'} for others`
-                : !moves && 'Nothing is waiting on you'}
+                ? `${mine.waiting} ${moves > 0 ? '' : as ? 'of theirs ' : 'of yours '}${mine.waiting === 1 ? 'waits' : 'wait'} for others`
+                : !moves && `Nothing is waiting on ${as ? login : 'you'}`}
             </p>
           )}
           {old && (
@@ -221,20 +262,24 @@ export function ActionsPage() {
               As of {ageWords(old, now)} ago: it cannot be read now.
             </p>
           )}
-          <div className="keys">
-            {again && (
-              <span className="kr">
-                <kbd>r</kbd>
-                <span>{again.failedOnly ? 'restart from failed' : 'restart'}</span>
-              </span>
-            )}
-            <kbd>j</kbd>
-            <kbd>k</kbd>
-            <span>move</span>
-            <kbd>↵</kbd>
-            <span>open</span>
-          </div>
+          {!as && (
+            <div className="keys">
+              {again && (
+                <span className="kr">
+                  <kbd>r</kbd>
+                  <span>{again.failedOnly ? 'restart from failed' : 'restart'}</span>
+                </span>
+              )}
+              <kbd>j</kbd>
+              <kbd>k</kbd>
+              <span>move</span>
+              <kbd>↵</kbd>
+              <span>open</span>
+            </div>
+          )}
+          {me && <ViewAs me={me} as={as && login} />}
         </div>
+        {layout !== 'wide' && banner}
         <div className="cols2 act-cols">
           <div
             className="act-l"
@@ -256,17 +301,23 @@ export function ActionsPage() {
               <Skeleton />
             ) : (
               <>
+                {layout === 'wide' && banner}
                 {cards.top.map(card)}
                 {!mine && (
                   <Unread
-                    title="Your queue could not be read."
+                    title={as ? `The queue of ${login} could not be read.` : 'Your queue could not be read.'}
                     error={pullsQ.error}
                     button="Retry"
                     onRetry={() => void pullsQ.refetch()}
                   />
                 )}
                 {mine && mine.own.length > 0 && (
-                  <Group is="mine" title="Your move" n={mine.own.length} hint="in your own pull requests">
+                  <Group
+                    is="mine"
+                    title={as ? 'Their move' : 'Your move'}
+                    n={mine.own.length}
+                    hint={`in ${as ? 'their' : 'your'} own pull requests`}
+                  >
                     {mine.own.map((m) => (
                       <MoveRow
                         key={idOf(m.p)}
@@ -280,7 +331,13 @@ export function ActionsPage() {
                   </Group>
                 )}
                 {((mine?.reviews.length ?? 0) > 0 || held.length > 0) && (
-                  <Others mine={mine} held={waits} shown={held} onUnfold={unfold}>
+                  <Others
+                    title={`Others wait for ${as ? 'them' : 'you'}`}
+                    mine={mine}
+                    held={waits}
+                    shown={held}
+                    onUnfold={unfold}
+                  >
                     {mine?.reviews.map((m) => (
                       <MoveRow
                         key={idOf(m.p)}
@@ -292,7 +349,7 @@ export function ActionsPage() {
                       />
                     ))}
                     {held.map((p) => (
-                      <HeldRow key={p.id} p={p} me={me} {...rowOf(heldKey(p), group)} />
+                      <HeldRow key={p.id} p={p} me={me} names={names} now={now} selected={sel === heldKey(p)} />
                     ))}
                   </Others>
                 )}
@@ -307,21 +364,32 @@ export function ActionsPage() {
                     onRetry={() => void headsQ.refetch()}
                   />
                 )}
-                {nothing && (
-                  <Nothing
-                    waiting={mine.waiting}
-                    own={mine.me.pulls.length}
-                    total={list!.counts.total}
-                    scoped={repo.length > 0}
+                {none ? (
+                  <NoQueue
+                    is={none}
+                    login={login}
+                    where={where}
+                    failed={(!peopleQ.data && known(peopleQ)) || (!allQ.data && known(allQ))}
+                    onRetry={() => void Promise.all([peopleQ.refetch(), allQ.refetch()])}
                   />
+                ) : (
+                  nothing && (
+                    <Nothing
+                      of={as && login}
+                      waiting={mine.waiting}
+                      own={mine.me.pulls.length}
+                      total={list!.counts.total}
+                      where={as || repo.length ? where : ''}
+                    />
+                  )
                 )}
                 <Notes list={list} asking={waits?.asking ?? []} />
               </>
             )}
           </div>
-          {styled && me && (
+          {styled && me && !none && (
             <aside className="act-r">
-              {mine ? <WaitsFor waits={mine.waits} /> : pullsQ.isError ? null : <SideSkeleton />}
+              {mine ? <WaitsFor waits={mine.waits} of={as} /> : pullsQ.isError ? null : <SideSkeleton />}
               <MainAndCrons list={headsQ.data} now={now} />
             </aside>
           )}
@@ -362,9 +430,15 @@ function useLate(answered: number): boolean {
  * The cards of what the user broke: over the rows, but one that comes while a row is pointed at or chosen
  * (held) stands after them till it is let go, as it would move that row away.
  */
-function useCards(broken: readonly Broken[] | undefined, held: boolean): { top: Broken[]; end: Broken[] } {
+function useCards(
+  broken: readonly Broken[] | undefined,
+  held: boolean,
+  whose: string,
+): { top: Broken[]; end: Broken[] } {
   const over = useRef<string>(undefined);
-  if (over.current === undefined || !held) over.current = broken?.map(brokenKey).join('\n');
+  const of = useRef(whose);
+  if (over.current === undefined || !held || of.current !== whose) over.current = broken?.map(brokenKey).join('\n');
+  of.current = whose;
   const keys = over.current;
   return useMemo(() => {
     const top = new Set(keys?.split('\n'));
@@ -375,8 +449,15 @@ function useCards(broken: readonly Broken[] | undefined, held: boolean): { top: 
 
 const rowOf = (
   key: string,
-  { names, now, sel }: { names: ReadonlyMap<string, string>; now: number; sel: string | undefined },
-) => ({ names, now, selected: sel === key });
+  {
+    names,
+    now,
+    sel,
+    theirs,
+  }: { names: ReadonlyMap<string, string>; now: number; sel: string | undefined; theirs: boolean },
+) => ({ names, now, theirs, selected: sel === key });
+
+const NO_RUNS: Pick<ApprovalList, 'items' | 'total' | 'asking'> = { items: [], total: 0, asking: [] };
 
 function Group({
   is,
@@ -411,14 +492,16 @@ function Group({
 
 /** The reviews and the runs that wait for the user: of many runs the first ones, the others once asked for. */
 function Others({
+  title,
   mine,
   held,
   shown,
   onUnfold,
   children,
 }: {
+  title: string;
   mine: Mine | undefined;
-  held: ApprovalList | undefined;
+  held: Pick<ApprovalList, 'items' | 'total'> | undefined;
   shown: readonly unknown[];
   onUnfold: () => void;
   children: ReactNode;
@@ -429,7 +512,7 @@ function Others({
   return (
     <Group
       is="others"
-      title="Others wait for you"
+      title={title}
       n={(mine?.reviews.length ?? 0) + total}
       hint="the longest first"
       after={
@@ -457,17 +540,33 @@ function Others({
   );
 }
 
-function Nothing({ waiting, own, total, scoped }: { waiting: number; own: number; total: number; scoped: boolean }) {
+function Nothing({
+  of,
+  waiting,
+  own,
+  total,
+  where,
+}: {
+  of: string | undefined;
+  waiting: number;
+  own: number;
+  total: number;
+  /** in which repositories; '' for all of the user's own */
+  where: string;
+}) {
   return (
     <div className="act-empty" data-testid="actions-empty">
       <Glyph kind="ok" size={20} />
       <span>
-        <b>Nothing is waiting on you.</b>{' '}
+        <b>
+          Nothing is waiting on {of ?? 'you'}
+          {of && ' ' + where}.
+        </b>{' '}
         {waiting > 0
-          ? `${count(waiting, 'pull request')} of yours ${waiting > 1 ? 'wait' : 'waits'} for others.`
+          ? `${count(waiting, 'pull request')} of ${of ? 'theirs' : 'yours'} ${waiting > 1 ? 'wait' : 'waits'} for others.`
           : own
             ? ''
-            : `You have no open pull requests${scoped ? ' in the repositories in scope' : ''}.`}{' '}
+            : `${of ? 'They' : 'You'} have no open pull requests${of || !where ? '' : ' ' + where}.`}{' '}
         <Link to="/team" className="lnk">
           Longest waits in Team
         </Link>

@@ -35,9 +35,9 @@ const KINDS: Record<Exclude<Wait['kind'], 'person'>, { icon: ReactNode; label: s
 };
 
 /** What else there is to tell of it: that the user is to remind, or how far the run is. */
-function more({ p, of, kind }: Wait, me: string): string {
-  if (of === 'review' && p.group === 'reviewers_silent' && p.movers?.some((l) => personKey(l) === personKey(me)))
-    return 'reminder is yours';
+function more({ p, of, kind }: Wait, whose: string, word: string): string {
+  if (of === 'review' && p.group === 'reviewers_silent' && p.movers?.some((l) => personKey(l) === personKey(whose)))
+    return `reminder is ${word}`;
   if (kind === 'ci' && p.head?.steps_total) return progress(p.head);
   if (kind === 'rest') return p.group === 'dnm' ? 'do not merge' : 'its reviews are not told here';
   return kind === 'nobody' ? nobodyWhy(p) : '';
@@ -46,13 +46,14 @@ function more({ p, of, kind }: Wait, me: string): string {
 const progress = ({ steps_ok, steps_total, eta_s }: NonNullable<PullView['head']>) =>
   `${steps_ok} of ${steps_total} ok` + (eta_s ? ` · ETA ${human(eta_s).replace(/ \d+s$/, '')}` : '');
 
-export function WaitsFor({ waits }: { waits: readonly WaitGroup[] }) {
+/** of: the login of another whose waits they are. */
+export function WaitsFor({ waits, of }: { waits: readonly WaitGroup[]; of: string | undefined }) {
   const { me = '', now } = useTold();
   const name = useName();
   return (
     <section className="side byp" data-testid="waits-for">
       <h2 className="side-h">
-        You wait for
+        {of ? 'They' : 'You'} wait for
         <Link to="/team" search={{ view: 'waits' }} className="r">
           who waits for whom
         </Link>
@@ -66,7 +67,17 @@ export function WaitsFor({ waits }: { waits: readonly WaitGroup[] }) {
               {on ? <Face login={on.login} size={28} /> : <Ring>{is?.icon}</Ring>}
               <div className="w">
                 <h3>
-                  <span title={on?.login}>{on ? name(on.login) : is?.label}</span>{' '}
+                  {on ? (
+                    <Link
+                      to="/"
+                      search={on.key === personKey(me) ? {} : { as: on.login }}
+                      title={`The queue of ${on.login}`}
+                    >
+                      {name(on.login)}
+                    </Link>
+                  ) : (
+                    is?.label
+                  )}{' '}
                   <span className="i3">
                     {on
                       ? tasksOf(waits)
@@ -76,7 +87,7 @@ export function WaitsFor({ waits }: { waits: readonly WaitGroup[] }) {
                   </span>
                 </h3>
                 {waits.map((w) => {
-                  const says = more(w, me);
+                  const says = more(w, of ?? me, of ? 'theirs' : 'yours');
                   return (
                     <Link key={idOf(w.p) + w.what} className="wl" title={w.p.title} {...pullLink(w.p.repo, w.p.number)}>
                       <span className="n">#{w.p.number}</span>

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 // The move of a row of Actions: a button that does it, or a link to where it is done.
+import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Lost } from '../../lib/api/restart';
 import { runLink } from '../../lib/links';
@@ -22,6 +23,14 @@ import { Icon } from '../glyphs';
 import type { OnRestart, RowAction } from './useRestarts';
 
 const TEST = { cause: 'open-cause', error: 'open-error', run: 'run-ci', pull: undefined };
+
+/** The move of another, in words. */
+export const Told = ({ tone, children }: { tone: MoveTone; children: ReactNode }) => (
+  <span className={'mvt mv-' + tone}>
+    <i aria-hidden="true" />
+    {children}
+  </span>
+);
 
 export function Button({
   does,

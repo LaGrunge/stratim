@@ -466,6 +466,12 @@ describe('mineOf', () => {
     expect(of(theirs)).toBe(0);
   });
 
+  it('of a login that no pull request has it is that of nobody, with nothing', () => {
+    const m = mineOf([pull(1, 'green', { author: 'bob', group: 'dnm', mover_role: 'none' })], undefined, [], 'Xyz');
+    expect(m.me).toEqual({ key: 'xyz', login: 'Xyz', avatar: undefined, pulls: [], moves: [], waits: [] });
+    expect([m.broken, m.own, m.reviews, m.waits, m.waiting]).toEqual([[], [], [], [], 0]);
+  });
+
   it('says once that a run is missing', () => {
     const p = pull(1, 'rerun_ci', {
       group: 'approved_merge',

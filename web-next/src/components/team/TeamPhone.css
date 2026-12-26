@@ -44,9 +44,13 @@
     row-gap: 2px;
   }
   /* what a finger aims at is taller than the text */
-  .team :is(.ln, .lc) .tt {
+  .team :is(.ln, .lc) .tt,
+  .team a.nm {
     margin-block: -12px;
     border-block: 12px solid transparent;
+  }
+  .team a.nm {
+    min-width: 44px;
   }
   .team .dt footer {
     min-height: 44px;

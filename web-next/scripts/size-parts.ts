@@ -39,8 +39,10 @@ export interface Budget {
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
   [ENTRY]: { name: 'every page', js: 127.2, css: 5.95 },
-  routes: { name: 'Actions', js: 24.55, css: 2.35 },
+  routes: { name: 'Actions', js: 26.1, css: 2.55 },
   ListNotes: { name: 'what is missing on Actions', js: 1.55, css: 0.3, within: 'routes' },
+  PeopleMenu: { name: 'the people to view Actions as', js: 1.55, css: 1.05, within: 'routes' },
+  NoQueue: { name: 'a queue of nobody on Actions', js: 0.55, within: 'routes' },
   pulls: { name: 'Pull requests', js: 37.6, css: 4.05 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 12.7, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
@@ -176,7 +178,7 @@ export const BUDGETS: Record<string, Budget> = {
  */
 export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   ShellPhone: { name: 'every page', css: 2.55 },
-  ActionsPhone: { name: 'Actions', css: 0.73 },
+  ActionsPhone: { name: 'Actions', css: 0.8 },
   PullsPhone: { name: 'Pull requests', css: 1.5 },
   MainPhone: { name: 'Main', css: 0.82 },
   RunPhone: { name: 'the form that starts a pipeline', css: 0.7 },

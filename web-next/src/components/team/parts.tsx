@@ -15,8 +15,10 @@
 // What both views of Team are made of: a person, how long something waits, and
 // moves and waits in a few words.
 import { useMemo, useRef, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
+import { useLayout } from '../../lib/layout';
 import { kindOf, type Kind } from '../../lib/model/kind';
 import {
   isLate,
@@ -43,15 +45,31 @@ import { Waited } from '../Waited';
 export const BOTS = '*bots';
 export const NOBODY = '*nobody';
 
-/** The name of a person, and that it is the user. */
-export function Name({ login }: { login: string }) {
+/** The name of a person, and that it is the user. queue: it leads to theirs, but on a phone, where the row is what a finger aims at. */
+export function Name({ login, queue = false }: { login: string; queue?: boolean }) {
   const { me } = useTold();
+  const link = useLayout() !== 'phone' && queue;
+  const mine = !!me && personKey(login) === personKey(me);
   return (
     <>
-      <span className="nm" title={login}>
-        {login}
-      </span>
-      {me && personKey(login) === personKey(me) && <span className="you">you</span>}
+      {link ? (
+        <Link
+          to="/"
+          // Team has the lists of all: a pointer that rests on names is to read none of them again
+          preload={false}
+          search={mine ? {} : { as: login }}
+          className="nm"
+          title={`The queue of ${login}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {login}
+        </Link>
+      ) : (
+        <span className="nm" title={login}>
+          {login}
+        </span>
+      )}
+      {mine && <span className="you">you</span>}
     </>
   );
 }

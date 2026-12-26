@@ -16,6 +16,8 @@ import type { QueryClient } from '@tanstack/react-query';
 import { q } from '../lib/api/client';
 import { askedRepos, loadKept, loadMe, loadScreen } from '../lib/routeData';
 import { lateLeft } from '../components/actions/late';
+import { personKey } from '../lib/model/person';
+import { firstOf } from '../lib/search';
 import { ActionsPage } from '../components/actions/ActionsPage';
 import narrow from '../components/actions/ActionsPhone.css?url';
 
@@ -23,14 +25,15 @@ import narrow from '../components/actions/ActionsPhone.css?url';
  * The login, then the pull requests they have to do with, what they are to approve and the heads, all at once.
  * The last two are not waited for as long as the first.
  */
-async function loadActions(qc: QueryClient): Promise<{ me: string }> {
+async function loadActions(qc: QueryClient, asked: string | undefined): Promise<{ me: string }> {
   let me = '';
   const read = async () => {
     const repo = askedRepos();
     me = await loadMe(qc);
     // without a login there are no pull requests of the user to ask for
-    const pulls = q.pulls({ repo, person: me });
-    const rest = Promise.all([loadKept(qc, q.approvals(repo)), loadKept(qc, q.heads(repo))]);
+    const as = asked && personKey(asked) !== personKey(me) ? asked : undefined;
+    const pulls = q.pulls({ repo, person: as ?? me });
+    const rest = Promise.all([!as && loadKept(qc, q.approvals(repo)), loadKept(qc, q.heads(repo))]);
     if (me) await loadKept(qc, pulls);
     const left = lateLeft(qc.getQueryState(pulls.queryKey)?.dataUpdatedAt ?? 0);
     await Promise.race([rest, new Promise((done) => setTimeout(done, left))]);
@@ -41,6 +44,11 @@ async function loadActions(qc: QueryClient): Promise<{ me: string }> {
 
 // The home page: whose move it is, for the user.
 export const Route = createFileRoute('/')({
-  loader: ({ context }) => loadActions(context.queryClient),
+  // whose queue it is, when it is another's
+  validateSearch: (raw: Record<string, unknown>): { as?: string } => ({
+    as: String(firstOf(raw.as) ?? '').trim() || undefined,
+  }),
+  loaderDeps: ({ search: { as } }) => ({ as }),
+  loader: ({ context, deps }) => loadActions(context.queryClient, deps.as),
   component: ActionsPage,
 });
