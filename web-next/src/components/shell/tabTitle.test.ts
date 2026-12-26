@@ -46,6 +46,7 @@ describe('the title of the tab', () => {
 
   it.each<[string, Shown['params'], Shown['search'], string | undefined]>([
     ['/', {}, {}, 'Actions'],
+    ['/', {}, { as: 'anna' }, 'Actions of anna'],
     ['/pipelines', {}, { repo: ['acme/engine'] }, 'Pipelines · engine'],
     ['/pipelines', {}, { repo: ['acme/engine', 'acme/docs'] }, 'Pipelines'],
     ['/r/$owner/$repo/pull/$number', { ...repo, number: '12' }, {}, 'PR #12 · engine'],

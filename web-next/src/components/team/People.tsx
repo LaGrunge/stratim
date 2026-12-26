@@ -94,7 +94,7 @@ const PersonRow = memo(function PersonRow({
           <Face login={p.login} size={36} />
           <span className="x">
             <span className="n1">
-              <Name login={p.login} />
+              <Name login={p.login} queue />
             </span>
             <Dots pulls={p.pulls} />
           </span>

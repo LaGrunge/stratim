@@ -112,6 +112,10 @@
   .team .nm {
     font-weight: 600;
   }
+  .team a.nm:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
   .team .you {
     flex: none;
     padding: 0 6px;

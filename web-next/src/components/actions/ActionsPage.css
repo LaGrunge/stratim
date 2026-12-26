@@ -56,6 +56,9 @@
     margin-left: auto;
     flex: none;
   }
+  .act .act-empty .btn + .btn {
+    margin-left: 0;
+  }
   .act .act-empty .lnk {
     display: table;
     margin-top: 4px;
@@ -92,6 +95,76 @@
     background: color-mix(in srgb, var(--c) 14%, var(--s1));
     border-color: color-mix(in srgb, var(--c) 60%, transparent);
     color: var(--c-ink);
+  }
+
+  .act .vas {
+    gap: 8px;
+    padding: 0 10px 0 6px;
+  }
+  .act .vas .l {
+    line-height: 22px;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .act .vas b {
+    font-weight: 650;
+  }
+  .act .vas.set,
+  .act .theirs {
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 17%, var(--s1));
+  }
+  .act .vas.set b {
+    color: var(--run-ink);
+  }
+  /* a person looked at */
+  .act .vas .pi {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    color: var(--ink2);
+  }
+  /* whose queue it is stays in view, over no row that is gone to by a key */
+  .act .act-l:has(> .theirs) :is(.pr, .broke) {
+    scroll-margin-top: 72px;
+  }
+  .act .theirs {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 10px 12px 10px 14px;
+    border-radius: 12px;
+    color: var(--ink2);
+  }
+  .act .theirs b {
+    color: var(--ink);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .act .theirs .btn {
+    margin-left: auto;
+    flex: none;
+  }
+  .act .mvt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 6px;
+    color: var(--c-ink);
+    font-weight: 600;
+  }
+  .act .mvt i {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--c);
+    flex: none;
   }
 
   .act .bk {
@@ -410,6 +483,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .act .who1 h3 a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
   .act .who1 h3 .i3 {
     margin-left: 4px;
     font-weight: 400;
@@ -420,7 +497,9 @@
     grid-template-columns: 48px minmax(0, 1fr) auto;
     column-gap: 8px;
     align-items: center;
+    align-content: start;
     min-height: 30px;
+    padding-block: 5px;
     font-size: 13.5px;
   }
   .act .wl .n {
@@ -438,7 +517,7 @@
   }
   .act .wl .more {
     grid-column: 2 / -1;
-    margin: -3px 0 5px;
+    margin-top: -3px;
     font-size: 13px;
   }
   .act .side-h .r:hover {

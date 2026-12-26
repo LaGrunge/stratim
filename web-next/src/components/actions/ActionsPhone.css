@@ -24,7 +24,7 @@
   .act .act-r {
     padding-top: 0;
   }
-  .act :is(.pr, .broke, .act-empty) .btn {
+  .act :is(.pr, .broke, .act-empty, .theirs, .phd) .btn {
     height: 44px;
   }
   .act .pr {
@@ -41,6 +41,14 @@
   }
   .act .wl {
     min-height: 44px;
+    padding-block: 12px;
+  }
+  .act .who1 h3 {
+    margin-bottom: -7px;
+  }
+  .act .who1 h3 {
+    line-height: 44px;
+    margin-top: -8px;
   }
   /* taller than its bars: all of it is what a finger aims at */
   .act .side .strip {
@@ -62,6 +70,16 @@
   }
   @media (width < 700px) {
     .act .act-foot {
+      display: none;
+    }
+    .act .mvt {
+      padding: 0;
+    }
+    .act .theirs {
+      margin: 0 0 8px;
+    }
+    /* the button over it has the picture */
+    .act .theirs > .face {
       display: none;
     }
     .act .act-cols > .nb {
@@ -87,7 +105,7 @@
     .act :is(.pr, .broke) .t {
       display: contents;
     }
-    .act :is(.pr, .broke) > :is(.btn, .who) {
+    .act :is(.pr, .broke) > :is(.btn, .who, .mvt) {
       min-width: 132px;
     }
     .act .pr .age {
@@ -168,6 +186,9 @@
     }
     .act .act-empty .btn {
       margin: 0 0 0 32px;
+    }
+    .act .act-empty > span:first-child ~ .btn {
+      margin-left: 0;
     }
     .act .sk .pr i {
       flex: 0 0 100%;

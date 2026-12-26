@@ -48,16 +48,17 @@ export interface Mine {
 
 const OTHERS: readonly string[] = ['person', 'ci', 'admin'];
 
+/** Of the user, or of another whose queue is looked at: their login as the pull requests have it. */
 export function mineOf(
   pulls: readonly PullView[],
   heads: Pick<HeadList, 'items'> | undefined,
   held: readonly Pick<Pipeline, 'id'>[],
   login: string,
 ): Mine {
-  const team = teamOf(pulls, undefined, login);
+  const team = teamOf(pulls, undefined, undefined);
   const by = new Map([...team.people, ...team.free].map((p) => [p.key, p]));
   const key = personKey(login);
-  const me = by.get(key)!;
+  const me = by.get(key) ?? { key, login, avatar: undefined, pulls: [], moves: [], waits: [] };
   const broken: Broken[] = (heads?.items ?? [])
     .filter((h) => !h.disabled && h.break && personKey(h.break.owner) === key)
     .map((h) => ({ repo: h.repo, name: h.name, h, blocked: 0 }));
