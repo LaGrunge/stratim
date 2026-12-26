@@ -36,7 +36,7 @@ import (
 // ListWorkflows fetches the config for the given, not persisted, pipeline and
 // returns the workflows it would run. Nothing is stored.
 func ListWorkflows(ctx context.Context, _forge forge.Forge, _store store.Store, repo *model.Repo, pipeline *model.Pipeline) ([]*model.WorkflowInfo, error) {
-	repoUser, err := _store.GetUser(repo.UserID)
+	repoUser, err := RepoUser(_store, repo)
 	if err != nil {
 		return nil, fmt.Errorf("failure to find repo owner via id '%d': %w", repo.UserID, err)
 	}

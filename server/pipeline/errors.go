@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 type ErrNotFound struct {
@@ -81,13 +83,25 @@ func (e ErrConflict) Is(target error) bool {
 	return ok
 }
 
-// Unsettled refuses to make or approve a pipeline of a repo that has a name or an owner on its forge
-// that could not be taken over: a person is to settle it first. The forge is not asked.
+// Unsettled refuses to make or approve a pipeline of a repo that is turned off, or has a name or an owner on
+// its forge that could not be taken over: a person is to settle it first. The forge is not asked.
 func Unsettled(repo *model.Repo) error {
+	if !repo.IsActive {
+		return &ErrConflict{Msg: "the repo is turned off"}
+	}
 	if repo.ForgeCheck.State != model.ForgeUnsettled {
 		return nil
 	}
 	return &ErrConflict{Msg: repo.ForgeCheck.Reason}
+}
+
+// RepoUser is the user whose access to the forge the server uses for the repo. One that is turned off
+// has none, types.ErrRecordNotExist: who turned it on is kept only for the statuses still to be sent.
+func RepoUser(_store store.Store, repo *model.Repo) (*model.User, error) {
+	if !repo.IsActive {
+		return nil, types.ErrRecordNotExist
+	}
+	return _store.GetUser(repo.UserID)
 }
 
 // ErrPlanChanged is a restart by a plan that is not what a restart does any more:

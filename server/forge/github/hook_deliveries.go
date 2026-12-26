@@ -85,24 +85,29 @@ func findHook(ctx context.Context, client *github.Client, r *model.Repo, link st
 
 // serverHooks lists the repo's webhooks to link, not another tool's on the same host.
 func serverHooks(ctx context.Context, client *github.Client, r *model.Repo, link string) ([]*github.Hook, error) {
-	var ours []*github.Hook
+	hooks, err := allHooks(ctx, client, r)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(hooks, func(hook *github.Hook) bool { return !isServerHook(hook, link) }), nil
+}
+
+// allHooks lists the webhooks of the repo.
+func allHooks(ctx context.Context, client *github.Client, r *model.Repo) ([]*github.Hook, error) {
+	var all []*github.Hook
 	opts := &github.ListOptions{PerPage: deliveriesPerPage}
 	for range hooksMaxPages {
 		hooks, resp, err := client.Repositories.ListHooks(ctx, r.Owner, r.Name, opts)
 		if err != nil {
 			return nil, err
 		}
-		for _, hook := range hooks {
-			if isServerHook(hook, link) {
-				ours = append(ours, hook)
-			}
-		}
+		all = append(all, hooks...)
 		if resp == nil || resp.NextPage == 0 {
 			break
 		}
 		opts.Page = resp.NextPage
 	}
-	return ours, nil
+	return all, nil
 }
 
 // listDeliveries lists the deliveries of the webhook since then.

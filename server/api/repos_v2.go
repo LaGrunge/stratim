@@ -15,11 +15,14 @@
 package api
 
 import (
+	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -33,8 +36,9 @@ import (
 //	@Description	without a pipeline last, by name. With repo, those named instead, in that order, also one that is
 //	@Description	turned off: 404 if the user may not read one of them. Each tells what the user may do there, and how
 //	@Description	far that is known: the forge is not waited for. One that is named tells who may push how it stands
-//	@Description	with its forge, too, as the server last found it. The rights on a repo that is named are asked of the
-//	@Description	forge beside the answer when they are not fresh, for a later request. With If-None-Match and the ETag of a list that did not change, 304.
+//	@Description	with its forge, and whose access the server uses there, as the server last found it. The rights on a
+//	@Description	repo that is named are asked of the forge beside the answer when they are not fresh, for a later request.
+//	@Description	With If-None-Match and the ETag of a list that did not change, 304.
 //	@Router			/v2/repos [get]
 //	@Produce		json
 //	@Success		200	{object}	view.RepoList
@@ -123,4 +127,56 @@ func RepoStatesV2(views *view.Service) gin.HandlerFunc {
 		c.Header(EventIDHeader, strconv.FormatInt(list.EventID, 10))
 		writeTagged(c, list, list.ETag())
 	}
+}
+
+// RepoContentsV2 counts what a deletion of a repo takes with it.
+//
+//	@Summary		Tell what is lost with a repo
+//	@Description	How many pipelines there are of the repo, and how many secrets, registries and crons were made in it: they
+//	@Description	are deleted with it. Also which pipelines have not finished: it is not turned off nor deleted before. Needs admin access to the repo.
+//	@Router			/v2/repos/{repo_id}/contents [get]
+//	@Produce		json
+//	@Success		200	{object}	view.RepoContents
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Repositories
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			repo_id			path	int		true	"the id of the repo"
+func RepoContentsV2(c *gin.Context) {
+	access := v2Access(c)
+	repo, err := access.FindRepo(c.Param("repo_id"))
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	perm, err := session.PrincipalOf(c).Perm(c, access.Store(), session.RepoForge(repo), repo, time.Now())
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	if !perm.Admin {
+		abortV2f(c, view.Forbidden, "only an admin of the repo is told what is lost with it")
+		return
+	}
+	has, err := access.Store().RepoContents(repo.ID)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	left, err := access.Store().PipelinesUnfinished(repo.ID)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	unfinished := make([]view.UnfinishedPipeline, 0, len(left))
+	for _, pl := range left {
+		unfinished = append(unfinished, view.UnfinishedPipeline{
+			ID: pl.ID, Number: pl.Number, Canceled: pl.Status == model.StatusKilled || pl.Status == model.StatusCanceled,
+		})
+	}
+	c.JSON(http.StatusOK, view.RepoContents{
+		Pipelines: has.Pipelines, Secrets: has.Secrets, Registries: has.Registries, Crons: has.Crons, Unfinished: unfinished,
+	})
 }

@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,13 +32,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
@@ -65,14 +69,10 @@ func TestPostRepoReturnsConflictOnDuplicateRepository(t *testing.T) {
 		Perm:          &model.Perm{Admin: true},
 	}
 
-	org := &model.Org{ID: 3, Name: "acme", ForgeID: user.ForgeID}
-
 	mockManager.On("ForgeFromUser", user).Return(mockForge, nil)
 	mockStore.On("GetRepoForgeID", user.ForgeID, forgeRemoteID).Return(nil, types.ErrRecordNotExist)
 	mockForge.On("Repo", mock.Anything, user, forgeRemoteID, "", "").Return(forgeRepo, nil)
-	mockStore.On("OrgFindByName", forgeRepo.Owner, user.ForgeID).Return(org, nil)
-	mockForge.On("Activate", mock.Anything, user, mock.AnythingOfType("*model.Repo"), mock.AnythingOfType("string")).Return(nil)
-	mockStore.On("CreateRepo", mock.AnythingOfType("*model.Repo")).Return(types.ErrInsertDuplicateDetected)
+	mockStore.On("RepoFindMany", []int64(nil), []string{"acme/rocket"}).Return([]*model.Repo{{ID: 5}}, nil)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -83,7 +83,8 @@ func TestPostRepoReturnsConflictOnDuplicateRepository(t *testing.T) {
 	PostRepo(c)
 
 	assert.Equal(t, http.StatusConflict, w.Code)
-	assert.Contains(t, w.Body.String(), "Remove the stale repository entry")
+	assert.Contains(t, w.Body.String(), "has this name in Stratim")
+	mockForge.AssertNotCalled(t, "Activate", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	mockStore.AssertNotCalled(t, "PermUpsert", mock.Anything)
 }
 
@@ -270,8 +271,10 @@ func TestRepoOfAnotherOwner(t *testing.T) {
 // takes neither back.
 func TestChownRepoAsItIsNow(t *testing.T) {
 	s := newTestStore(t)
-	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash", AccessToken: "token"}
 	require.NoError(t, s.CreateUser(user))
+	moveRepoForge(t).EXPECT().Repo(mock.Anything, user, model.ForgeRemoteID("10"), "alice", "r").
+		Return(&model.Repo{ForgeRemoteID: "10", Perm: &model.Perm{Admin: true}}, nil)
 	repo := &model.Repo{
 		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
 		OrgID: user.OrgID, UserID: 99, WebhookSecret: "old", IsActive: true,
@@ -289,6 +292,273 @@ func TestChownRepoAsItIsNow(t *testing.T) {
 	is, err := s.GetRepo(repo.ID)
 	require.NoError(t, err)
 	assert.Equal(t, []any{false, "new", user.ID}, []any{is.IsActive, is.WebhookSecret, is.UserID})
+}
+
+// TestChownRepoAsksTheForge: only who administers the repo on the forge, as it tells them
+// by their own access, is the one the server uses; who took it over is in the journal.
+func TestChownRepoAsksTheForge(t *testing.T) {
+	s := newTestStore(t)
+	owner := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash", AccessToken: "token"}
+	other := &model.User{Login: "bob", ForgeID: 1, ForgeRemoteID: "2", Hash: "hash-2", AccessToken: "token"}
+	require.NoError(t, s.CreateUser(owner))
+	require.NoError(t, s.CreateUser(other))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: owner.OrgID, UserID: owner.ID, WebhookSecret: "secret", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	told := func(id model.ForgeRemoteID, admin bool) *model.Repo {
+		return &model.Repo{ForgeRemoteID: id, Perm: &model.Perm{Pull: true, Push: true, Admin: admin}}
+	}
+	as := func(change func(*model.User)) *model.User {
+		is := *other
+		change(&is)
+		return &is
+	}
+	for _, test := range []struct {
+		name  string
+		user  *model.User
+		told  *model.Repo
+		fails error
+		code  int
+		says  string
+	}{
+		{"never signed in", as(func(u *model.User) { u.AccessToken = "" }), nil, nil, http.StatusConflict, "has not signed in here yet"},
+		{"of another forge", as(func(u *model.User) { u.ForgeID = 2 }), nil, nil, http.StatusConflict, "of another forge"},
+		{"writes only", other, told("10", false), nil, http.StatusConflict, "bob does not administer alice/r"},
+		{"another repo", other, told("11", true), nil, http.StatusConflict, "another repository under the name"},
+		{"does not see it", other, nil, forge_types.ErrRepoNotFound, http.StatusConflict, "does not show alice/r to bob"},
+		{"refused", other, nil, forge_types.ErrTokenRefused, http.StatusConflict, "sign in here again"},
+		{"silent", other, nil, errors.New("bad gateway"), http.StatusInternalServerError, "does not tell now"},
+		{"admin", other, told("10", true), nil, http.StatusOK, "alice/r"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.told != nil || test.fails != nil {
+				moveRepoForge(t).EXPECT().Repo(mock.Anything, mock.Anything, model.ForgeRemoteID("10"), "alice", "r").Return(test.told, test.fails)
+			}
+			now, err := s.GetRepo(repo.ID)
+			require.NoError(t, err)
+			tc := newTestContext(t, s)
+			withUser(test.user)(tc)
+			withRepo(now, &model.Perm{Admin: true})(tc)
+			tc.Ctx.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			ChownRepo(tc.Ctx)
+			assert.Equal(t, test.code, tc.Ctx.Writer.Status())
+			assert.Contains(t, tc.Recorder.Body.String(), test.says)
+			is, err := s.GetRepo(repo.ID)
+			require.NoError(t, err)
+			assert.Equal(t, test.code == http.StatusOK, is.UserID == other.ID)
+		})
+	}
+	perm, err := s.PermFind(other, repo)
+	require.NoError(t, err)
+	assert.True(t, perm.Admin)
+	log, err := s.SettingsLog(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, model.SettingsLogQuery{Keys: []string{model.SectionForge}, Limit: 5})
+	require.NoError(t, err)
+	require.Len(t, log, 1)
+	assert.Equal(t, []string{"bob", `{"acts_as":"alice"}`, `{"acts_as":"bob"}`}, []string{log[0].Login, log[0].Was, log[0].Is})
+}
+
+// checkingForge is a forge the server compares the repos with.
+type checkingForge struct {
+	*forge_mocks.MockForge
+	forge.RepoChecker
+}
+
+// TestMoveRepoTellsWhatItDid: only the same repo is followed, and one that was followed but
+// has no webhook is told as such.
+func TestMoveRepoTellsWhatItDid(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: user.OrgID, UserID: user.ID, WebhookSecret: "secret", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	move := func(id model.ForgeRemoteID, activate error) (int, string, *model.Repo) {
+		f := forge_mocks.NewMockForge(t)
+		mgr := manager_mocks.NewMockManager(t)
+		mgr.EXPECT().ForgeFromRepo(mock.Anything).Return(checkingForge{MockForge: f}, nil)
+		server.Config.Services.Manager = mgr
+		server.Config.Server.WebhookHost = "https://stratim.example"
+		f.EXPECT().Repo(mock.Anything, user, model.ForgeRemoteID(""), "alice", "new").Return(&model.Repo{
+			ForgeRemoteID: id, Owner: "alice", OwnerRemoteID: "1", Name: "new", FullName: "alice/new", Perm: &model.Perm{Admin: true},
+		}, nil)
+		f.EXPECT().Deactivate(mock.Anything, user, mock.Anything, mock.Anything).Return(nil).Maybe()
+		f.EXPECT().Activate(mock.Anything, user, mock.Anything, mock.Anything).Return(activate).Maybe()
+		now, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		tc := newTestContext(t, s)
+		withUser(user)(tc)
+		withRepo(now, &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodPost, "/?to=alice/new", nil)
+		MoveRepo(tc.Ctx)
+		now, err = s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		return tc.Ctx.Writer.Status(), tc.Recorder.Body.String(), now
+	}
+	code, says, is := move("11", nil)
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Contains(t, says, "alice/new is another repository")
+	assert.Equal(t, []any{"alice/r", model.ForgeRemoteID("10")}, []any{is.FullName, is.ForgeRemoteID})
+
+	code, says, is = move("10", forge_types.ErrRepoDenied)
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Contains(t, says, "is called alice/new here now, but it is not connected to the forge. The forge refused the access of alice")
+	assert.Equal(t, "alice/new", is.FullName)
+	assert.Equal(t, model.ForgeNotFound, is.ForgeCheck.State)
+
+	code, _, is = move("10", nil)
+	assert.Equal(t, http.StatusNoContent, code)
+	assert.Equal(t, model.ForgeOK, is.ForgeCheck.State)
+}
+
+// TestDeletedRepoTellsOfItsWebhook: one that could not be taken off the forge is told.
+func TestDeletedRepoTellsOfItsWebhook(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	for fails, left := range map[error]bool{nil: false, forge_types.ErrRepoNotFound: false, forge_types.ErrTokenRefused: true} {
+		repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r", UserID: user.ID, IsActive: true}
+		require.NoError(t, s.CreateRepo(repo))
+		moveRepoForge(t).EXPECT().Deactivate(mock.Anything, user, mock.Anything, mock.Anything).Return(fails)
+		tc := newTestContext(t, s)
+		withUser(user)(tc)
+		withRepo(repo, &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/?remove=true", nil)
+		DeleteRepo(tc.Ctx)
+		assert.Equal(t, http.StatusOK, tc.Ctx.Writer.Status())
+		assert.Equal(t, left, strings.Contains(tc.Recorder.Body.String(), `"webhook_left":true`), "%v", fails)
+	}
+}
+
+// TestRepoWithUnfinishedPipelinesStays: it is neither turned off nor deleted while one of its
+// pipelines runs, waits, is held for an approval, or was canceled and is still to stop.
+func TestRepoWithUnfinishedPipelinesStays(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r", UserID: user.ID, IsActive: true}
+	require.NoError(t, s.CreateRepo(repo))
+	ask := func(query string) (int, string) {
+		f := moveRepoForge(t) // asked for nothing but, once they are over, to take the webhook off
+		f.EXPECT().Deactivate(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+		now, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		tc := newTestContext(t, s)
+		withUser(user)(tc)
+		withRepo(now, &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/"+query, nil)
+		DeleteRepo(tc.Ctx)
+		return tc.Ctx.Writer.Status(), tc.Recorder.Body.String()
+	}
+	var made []*model.Pipeline
+	for _, status := range []model.StatusValue{model.StatusRunning, model.StatusPending, model.StatusBlocked} {
+		pl := &model.Pipeline{RepoID: repo.ID, Status: status}
+		require.NoError(t, s.CreatePipeline(pl))
+		made = append(made, pl)
+	}
+	workflow := &model.Workflow{PipelineID: made[0].ID, PID: 1, State: model.StatusRunning}
+	require.NoError(t, s.WorkflowsCreate([]*model.Workflow{workflow}))
+	for _, says := range []string{
+		"3 pipelines have not finished: cancel them first, or wait for them",
+		"2 pipelines have not finished: cancel them first, or wait for them",
+		"1 pipeline has not finished: cancel it first, or wait for it",
+	} {
+		for _, query := range []string{"", "?remove=true"} {
+			code, told := ask(query)
+			assert.Equal(t, http.StatusConflict, code)
+			assert.Equal(t, says, told)
+		}
+		is, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []any{true, user.ID}, []any{is.IsActive, is.UserID})
+		// the one that runs is the last: its agent is still to stop
+		last := made[len(made)-1]
+		last.Status, last.Finished = model.StatusKilled, 1
+		won, err := s.PipelineCancel(last)
+		require.NoError(t, err)
+		require.True(t, won)
+		if len(made) > 1 {
+			made = made[:len(made)-1]
+		}
+		if says[0] == '1' {
+			break
+		}
+	}
+	code, _ := ask("")
+	assert.Equal(t, http.StatusConflict, code, "canceled, but an agent runs it")
+	workflow.State = model.StatusKilled
+	require.NoError(t, s.WorkflowUpdate(workflow))
+	code, _ = ask("")
+	assert.Equal(t, http.StatusOK, code)
+	code, _ = ask("?remove=true")
+	assert.Equal(t, http.StatusOK, code)
+}
+
+// startsMeanwhile is a store that has a pipeline begin right before the repo is written.
+type startsMeanwhile struct {
+	store.Store
+	t *testing.T
+}
+
+func (s *startsMeanwhile) UpdateRepo(repo *model.Repo) error {
+	if !repo.IsActive {
+		require.NoError(s.t, s.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Status: model.StatusPending}))
+	}
+	return s.Store.UpdateRepo(repo)
+}
+
+// TestDisableRepoAsOneStarts: a pipeline that began while the repo was turned off or deleted
+// leaves it as it was, connected.
+func TestDisableRepoAsOneStarts(t *testing.T) {
+	for _, query := range []string{"", "?remove=true"} {
+		s := newTestStore(t)
+		user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+		require.NoError(t, s.CreateUser(user))
+		repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r", UserID: user.ID, IsActive: true}
+		require.NoError(t, s.CreateRepo(repo))
+		moveRepoForge(t) // not asked
+		tc := newTestContext(t, &startsMeanwhile{s, t})
+		withUser(user)(tc)
+		withRepo(repo, &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/"+query, nil)
+		DeleteRepo(tc.Ctx)
+		assert.Equal(t, http.StatusConflict, tc.Ctx.Writer.Status())
+		assert.Equal(t, "1 pipeline has not finished: cancel it first, or wait for it", tc.Recorder.Body.String())
+		is, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []any{true, user.ID}, []any{is.IsActive, is.UserID})
+	}
+}
+
+// TestTurnedOffRepoAsksNoForge: the access of who had turned the repo on is not used for it
+// any more, and who connects it again does so with their own.
+func TestTurnedOffRepoAsksNoForge(t *testing.T) {
+	s := newTestStore(t)
+	was := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	now := &model.User{Login: "bob", ForgeID: 1, ForgeRemoteID: "2", Hash: "hash-2"}
+	require.NoError(t, s.CreateUser(was))
+	require.NoError(t, s.CreateUser(now))
+	repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r", OrgID: was.OrgID, UserID: was.ID}
+	require.NoError(t, s.CreateRepo(repo))
+	ask := func(handler func(*gin.Context)) int {
+		tc := newTestContext(t, s)
+		withUser(now)(tc)
+		withRepo(repo, &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		handler(tc.Ctx)
+		return tc.Ctx.Writer.Status()
+	}
+	moveRepoForge(t)
+	assert.Equal(t, http.StatusNotFound, ask(GetRepoBranches))
+	moveRepoForge(t)
+	assert.Equal(t, http.StatusNotFound, ask(GetRepoPullRequests))
+	f := moveRepoForge(t)
+	f.EXPECT().Repo(mock.Anything, mock.MatchedBy(func(u *model.User) bool { return u.ID == now.ID }), repo.ForgeRemoteID, "alice", "r").
+		Return(nil, forge_types.ErrTokenRefused)
+	assert.NotEqual(t, http.StatusNoContent, ask(RepairRepo))
 }
 
 // TestDisableRepoFirstHere: a repo is off here before its webhook is taken away, and on
@@ -319,7 +589,54 @@ func TestDisableRepoFirstHere(t *testing.T) {
 		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/repos/1", nil)
 		DeleteRepo(tc.Ctx)
 		assert.Equal(t, fails != nil, stored().IsActive)
-		assert.Equal(t, fails != nil, stored().UserID == user.ID)
+		assert.Equal(t, user.ID, stored().UserID, "the last statuses are sent as them")
+	}
+}
+
+// TestRepoToldWhyTheForgeDidNot: what the forge refuses is told in words, with whose access
+// the server used.
+func TestRepoToldWhyTheForgeDidNot(t *testing.T) {
+	s := newTestStore(t)
+	owner := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	other := &model.User{Login: "bob", ForgeID: 1, ForgeRemoteID: "2", Hash: "hash-2"}
+	require.NoError(t, s.CreateUser(owner))
+	require.NoError(t, s.CreateUser(other))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: owner.OrgID, UserID: owner.ID, WebhookSecret: "secret", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	for _, test := range []struct {
+		name, target string
+		call         func(*gin.Context)
+		fails        error
+		code         int
+		says         string
+	}{
+		{"repair, gone", "/", RepairRepo, forge_types.ErrRepoNotFound, http.StatusConflict, "does not show it to alice"},
+		{"repair, refused", "/", RepairRepo, forge_types.ErrTokenRefused, http.StatusConflict, "the access of alice"},
+		{"repair, too many", "/", RepairRepo, forge_types.ErrRateLimited, http.StatusConflict, "Try again later"},
+		{"repair, silent", "/", RepairRepo, errors.New("bad gateway"), http.StatusInternalServerError, "did not answer as it should"},
+		{"move, gone", "/?to=alice/new", MoveRepo, forge_types.ErrRepoNotFound, http.StatusConflict, "does not show it to bob"},
+		{"move, no admin", "/?to=alice/new", MoveRepo, nil, http.StatusForbidden, "administer alice/new"},
+		{"move, no name", "/?to=new", MoveRepo, nil, http.StatusBadRequest, "owner/name"},
+		{"move, nowhere", "/", MoveRepo, nil, http.StatusBadRequest, "give the owner"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := moveRepoForge(t)
+			var told *model.Repo
+			if test.fails == nil {
+				told = &model.Repo{ForgeRemoteID: "10", Owner: "alice", Name: "new", FullName: "alice/new", Perm: &model.Perm{Push: true}}
+			}
+			f.EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(told, test.fails).Maybe()
+			tc := newTestContext(t, s)
+			withUser(other)(tc)
+			withRepo(repo, &model.Perm{Admin: true})(tc)
+			tc.Ctx.Request = httptest.NewRequest(http.MethodPost, test.target, nil)
+			test.call(tc.Ctx)
+			assert.Equal(t, test.code, tc.Ctx.Writer.Status())
+			assert.Contains(t, tc.Recorder.Body.String(), test.says)
+		})
 	}
 }
 
@@ -400,7 +717,7 @@ func TestDeleteRepoDeletesStoredLogs(t *testing.T) {
 		return user, repo, steps
 	}
 
-	deleteRepo := func(t *testing.T, user *model.User, repo *model.Repo) int {
+	deleteRepo := func(t *testing.T, user *model.User, repo *model.Repo) (int, string) {
 		t.Helper()
 		mockForge := moveRepoForge(t)
 		mockForge.On("Deactivate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
@@ -410,7 +727,7 @@ func TestDeleteRepoDeletesStoredLogs(t *testing.T) {
 		withRepo(repo, &model.Perm{Admin: true})(tc)
 		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/repos/1?remove=true", nil)
 		DeleteRepo(tc.Ctx)
-		return tc.Ctx.Writer.Status()
+		return tc.Ctx.Writer.Status(), tc.Recorder.Body.String()
 	}
 
 	setLogStore := func(t *testing.T) *log_mocks.MockService {
@@ -431,7 +748,8 @@ func TestDeleteRepoDeletesStoredLogs(t *testing.T) {
 			mockLogStore.On("LogDelete", mock.Anything, mock.MatchedBy(func(s *model.Step) bool { return s.ID == step.ID })).Return(nil).Once()
 		}
 
-		require.Equal(t, http.StatusOK, deleteRepo(t, user, repo))
+		code, _ := deleteRepo(t, user, repo)
+		require.Equal(t, http.StatusOK, code)
 
 		_, err := s.GetRepo(repo.ID)
 		assert.ErrorIs(t, err, types.ErrRecordNotExist)
@@ -442,10 +760,13 @@ func TestDeleteRepoDeletesStoredLogs(t *testing.T) {
 		mockLogStore := setLogStore(t)
 		mockLogStore.On("LogDelete", mock.Anything, mock.Anything).Return(assert.AnError)
 
-		assert.Equal(t, http.StatusInternalServerError, deleteRepo(t, user, repo))
+		code, says := deleteRepo(t, user, repo)
+		assert.Equal(t, http.StatusInternalServerError, code)
+		assert.Equal(t, "It is turned off, and deleted only in part: the store of the logs failed. Delete it once more.", says)
 
-		_, err := s.GetRepo(repo.ID)
-		assert.NoError(t, err)
+		is, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		assert.False(t, is.IsActive)
 	})
 }
 

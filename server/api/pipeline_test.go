@@ -427,7 +427,7 @@ func TestCreatePipeline(t *testing.T) {
 		mockSecretService := secret_service_mocks.NewMockService(t)
 		mockRegistryService := registry_service_mocks.NewMockService(t)
 
-		fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo"}
+		fakeRepo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "test/repo"}
 		fakeUser := &model.User{ID: 1, Login: "testuser", Email: "test@example.com", Avatar: "avatar.png", Hash: "hash123"}
 		fakeCommit := &model.Commit{SHA: "abc123", ForgeURL: "https://example.com/commit/abc123"}
 
@@ -499,7 +499,7 @@ func TestCreatePipeline(t *testing.T) {
 		mockSecretService := secret_service_mocks.NewMockService(t)
 		mockRegistryService := registry_service_mocks.NewMockService(t)
 
-		fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo"}
+		fakeRepo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "test/repo"}
 		fakeUser := &model.User{ID: 1, Login: "testuser", Email: "test@example.com", Avatar: "avatar.png", Hash: "hash123"}
 		fakeCommit := &model.Commit{SHA: "abc123", ForgeURL: "https://example.com/commit/abc123"}
 
@@ -568,7 +568,7 @@ func TestCreatePipeline(t *testing.T) {
 		storetest.MockSettings(t, mockStore)
 		mockConfigService := config_service_mocks.NewMockService(t)
 
-		fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo"}
+		fakeRepo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "test/repo"}
 		fakeUser := &model.User{ID: 1, Login: "testuser", Email: "test@example.com", Avatar: "avatar.png", Hash: "hash123"}
 		fakeCommit := &model.Commit{SHA: "abc123", ForgeURL: "https://example.com/commit/abc123"}
 
@@ -623,7 +623,7 @@ func TestPostPipeline(t *testing.T) {
 		}
 	}
 
-	fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo"}
+	fakeRepo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "test/repo"}
 	fakeUser := &model.User{ID: 1, Login: "testuser", Email: "test@example.com", Avatar: "avatar.png", Hash: "hash123"}
 	// The event must match the parent's, or the workflow is filtered out.
 	validConfig := []*forge_types.FileMeta{
@@ -801,7 +801,7 @@ func TestPostPipelineDeploymentTexts(t *testing.T) {
 func TestPostPipelineRestartFailed(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo"}
+	fakeRepo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "test/repo"}
 	fakeUser := &model.User{ID: 1, Login: "testuser"}
 
 	post := func(t *testing.T, parent *model.Pipeline, workflows []*model.Workflow) *httptest.ResponseRecorder {
@@ -908,7 +908,7 @@ func TestDeletePipelineLogs(t *testing.T) {
 func TestGetRepoWorkflows(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo", Branch: "develop"}
+	fakeRepo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "test/repo", Branch: "develop"}
 	fakeUser := &model.User{ID: 1, Login: "testuser"}
 	fakeCommit := &model.Commit{SHA: "abc123", ForgeURL: "https://example.com/commit/abc123"}
 

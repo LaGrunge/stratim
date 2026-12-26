@@ -19,6 +19,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StatsRouteImport } from './routes/stats'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as CliAuthRouteImport } from './routes/cli.auth'
+import { Route as SettingsTurnOnRouteImport } from './routes/settings_.turn-on'
 import { Route as SettingsLevelChar123SectionChar125RouteImport } from './routes/settings_.$level.{-$section}'
 import { Route as OOrgSettingsChar123SectionChar125RouteImport } from './routes/o.$org.settings.{-$section}'
 import { Route as ROwnerRepoIndexRouteImport } from './routes/r.$owner.$repo.index'
@@ -78,6 +79,11 @@ const TeamRoute = TeamRouteImport.update({
 const CliAuthRoute = CliAuthRouteImport.update({
   id: '/cli/auth',
   path: '/cli/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsTurnOnRoute = SettingsTurnOnRouteImport.update({
+  id: '/settings_/turn-on',
+  path: '/settings/turn-on',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsLevelChar123SectionChar125Route =
@@ -147,6 +153,7 @@ export interface FileRoutesByFullPath {
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
   '/cli/auth': typeof CliAuthRoute
+  '/settings/turn-on': typeof SettingsTurnOnRoute
   '/settings/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
@@ -169,6 +176,7 @@ export interface FileRoutesByTo {
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
   '/cli/auth': typeof CliAuthRoute
+  '/settings/turn-on': typeof SettingsTurnOnRoute
   '/settings/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
@@ -192,6 +200,7 @@ export interface FileRoutesById {
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
   '/cli/auth': typeof CliAuthRoute
+  '/settings_/turn-on': typeof SettingsTurnOnRoute
   '/settings_/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
@@ -216,6 +225,7 @@ export interface FileRouteTypes {
     | '/stats'
     | '/team'
     | '/cli/auth'
+    | '/settings/turn-on'
     | '/settings/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
@@ -238,6 +248,7 @@ export interface FileRouteTypes {
     | '/stats'
     | '/team'
     | '/cli/auth'
+    | '/settings/turn-on'
     | '/settings/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
@@ -260,6 +271,7 @@ export interface FileRouteTypes {
     | '/stats'
     | '/team'
     | '/cli/auth'
+    | '/settings_/turn-on'
     | '/settings_/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
@@ -283,6 +295,7 @@ export interface RootRouteChildren {
   StatsRoute: typeof StatsRoute
   TeamRoute: typeof TeamRoute
   CliAuthRoute: typeof CliAuthRoute
+  SettingsTurnOnRoute: typeof SettingsTurnOnRoute
   SettingsLevelChar123SectionChar125Route: typeof SettingsLevelChar123SectionChar125Route
   OOrgSettingsChar123SectionChar125Route: typeof OOrgSettingsChar123SectionChar125Route
   ROwnerRepoRunRoute: typeof ROwnerRepoRunRoute
@@ -365,6 +378,13 @@ declare module '@tanstack/react-router' {
       path: '/cli/auth'
       fullPath: '/cli/auth'
       preLoaderRoute: typeof CliAuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings_/turn-on': {
+      id: '/settings_/turn-on'
+      path: '/settings/turn-on'
+      fullPath: '/settings/turn-on'
+      preLoaderRoute: typeof SettingsTurnOnRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings_/$level/{-$section}': {
@@ -451,6 +471,7 @@ const rootRouteChildren: RootRouteChildren = {
   StatsRoute: StatsRoute,
   TeamRoute: TeamRoute,
   CliAuthRoute: CliAuthRoute,
+  SettingsTurnOnRoute: SettingsTurnOnRoute,
   SettingsLevelChar123SectionChar125Route:
     SettingsLevelChar123SectionChar125Route,
   OOrgSettingsChar123SectionChar125Route:

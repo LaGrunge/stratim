@@ -17,9 +17,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { CronProblem, CronView } from '../../lib/api/types';
-import { APP_BASE } from '../../lib/base';
 import { cronLink, newCronLink, runLink } from '../../lib/links';
 import type { Met } from '../../lib/model/cronForm';
+import { repoSettingsLink } from '../../lib/settingsLinks';
 import { sentence } from '../../lib/model/crons';
 import { useSecondClick } from '../../lib/secondClick';
 import type { useCronDo } from './useCronDo';
@@ -241,7 +241,7 @@ export function Leaving({ onStay, onLeave }: { onStay: () => void; onLeave: () =
 }
 
 /** Nothing of the cron is wrong: it can be set up, and starts once this is repaired. */
-export function RepoProblem({ repoId, problem, off }: { repoId: number; problem: CronProblem; off: boolean }) {
+export function RepoProblem({ repo, problem, off }: { repo: string; problem: CronProblem; off: boolean }) {
   return (
     <div className="top warn" role="alert" data-testid="cron-repo">
       <div>
@@ -252,9 +252,9 @@ export function RepoProblem({ repoId, problem, off }: { repoId: number; problem:
         </span>
       </div>
       <div className="acts">
-        <a className="btn" href={`${APP_BASE}legacy/repos/${repoId}/settings/actions`}>
+        <Link className="btn" {...repoSettingsLink(repo, 'repository')}>
           Its settings
-        </a>
+        </Link>
       </div>
     </div>
   );

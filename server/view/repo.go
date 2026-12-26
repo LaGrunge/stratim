@@ -16,9 +16,11 @@ package view
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 const (
@@ -71,12 +73,16 @@ type RepoForge struct {
 	CheckedAt   string `json:"checked_at,omitempty"`
 	RestoredAt  string `json:"restored_at,omitempty"`
 	LastEventAt string `json:"last_event_at,omitempty"`
+	// ActsAs is the login of the user whose access to the forge the server uses for the
+	// repo; absent when they are gone.
+	ActsAs string `json:"acts_as,omitempty"`
 } //	@name	RepoForge
 
-func newRepoForge(is model.ForgeCheck, lastEvent int64) *RepoForge {
+func newRepoForge(is model.ForgeCheck, lastEvent int64, actsAs string) *RepoForge {
 	return &RepoForge{
 		State: cmp.Or(is.State, model.ForgeUnchecked), Reason: is.Reason,
 		CheckedAt: TimeAt(is.CheckedAt), RestoredAt: TimeAt(is.RestoredAt), LastEventAt: TimeAt(lastEvent),
+		ActsAs: actsAs,
 	}
 }
 
@@ -102,7 +108,8 @@ func newRepoView(a *Access, repo *model.Repo, is model.SettingsInForce) RepoView
 // repos without one last, by name; limit of them at most, DefaultRepoLimit
 // when 0. Its reads are five, one more for each latestChunk repos past the
 // first ones: the repos, their newest pipelines, the permissions and the two of the
-// settings. Of repos asked for by name the last webhooks are read too.
+// settings. Of repos asked for by name the last webhooks are read too, and
+// whose access the server uses for each that tells how it stands with its forge.
 func (s *Service) Repos(a *Access, refs []string, limit int) (*RepoList, error) {
 	switch {
 	case limit == 0:
@@ -141,7 +148,14 @@ func (s *Service) Repos(a *Access, refs []string, limit int) (*RepoList, error) 
 	}
 	for i, repo := range repos {
 		if v := &list.Items[i]; v.Active && v.Rights.Push {
-			v.Forge = newRepoForge(repo.ForgeCheck, events[repo.ID])
+			user, err := a.Store().GetUser(repo.UserID)
+			if errors.Is(err, types.ErrRecordNotExist) {
+				user, err = new(model.User), nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			v.Forge = newRepoForge(repo.ForgeCheck, events[repo.ID], user.Login)
 		}
 	}
 	return list, nil
@@ -252,3 +266,25 @@ func newestPipelines(repoIDs []int64, read func(repoIDs []int64) ([]*model.Pipel
 	}
 	return newest, nil
 }
+
+// UnfinishedPipeline is one that is not over.
+type UnfinishedPipeline struct {
+	ID     int64 `json:"id"`
+	Number int64 `json:"number"`
+	// Canceled: only the agents that run it are still to stop.
+	Canceled bool `json:"canceled"`
+} //	@name	UnfinishedPipeline
+
+// RepoContents are how many things there are of a repo that go with it when it is
+// deleted.
+type RepoContents struct {
+	Pipelines int64 `json:"pipelines"`
+	// Secrets and Registries are those set in the repo itself, Crons those made by
+	// hand: the ones of its config stay in its files.
+	Secrets    int64 `json:"secrets"`
+	Registries int64 `json:"registries"`
+	Crons      int64 `json:"crons"`
+	// Unfinished are its pipelines that are not over, the newest first: it is neither
+	// turned off nor deleted before they are.
+	Unfinished []UnfinishedPipeline `json:"unfinished"`
+} //	@name	RepoContents

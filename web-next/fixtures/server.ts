@@ -48,6 +48,7 @@
 // and what became of one by its id
 // POST /__fixture/queue?mode=&paused=&skew= what the queue of the server holds (QueueMode),
 // POST /__fixture/forges?mode=&gone=&client= the forges of the server (ForgesMode), and what others do,
+// POST /__fixture/repository?state=&as=&off=&private=&last= how the repositories stand with the forge (setRepository),
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -66,6 +67,18 @@ import { putFirstInQueue, queueDown, queueV2, setPausedInQueue, setQueue, type Q
 import { forgesApi, forgesDown, forgesV2, setForges, type ForgesMode } from './forges.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
 import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
+import {
+  cancelOf,
+  contentsOf,
+  forgeRepos,
+  idOf,
+  badgeSVG,
+  isOff,
+  nameNow,
+  repositoryApi,
+  setRepository,
+  standsOf,
+} from './repository.ts';
 import { secretsApi, secretsDown, secretsV2, setSecrets, type SecretsMode } from './secrets.ts';
 import {
   buildErrored,
@@ -169,6 +182,7 @@ function init() {
   setRegistries('few');
   setTokens('few');
   setForges('few');
+  setRepository({});
   statsMode = 'whole';
   setHeads('whole');
   setRun('whole');
@@ -592,6 +606,8 @@ const SEVERITIES = ['debug', 'info', 'notice', 'warning', 'error'];
 /** A repository by full name or id, as the server takes it. */
 /** A repository by id or by its name in any case, as the server finds it. */
 function repoOf(v: string): string | undefined {
+  const moved = idOf(v);
+  if (moved !== undefined) return moved ? Object.keys(REPOS).find((name) => REPOS[name] === moved) : undefined;
   for (const [name, id] of Object.entries(REPOS))
     if (v.toLowerCase() === name.toLowerCase() || v === String(id)) return name;
   return undefined;
@@ -714,21 +730,38 @@ function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
     return send(req, res, 400, { error: { code: 'invalid_request', message: 'limit: want 1 to 200', param: 'limit' } });
   const newest = new Map<string, number>();
   for (const p of pipelines.values()) newest.set(p.repo, Math.max(newest.get(p.repo) ?? 0, p.id));
+  // one asked for by name is told turned off too, and how it stands with the forge
+  const named = u.searchParams.getAll('repo').map(repoOf);
+  if (named.includes(undefined)) return notFound(req, res);
+  const mode = settingsMode();
   const items = Object.entries(REPOS)
+    .filter(([name, id]) => (named.length ? named.includes(name) : idOf(String(id)) && !isOff(id)))
     .sort(([a], [b]) => (newest.get(b) ?? 0) - (newest.get(a) ?? 0) || a.localeCompare(b))
     .slice(0, limit)
-    .map(([full_name, id]) => {
+    .map(([is, id]) => {
+      const full_name = nameNow(id) ?? is;
       const [owner, name] = full_name.split('/') as [string, string];
+      const push = mode !== 'reader';
       return {
         id,
         full_name,
         owner,
         name,
-        default_branch: DEFAULT_BRANCHES[full_name] ?? 'stable-23.10',
+        default_branch: DEFAULT_BRANCHES[is] ?? 'stable-23.10',
         forge_url: 'https://github.com/' + full_name,
-        private: false,
-        active: true,
-        org_id: orgOf(full_name).id,
+        active: !isOff(id),
+        org_id: orgOf(is).id,
+        ...(named.length
+          ? {
+              ...standsOf(id, push),
+              rights: {
+                pull: true,
+                push,
+                admin: push && mode !== 'asking' && mode !== 'writer',
+                state: mode === 'asking' ? 'stale' : 'fresh',
+              },
+            }
+          : { private: false }),
       };
     });
   return send(req, res, 200, { items });
@@ -995,6 +1028,15 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
+  const canceled = (m = /^\/api\/v2\/pipelines\/(\d+)\/cancel$/.exec(path)) && cancelOf(Number(m[1]));
+  if (canceled === 200) return send(req, res, 200, {});
+  if (canceled)
+    return send(req, res, canceled, {
+      error: {
+        code: 'conflict',
+        message: 'the pipeline is created: only a pending, running or blocked pipeline can be canceled',
+      },
+    });
   if (
     req.method === 'POST' &&
     (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel|approve|decline|prioritize)$/.exec(path))
@@ -1036,6 +1078,21 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     }
     const a = cronsV2(req.method!, m[2] ?? '', DEFAULT_BRANCHES[repo] ?? 'stable-23.10', asked);
     return send(req, res, a.status, a.body ?? {});
+  }
+  if ((m = /^\/api\/v2\/repos\/(\d+)\/contents$/.exec(path))) return send(req, res, 200, contentsOf(Number(m[1])));
+  if (
+    path === '/api/user/repos' ||
+    path === '/api/user/repos/refresh' ||
+    /^\/api\/repos(\/\d+(\/(repair|chown|move))?)?$/.test(path)
+  ) {
+    if (req.method !== 'GET' && req.headers['x-csrf-token'] !== CSRF)
+      return void res.writeHead(401).end('Unauthorized');
+    if (path === '/api/user/repos') return send(req, res, 200, forgeRepos());
+    if (path === '/api/user/repos/refresh') return send(req, res, 200, 'Ok');
+    const a = repositoryApi(req.method!, path, u.searchParams);
+    return typeof a.body === 'object'
+      ? send(req, res, a.status, a.body)
+      : void res.writeHead(a.status, { 'Content-Type': 'text/plain' }).end(a.body);
   }
   if ((m = /^\/api\/v2\/repos\/(\d+)\/(secrets|registries)$/.exec(path))) {
     if (!settingsName('repo', Number(m[1]))) return notFound(req, res);
@@ -1628,6 +1685,15 @@ createServer((req, res) => {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setForges(mode as ForgesMode | undefined, given);
     res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/repository' && req.method === 'POST') {
+    setRepository(Object.fromEntries(u.searchParams));
+    res.writeHead(204).end();
+    return;
+  }
+  if (/^\/api\/badges\/\d+\/status\.svg$/.test(u.pathname)) {
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end(badgeSVG(u.searchParams.get('workflow') ?? 'pipeline'));
     return;
   }
   if (u.pathname === '/__fixture/settings' && req.method === 'POST') {

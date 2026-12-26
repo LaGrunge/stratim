@@ -69,6 +69,13 @@ type Store interface {
 	RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error)
 	// GetRepoCount gets a count of all repositories in the system.
 	GetRepoCount() (int64, error)
+	// RepoActsAs has the server use the access of the user to the forge for the repo from
+	// now on. How the repo stands with its forge is looked at again as soon as can be: what
+	// the access of the one before did not let the server see is forgotten.
+	RepoActsAs(repoID, userID int64, by model.ChangedBy) error
+	// RepoContents counts what a deletion of the repo takes with it: its pipelines, and
+	// the secrets, the registries and the crons made in it, not those of its config.
+	RepoContents(repoID int64) (*model.RepoContents, error)
 	// CreateRepo creates a new repository.
 	CreateRepo(*model.Repo) error
 	// UpdateRepo writes the repo but its owner, name and organization: RepoMove does.
@@ -149,6 +156,10 @@ type Store interface {
 	// PipelinesActive are those of the repos that are pending, running or blocked,
 	// the newest first of each repo, in one read.
 	PipelinesActive(repoIDs ...int64) ([]*model.Pipeline, error)
+	// PipelinesUnfinished are those of the repos that are not over, the newest first of each
+	// repo, with their id, repo, number and status only: also one that was canceled, while an
+	// agent runs a workflow of it.
+	PipelinesUnfinished(repoIDs ...int64) ([]*model.Pipeline, error)
 	// ReposHeld are the ids of the repos with a pipeline that waits for an approval.
 	ReposHeld() ([]int64, error)
 	// PipelinesCreated tells when the pipelines with the numbers, by repo, were made. One

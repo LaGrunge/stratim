@@ -7778,7 +7778,7 @@ const docTemplate = `{
         },
         "/v2/repos": {
             "get": {
-                "description": "The active repos the user has a permission on, as their forge told it, and may read; with a bot\ntoken restricted to repos, only those. The repo of the newest pipeline comes first, the repos\nwithout a pipeline last, by name. With repo, those named instead, in that order, also one that is\nturned off: 404 if the user may not read one of them. Each tells what the user may do there, and how\nfar that is known: the forge is not waited for. One that is named tells who may push how it stands\nwith its forge, too, as the server last found it. The rights on a repo that is named are asked of the\nforge beside the answer when they are not fresh, for a later request. With If-None-Match and the ETag of a list that did not change, 304.",
+                "description": "The active repos the user has a permission on, as their forge told it, and may read; with a bot\ntoken restricted to repos, only those. The repo of the newest pipeline comes first, the repos\nwithout a pipeline last, by name. With repo, those named instead, in that order, also one that is\nturned off: 404 if the user may not read one of them. Each tells what the user may do there, and how\nfar that is known: the forge is not waited for. One that is named tells who may push how it stands\nwith its forge, and whose access the server uses there, as the server last found it. The rights on a\nrepo that is named are asked of the forge beside the answer when they are not fresh, for a later request.\nWith If-None-Match and the ETag of a list that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -7963,6 +7963,67 @@ const docTemplate = `{
                     },
                     "504": {
                         "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/contents": {
+            "get": {
+                "description": "How many pipelines there are of the repo, and how many secrets, registries and crons were made in it: they\nare deleted with it. Also which pipelines have not finished: it is not turned off nor deleted before. Needs admin access to the repo.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repositories"
+                ],
+                "summary": "Tell what is lost with a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RepoContents"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -15577,6 +15638,10 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "known_as": {
+                    "description": "KnownAs is the name the repo has here, where the forge tells another one",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -15621,6 +15686,35 @@ const docTemplate = `{
                 },
                 "visibility": {
                     "$ref": "#/definitions/RepoVisibility"
+                },
+                "webhook_left": {
+                    "description": "WebhookLeft is told of a repo that was just deleted: its webhook could not be taken off the forge",
+                    "type": "boolean"
+                }
+            }
+        },
+        "RepoContents": {
+            "type": "object",
+            "properties": {
+                "crons": {
+                    "type": "integer"
+                },
+                "pipelines": {
+                    "type": "integer"
+                },
+                "registries": {
+                    "type": "integer"
+                },
+                "secrets": {
+                    "description": "Secrets and Registries are those set in the repo itself, Crons those made by\nhand: the ones of its config stay in its files.",
+                    "type": "integer"
+                },
+                "unfinished": {
+                    "description": "Unfinished are its pipelines that are not over, the newest first: it is neither\nturned off nor deleted before they are.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/UnfinishedPipeline"
+                    }
                 }
             }
         },
@@ -15639,6 +15733,10 @@ const docTemplate = `{
         "RepoForge": {
             "type": "object",
             "properties": {
+                "acts_as": {
+                    "description": "ActsAs is the login of the user whose access to the forge the server uses for the\nrepo; absent when they are gone.",
+                    "type": "string"
+                },
                 "checked_at": {
                     "description": "CheckedAt is when the server last looked, RestoredAt when it last put the\nwebhook right, LastEventAt when the last webhook came that is still kept: they\nare for a week. RFC 3339 in UTC, absent for never.",
                     "type": "string"
@@ -15734,6 +15832,10 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "known_as": {
+                    "description": "KnownAs is the name the repo has here, where the forge tells another one",
+                    "type": "string"
+                },
                 "last_pipeline": {
                     "$ref": "#/definitions/Pipeline"
                 },
@@ -15781,6 +15883,10 @@ const docTemplate = `{
                 },
                 "visibility": {
                     "$ref": "#/definitions/RepoVisibility"
+                },
+                "webhook_left": {
+                    "description": "WebhookLeft is told of a repo that was just deleted: its webhook could not be taken off the forge",
+                    "type": "boolean"
                 }
             }
         },
@@ -18567,6 +18673,21 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "UnfinishedPipeline": {
+            "type": "object",
+            "properties": {
+                "canceled": {
+                    "description": "Canceled: only the agents that run it are still to stop.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
                 }
             }
         },

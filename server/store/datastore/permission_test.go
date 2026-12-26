@@ -388,7 +388,7 @@ func TestDeleteUserBesidePermWrites(t *testing.T) {
 	if driver, _ := testDriverConfig(); driver == "sqlite3" {
 		t.Skip("SQLite locks no rows")
 	}
-	store := writersStore(t, append([]any{new(model.User), new(model.Org), new(model.BotToken), new(model.Cron)}, statsTables...)...)
+	store := writersStore(t, append([]any{new(model.User), new(model.Org), new(model.BotToken)}, statsTables...)...)
 	for i := range int64(10) {
 		name := fmt.Sprint("a", i)
 		user := &model.User{Login: name, ForgeRemoteID: model.ForgeRemoteID(name), Hash: name}

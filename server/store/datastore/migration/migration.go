@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/xorm"
@@ -124,6 +125,9 @@ var allBeans = []any{
 	new(model.SettingsEntry),
 	new(model.SecretAsks),
 }
+
+// Beans are the tables there are.
+func Beans() []any { return slices.Clone(allBeans) }
 
 // TODO: make xormigrate context aware
 func Migrate(_ context.Context, e *xorm.Engine, allowLong bool) error {

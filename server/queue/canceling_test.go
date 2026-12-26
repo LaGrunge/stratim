@@ -291,6 +291,42 @@ func TestFifoCanceledTaskExpiry(t *testing.T) {
 	assert.Empty(t, info.Pending, "not run again")
 }
 
+// While the queue is paused, a canceled task whose agent is gone is settled; one that is not
+// canceled stays with its agent, and nothing is handed out.
+func TestFifoCanceledTaskExpiryPaused(t *testing.T) {
+	ctx, _, q := setupTestQueue(t)
+	settled := make(chan *model.Task, 2)
+	q.SetCanceledExpiredHandler(func(task *model.Task) { settled <- task })
+
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "canceled"}, {ID: "running"}}))
+	waitForProcess()
+	for range 2 {
+		_, err := q.Poll(ctx, 1, false, filterFnTrue)
+		require.NoError(t, err)
+	}
+	q.Pause()
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "new"}}))
+	require.NoError(t, q.ErrorAtOnce(ctx, []string{"canceled"}, ErrCancel))
+	q.Lock()
+	for _, state := range q.running {
+		state.deadline = time.Now().Add(-time.Second)
+	}
+	q.Unlock()
+	select {
+	case task := <-settled:
+		assert.Equal(t, "canceled", task.ID)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the expired canceled task was not settled")
+	}
+	waitForProcess()
+	info := q.Info(ctx)
+	require.Len(t, info.Running, 1)
+	assert.Equal(t, "running", info.Running[0].ID)
+	require.Len(t, info.Pending, 1)
+	assert.Equal(t, "new", info.Pending[0].ID)
+	assert.Empty(t, settled)
+}
+
 // A running task that is not canceled is still resubmitted on expiry.
 func TestFifoExpiredTaskResubmitted(t *testing.T) {
 	ctx, _, q := setupTestQueue(t)

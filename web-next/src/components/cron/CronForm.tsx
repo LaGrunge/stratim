@@ -431,7 +431,7 @@ export function CronForm({
           setMet(met.filter((m) => m.key !== key));
         }}
       />
-      {repoProblem && <RepoProblem repoId={repo.id} problem={repoProblem} off={inactive} />}
+      {repoProblem && <RepoProblem repo={repo.full_name} problem={repoProblem} off={inactive} />}
       <form
         className="card frm"
         onSubmit={(e) => e.preventDefault()}

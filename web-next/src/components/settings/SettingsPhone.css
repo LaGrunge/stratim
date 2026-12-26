@@ -52,6 +52,19 @@
   .stg .fd .in {
     min-height: 44px;
   }
+  .stg .again .btn,
+  .stg .tof .find,
+  .stg .rep :is(.in, .segs) {
+    height: 44px;
+  }
+  .stg .rep summary {
+    padding-block: 12px;
+  }
+  .stg .rep .lnk {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
   .stg .h-r {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 160px 44px;
   }
@@ -415,6 +428,54 @@
       flex: 1 0 auto;
       height: 48px;
       justify-content: center;
+    }
+
+    /* a repository as a whole */
+    .stg .rep .rw {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 16px;
+    }
+    .stg .rep .rw > :is(.do, .pic) {
+      grid-area: auto;
+      margin-top: 8px;
+    }
+    .stg .rep .do .btn,
+    .stg .bdg .cp .btn {
+      width: 100%;
+      height: 48px;
+      justify-content: center;
+    }
+    .stg .bdg .cp {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .stg .bdg .bf,
+    .stg .bdg details .bf {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stg .bdg .segs button {
+      flex: 1;
+    }
+    .stg .rep .in {
+      height: 48px;
+    }
+    .stg .rep .to {
+      padding: 10px 12px 10px 16px;
+    }
+    .stg .to > b {
+      flex: 1 1 0;
+    }
+    .stg .rep .h-q {
+      margin-right: 0;
+    }
+    .stg .to > span:not(.tag) {
+      flex: 1 0 100%;
+      order: 1;
+      max-width: none;
+    }
+    .stg .tof .find {
+      flex: 1 0 100%;
+      height: 48px;
     }
 
     .stg .h-f {

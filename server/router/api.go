@@ -363,6 +363,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			bots.Handle(v2, http.MethodPatch, "/repos/:repo_id/crons/:cron_id", settings, session.MustUser(), api.PatchCronV2)
 			bots.Handle(v2, http.MethodDelete, "/repos/:repo_id/crons/:cron_id", settings, session.MustUser(), api.DeleteCronV2)
 			// pipelines are started by people: a bot token restarts them, and makes crons
+			v2.GET("/repos/:repo_id/contents", session.MustUser(), api.RepoContentsV2)
 			v2.GET("/repos/:repo_id/branches", middleware.Gzip, session.MustUser(), api.RepoBranchesV2)
 			v2.POST("/repos/:repo_id/pipelines/preview", middleware.Gzip, session.MustUser(), api.PreviewRunV2(previews))
 			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, keys))

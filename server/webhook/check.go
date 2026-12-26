@@ -93,6 +93,21 @@ func Connected(s store.Store, f forge.Forge, repo *model.Repo) {
 	}
 }
 
+// reasonNotMade is told of a repo whose webhook was taken away to be made anew.
+const reasonNotMade = "The webhook could not be made on the forge."
+
+// NotConnected notes that the webhook of the repo was not made: it is looked at again as
+// soon as can be.
+func NotConnected(s store.Store, f forge.Forge, repo *model.Repo) {
+	if _, ok := f.(forge.RepoChecker); !ok {
+		return
+	}
+	is := model.ForgeCheck{State: model.ForgeNotFound, Reason: reasonNotMade, RestoredAt: repo.ForgeCheck.RestoredAt}
+	if err := s.RepoForgeChecked(repo.ID, is, nil); err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot note that the webhook of a repo was not made")
+	}
+}
+
 // signed is what the token in the address of a webhook is worth to the server.
 type signed int
 

@@ -46,6 +46,7 @@ func TestCreatePipeline(t *testing.T) {
 		FullName: "repo1/owner1",
 		Branch:   "default",
 		UserID:   repoUser.ID,
+		IsActive: true,
 	}
 
 	// mock things
@@ -105,7 +106,7 @@ func TestCalcNewNext(t *testing.T) {
 // The forge has askTimeout to answer: a round waits no longer for it.
 func TestForgeIsNotWaitedForLong(t *testing.T) {
 	manager, forge, store := manager_mocks.NewMockManager(t), forge_mocks.NewMockForge(t), store_mocks.NewMockStore(t)
-	repo := &model.Repo{ID: 1, Branch: "main", UserID: 1}
+	repo := &model.Repo{ID: 1, Branch: "main", UserID: 1, IsActive: true}
 	store.On("GetRepo", mock.Anything).Return(repo, nil)
 	store.On("GetUser", mock.Anything).Return(&model.User{ID: 1}, nil)
 	store.On("CronSetRun", mock.Anything, mock.Anything).Return(true, nil)
@@ -131,7 +132,7 @@ func TestForgeIsNotWaitedForLong(t *testing.T) {
 // forge is not asked.
 func TestUnsettledRepo(t *testing.T) {
 	store := store_mocks.NewMockStore(t)
-	repo := &model.Repo{ID: 1, ForgeCheck: model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}}
+	repo := &model.Repo{ID: 1, IsActive: true, ForgeCheck: model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}}
 	store.On("GetRepo", int64(1)).Return(repo, nil)
 	_, _, err := CreatePipeline(t.Context(), store, &model.Cron{RepoID: 1}, 0)
 	assert.EqualError(t, err, "settle it")

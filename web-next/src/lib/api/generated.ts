@@ -1266,12 +1266,21 @@ export interface RegistryView {
   username_hidden?: boolean;
 }
 
+export interface RepoContents {
+  crons?: number;
+  pipelines?: number;
+  registries?: number;
+  secrets?: number;
+  unfinished?: UnfinishedPipeline[];
+}
+
 export interface RepoError {
   code?: string;
   repo?: string;
 }
 
 export interface RepoForge {
+  acts_as?: string;
   checked_at?: string;
   last_event_at?: string;
   reason?: string;
@@ -1977,6 +1986,12 @@ export interface Ticket {
   url?: string;
 }
 
+export interface UnfinishedPipeline {
+  canceled?: boolean;
+  id?: number;
+  number?: number;
+}
+
 export interface WaitResult {
   done?: boolean;
   event?: Event;
@@ -2500,6 +2515,15 @@ export interface Paths {
       header: never;
       body: never;
       response: BranchList;
+    };
+  };
+  '/v2/repos/{repo_id}/contents': {
+    get: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: RepoContents;
     };
   };
   '/v2/repos/{repo_id}/crons': {

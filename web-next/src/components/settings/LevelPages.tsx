@@ -76,6 +76,11 @@ const About = lazyPart<HeldProps>(
   () => import('./About'),
   <div className="card wait" aria-busy="true" />,
 );
+const Repository = lazyPart<HeldProps>(
+  'The repository could not be shown.',
+  () => import('./Repository'),
+  <div className="card wait" aria-busy="true" />,
+);
 const HELD: Partial<Record<string, typeof Secrets>> = {
   secrets: Secrets,
   registries: Registries,
@@ -84,6 +89,7 @@ const HELD: Partial<Record<string, typeof Secrets>> = {
   queue: Queue,
   about: About,
   forges: Forges,
+  repository: Repository,
 };
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');

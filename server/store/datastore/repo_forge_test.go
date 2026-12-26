@@ -370,3 +370,63 @@ func TestRepoMoveOfAnother(t *testing.T) {
 	assert.Equal(t, []string{"acme/a", "main"}, []string{is.FullName, is.Branch})
 	assert.Empty(t, forgeLog(t, store, repo))
 }
+
+// TestRepoContents: what is of the repo itself is counted, of no other repo, and no cron of
+// its config.
+func TestRepoContents(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Secret), new(model.Registry), new(model.Cron))
+	t.Cleanup(closer)
+	for repo, n := range map[int64]int{1: 2, 2: 1} {
+		for i := range n {
+			name := string(rune('a' + i))
+			for _, bean := range []any{
+				&model.Pipeline{RepoID: repo, Number: int64(i + 1)},
+				&model.Secret{RepoID: repo, Name: name, Value: "x"},
+				&model.Registry{RepoID: repo, Address: name + ".io"},
+				&model.Cron{RepoID: repo, Name: name, Schedule: "@daily"},
+				&model.Cron{RepoID: repo, Name: "file-" + name, Schedule: "@daily", Managed: true},
+			} {
+				_, err := store.engine.Insert(bean)
+				require.NoError(t, err)
+			}
+		}
+	}
+	has, err := store.RepoContents(1)
+	require.NoError(t, err)
+	assert.Equal(t, &model.RepoContents{Pipelines: 2, Secrets: 2, Registries: 2, Crons: 2}, has)
+	has, err = store.RepoContents(3)
+	require.NoError(t, err)
+	assert.Zero(t, *has)
+}
+
+// TestRepoActsAs: another user is written with who did it, and nothing else of the repo; what
+// the access of the one before did not let the server see is forgotten, the rest is looked at
+// again.
+func TestRepoActsAs(t *testing.T) {
+	store, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Repo))
+	t.Cleanup(closer)
+	ann, bob := &model.User{Login: "ann", ForgeRemoteID: "1", Hash: "1"}, &model.User{Login: "bob", ForgeRemoteID: "2", Hash: "2"}
+	require.NoError(t, store.CreateUser(ann))
+	require.NoError(t, store.CreateUser(bob))
+	repo := &model.Repo{UserID: ann.ID, ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r", Branch: "main", IsActive: true}
+	require.NoError(t, store.CreateRepo(repo))
+	by := model.ChangedBy{UserID: 9, Login: "root"}
+	for stood, stands := range map[model.ForgeCheck]model.ForgeCheck{
+		{State: model.ForgeNoAccess, Reason: "refused", CheckedAt: 60, RestoredAt: 30}: {RestoredAt: 30},
+		{State: model.ForgeUnsettled, Reason: "a name", CheckedAt: 60}:                 {State: model.ForgeUnsettled, Reason: "a name"},
+		{State: model.ForgeOK, CheckedAt: 60}:                                          {State: model.ForgeOK},
+	} {
+		require.NoError(t, store.RepoForgeChecked(repo.ID, stood, nil))
+		require.NoError(t, store.RepoActsAs(repo.ID, bob.ID, by))
+		is, err := store.GetRepo(repo.ID)
+		require.NoError(t, err)
+		assert.Equal(t, stands, is.ForgeCheck)
+		assert.Equal(t, []any{bob.ID, "main", true}, []any{is.UserID, is.Branch, is.IsActive})
+	}
+	log, err := store.SettingsLog(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, model.SettingsLogQuery{Keys: []string{model.SectionForge}, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, log, 1, "the same user again is no change")
+	assert.Equal(t, []string{"root", `{"acts_as":"ann"}`, `{"acts_as":"bob"}`}, []string{log[0].Login, log[0].Was, log[0].Is})
+	require.ErrorIs(t, store.RepoActsAs(repo.ID, 999, by), types.ErrRecordNotExist)
+	require.ErrorIs(t, store.RepoActsAs(999, bob.ID, by), types.ErrRecordNotExist)
+}

@@ -143,7 +143,7 @@ func TestReposV2Forge(t *testing.T) {
 		require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: repo.ID, Pull: true, Push: true, Synced: env.synced()}))
 	}
 	push(env.mine)
-	assert.Equal(t, []*view.RepoForge{{State: model.ForgeUnchecked}, nil, nil}, forges(), "not looked at yet; a reader; one turned off")
+	assert.Equal(t, []*view.RepoForge{{State: model.ForgeUnchecked, ActsAs: "me"}, nil, nil}, forges(), "not looked at yet; a reader; one turned off")
 
 	push(shared)
 	require.NoError(t, env.store.RepoForgeChecked(env.mine.ID, model.ForgeCheck{State: model.ForgeRestored, Reason: "The webhook was missing.", CheckedAt: 120, RestoredAt: 60}, nil))
@@ -152,7 +152,8 @@ func TestReposV2Forge(t *testing.T) {
 	assert.Equal(t, []*view.RepoForge{{
 		State: model.ForgeRestored, Reason: "The webhook was missing.",
 		CheckedAt: "1970-01-01T00:02:00Z", RestoredAt: "1970-01-01T00:01:00Z", LastEventAt: "1970-01-01T00:03:00Z",
-	}, {State: model.ForgeUnchecked}, nil}, forges())
+		ActsAs: "me",
+	}, {State: model.ForgeUnchecked, ActsAs: "me"}, nil}, forges())
 	for _, item := range fetchJSON[view.RepoList](t, env, "/api/v2/repos").Items {
 		assert.Nil(t, item.Forge, item.FullName)
 	}

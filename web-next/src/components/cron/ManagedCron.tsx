@@ -101,7 +101,7 @@ export function ManagedCron({ repo, list, cron }: { repo: RunRepo; list: CronLis
   return (
     <>
       <CronHead repo={repo.full_name} cron={cron} does={does} asks={false} onAsk={() => {}} />
-      {problem && <RepoProblem repoId={repo.id} problem={problem} off={inactive} />}
+      {problem && <RepoProblem repo={repo.full_name} problem={problem} off={inactive} />}
       <div className="top" data-testid="cron-file">
         <div>
           <b>It comes from a file.</b> Change it there

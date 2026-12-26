@@ -23,7 +23,7 @@ import type { SettingsPatch, Tracker } from '../src/lib/api/types.ts';
 /** Who asks: an admin of all, one of the repositories alone (repo-admin), or one who reads; or what goes
  * wrong: POST /__fixture/settings?mode=. asking: the forge tells the rights once the settings were read
  * twice; other: somebody else sets the same just before the first change. */
-export type SettingsMode = 'admin' | 'repo-admin' | 'reader' | 'asking' | 'down' | 'refused' | 'other';
+export type SettingsMode = 'admin' | 'repo-admin' | 'writer' | 'reader' | 'asking' | 'down' | 'refused' | 'other';
 type Level = 'repo' | 'org';
 type Values = Record<string, unknown>;
 interface Changed {

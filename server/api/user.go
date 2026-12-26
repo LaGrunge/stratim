@@ -146,7 +146,11 @@ func GetRepos(c *gin.Context) {
 				}
 				if existingRepo != nil && (existingRepo.IsActive || r.Perm.Admin) {
 					// update repo with forge response
+					here := existingRepo.FullName
 					existingRepo.Update(r)
+					if here != existingRepo.FullName {
+						existingRepo.KnownAs = here
+					}
 					// re-apply active info
 					existingRepo.IsActive = dbReposMap[r.ForgeRemoteID].IsActive
 					// add to final return list

@@ -767,13 +767,10 @@ test('the page of all settings leads to each level', async ({ page }) => {
   await expect(page.locator('.rail a.on')).toHaveText('Settings');
 });
 
-test('the sections of a repository, those of the old UI too', async ({ page }) => {
+test('the sections of a repository, none of them of the old UI', async ({ page }) => {
   await page.request.post('/__fixture/crons?mode=many');
   await page.goto(AT);
-  await expect(sections(page).getByRole('link', { name: 'Badge' })).toHaveAttribute(
-    'href',
-    '/legacy/repos/2/settings/badge',
-  );
+  await expect(sections(page)).not.toContainText('Still in the old UI');
   const crons = sections(page).getByRole('link', { name: 'Crons' });
   await expect(crons).toContainText('3 broken');
   await crons.click();
@@ -865,7 +862,6 @@ test('the words can be read in each theme', async ({ page }) => {
     for (const of of [
       '.sn .on',
       '.sn .own',
-      '.sn p',
       '.hh p',
       '.one p',
       '.foot .here',

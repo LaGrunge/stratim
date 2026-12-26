@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -45,14 +46,12 @@ func isPipelines(table any) bool {
 	return ok
 }
 
-func isRequestKeys(table any) bool {
-	_, ok := table.(*model.RequestKey)
-	return ok
-}
-
-func isSecretAsks(table any) bool {
-	_, ok := table.(*model.SecretAsks)
-	return ok
+// withTable is the tables, with the one of the bean once.
+func withTable(tables []any, bean any) []any {
+	if slices.ContainsFunc(tables, func(table any) bool { return reflect.TypeOf(table) == reflect.TypeOf(bean) }) {
+		return tables
+	}
+	return append(slices.Clone(tables), bean)
 }
 
 // newTestStore creates a new database connection for testing purposes.
@@ -69,15 +68,13 @@ func newTestStore(t testing.TB, tables ...any) (store *storage, closer func()) {
 	engine.SetMaxIdleConns(1)
 
 	if slices.ContainsFunc(tables, isPipelines) {
-		tables = append(slices.Clone(tables), new(model.PipelineNumber))
-		if !slices.ContainsFunc(tables, isRequestKeys) {
-			tables = append(tables, new(model.RequestKey))
-		}
+		tables = withTable(tables, new(model.PipelineNumber))
+		tables = withTable(tables, new(model.RequestKey))
 	}
-	tables = append(slices.Clone(tables), new(model.SettingsEntry)) // the journal of what is changed there
-	if !slices.ContainsFunc(tables, isSecretAsks) {
-		tables = append(tables, new(model.SecretAsks)) // deleted with a repo
-	}
+	tables = withTable(tables, new(model.SettingsEntry)) // the journal of what is changed there
+	// deleted with a repo
+	tables = withTable(tables, new(model.SecretAsks))
+	tables = withTable(tables, new(model.Cron))
 	for _, table := range tables {
 		if err := engine.Sync(table); err != nil {
 			t.Error(err)

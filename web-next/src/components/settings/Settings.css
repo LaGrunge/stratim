@@ -420,8 +420,34 @@
     margin-top: 22px;
   }
   .stg .hub h2 {
-    margin-bottom: 8px;
     font-size: 16px;
+  }
+  .stg .hub .hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 32px;
+    margin-bottom: 4px;
+  }
+  .stg .again {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 12px;
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .stg .again span:empty {
+    position: absolute;
+  }
+  .stg .again [aria-disabled='true'] {
+    opacity: 0.5;
+  }
+  .stg .ok-said {
+    margin-top: 16px;
   }
   .stg .hub section + section {
     margin-top: 20px;
