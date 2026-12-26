@@ -240,7 +240,8 @@
     height: 32px;
     color: var(--ink2);
   }
-  .mn .own :is(.cmp, .xp:not(.cmp + *)) {
+  .mn .own .cmp,
+  .mn .own .xp:not(.cmp + .xp) {
     margin-left: auto;
   }
   .mn .xp[aria-expanded='true'] .ic {
