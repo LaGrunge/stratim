@@ -89,6 +89,8 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 			if err != nil {
 				r.err.Set(err)
 			}
+			// the stage may end by the very cancel, and select takes either then
+			canceled = r.ctx.Err() != nil
 		}
 		if canceled {
 			break
