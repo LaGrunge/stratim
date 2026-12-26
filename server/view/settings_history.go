@@ -67,7 +67,8 @@ type SettingsHistoryEntry struct {
 
 // SettingsHistoryQuery asks for a page of the journal.
 type SettingsHistoryQuery struct {
-	// Key is a setting or a section, By a login; "" for any.
+	// Key is a setting, a key of the journal, or a section for all that is of it, By a
+	// login; "" for any.
 	Key, By string
 	// Before is the id of an entry: those before it, 0 for the newest.
 	Before int64
@@ -188,33 +189,20 @@ func (h *SettingsHistory) hideFromTokens() error {
 	return nil
 }
 
-// keysSeen are the settings and the sections at the level that somebody with the right
-// there sees, only the one asked for unless it is "".
+// keysSeen are the keys of the journal at the level that somebody with the right there
+// sees, only those of the setting or the section asked for unless it is "".
 func (s *Service) keysSeen(level model.SettingsLevel, right model.SettingRight, only string, state perm.State) ([]string, error) {
+	kept := s.SettingsSchema.InJournal(only)
+	if len(kept) == 0 {
+		return nil, InvalidError("key: no changes are kept of %.100q: want a setting or a section of /api/v2/settings/schema that is changed at a repo or an organization, or logs or forge", only)
+	}
 	var seen []string
-	known := only == ""
-	add := func(key string, levels []model.SettingsAt) {
-		if only != "" && key != only {
-			return
-		}
-		known = true
-		if slices.ContainsFunc(levels, func(at model.SettingsAt) bool { return at.Level == level && at.See.Within(right) }) {
-			seen = append(seen, key)
+	for _, of := range kept {
+		if slices.ContainsFunc(of.Levels, func(at model.SettingsAt) bool { return at.Level == level && at.See.Within(right) }) {
+			seen = append(seen, of.Key)
 		}
 	}
-	for _, setting := range s.SettingsSchema.Settings {
-		add(setting.Key, setting.Levels)
-	}
-	for _, section := range s.SettingsSchema.Sections {
-		add(section.Key, section.Levels)
-	}
-	for _, unlisted := range []string{model.SectionLogs, model.SectionForge} {
-		add(unlisted, []model.SettingsAt{{Level: model.SettingsRepo, See: model.SettingForAdmins}})
-	}
-	switch {
-	case !known:
-		return nil, InvalidError("key: there is no %.100q: see /api/v2/settings/schema", only)
-	case only != "" && len(seen) == 0 && state == perm.Fresh:
+	if only != "" && len(seen) == 0 && state == perm.Fresh {
 		return nil, Errorf(Forbidden, "%s: is not kept of a %s, or you may not see it there", only, level)
 	}
 	return seen, nil

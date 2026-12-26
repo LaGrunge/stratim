@@ -638,10 +638,10 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 {
   "sections": [
     {
-      "key": "pull_requests",
+      "key": "pull-requests",
       "title": "Pull requests",
       "about": "What a pull request waits for before it is merged, and where its tickets are.",
-      "words": ["pr", "merge", "review", "tickets"],
+      "words": ["prs", "mrs", "merge", "reviews", "tickets"],
       "levels": [
         { "level": "repo", "see": "read", "change": "admin" },
         { "level": "org", "see": "read", "change": "admin" }
@@ -651,10 +651,10 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
   "settings": [
     {
       "key": "review_before_merge",
-      "section": "pull_requests",
+      "section": "pull-requests",
       "title": "Review before merge",
       "about": "Whether a pull request nobody was asked to review waits for a reviewer.",
-      "words": ["approve", "reviewer", "merge", "required"],
+      "words": ["approve", "approvals", "reviewers", "mandatory"],
       "type": "one_of",
       "options": [
         { "value": "required", "title": "Required", "about": "somebody is asked, and approves" },
@@ -675,9 +675,10 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 - `type` is `bool`; `one_of` the `options`, or `some_of` them, a list; `minutes`, a whole number, for others than the admins of the server at most `max`; `text`; `list`, of words; or `map`, entries by key. More types, sections and settings may come.
 - `default` is what holds when nobody sets it, as the server is set to; `visibility` has none, as it is then as on the forge.
 - `holds` is from when a change holds: `at_once`, or `next_pipeline`, from the next pipeline or restart on.
-- `see` and `change` are who may at the `level`, a `repo`, an `org` or the `server`: `read`, who may read the repository, is a member of the organization or has logged in to the server; `push`, who may push to the repository; `admin`, who administers the repository or the organization; `server_admin`. Compare them with the `rights` that [the repositories](#repositories) and [the organizations](#organizations) have for you, and leave out what you may not see.
+- `see` and `change` are who may at the `level`, a `repo`, an `org`, the `server`, or `you`, what each user has of their own: `read`, who may read the repository, is a member of the organization or has logged in to the server; `push`, who may push to the repository; `admin`, who administers the repository or the organization; `server_admin`. Compare them with the `rights` that [the repositories](#repositories) and [the organizations](#organizations) have for you, and leave out what you may not see. Without `change` there is nothing to change there.
 - `token` is whether a [bot token](./96-bot-tokens.md) with the `settings` scope may change it, of a repository its owner administers.
-- `words` are others to search by. A section without settings is a list, as `secrets` is.
+- `words` are others to search by: what else a section or a setting is called, here or in other CI systems. What its key, title and options say is not repeated.
+- The `key` of a section is in the address of its page. One without settings is a list, as `secrets` is, or a page of its own, as `queue` is.
 
 ### Who changed what
 
@@ -719,7 +720,7 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 }
 ```
 
-- `key` is a setting, or `secrets`, `registries`, `crons` or `logs`, and `entry` the name of the one there, or of the entry of a `map`. A cron that was renamed, or a registry that got another address, is named as before the change, and `was` and `is` have both. What one save changed has the same `change`.
+- `key` is a setting, or `secrets`, `registries`, `crons`, `logs` or `forge`, a repository that was renamed, repaired or handed over, and `entry` the name of the one there, or of the entry of a `map`. A cron that was renamed, or a registry that got another address, is named as before the change, and `was` and `is` have both. What one save changed has the same `change`.
 - `action` is `made`, `changed` or `deleted`; a setting is always `changed`.
 - `was` and `is` are what held and what held then, of a setting; of the others, the fields that are others. A secret value is never told: `value` of a secret and `password` of a registry are `new` whenever one was given, `variables` of a cron are the names of those that changed, and of the address of a service only the host is told, with a `note` when the rest of it changed.
 - The changes of the settings of the organization are told too, with `level` as `org`. `overridden` is `true` for one that does not hold here, as the repository sets its own now. The secrets and registries of the organization are not.
@@ -727,7 +728,7 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 - A cron of the [configuration](./45-cron.md) is changed there: only that it was turned on or off is told.
 - `logs` are those of steps that somebody [deleted](#delete-a-log), told to the admins of the repository: `entry` is as `#4518 unit-tests`, and `was` has the `pipeline`, the `workflow`, the `step`, the `lines` of the log and its `attempts` if there were several.
 
-`key` and `by`, a login, select; `limit` is 50 unless given, 100 at most, and `cursor` takes the `next_cursor` of the page before. `GET /api/v2/orgs/{org_id}/settings/history` tells those of an organization, for its members. They are kept as long as the repository or the organization is.
+`key` and `by`, a login, select: a `key` is one of those, or a section of the schema for all that is of it, as `builds` for its settings, or `repository` for what is told as `forge`; one that no changes are kept of, as `queue`, is refused with 400. `limit` is 50 unless given, 100 at most, and `cursor` takes the `next_cursor` of the page before. `GET /api/v2/orgs/{org_id}/settings/history` tells those of an organization, for its members. They are kept as long as the repository or the organization is.
 
 ### Which repositories set their own
 

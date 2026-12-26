@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,12 +76,38 @@ func TestSettingsSchema(t *testing.T) {
 	TimeoutMinutes.Set(&server.Defaults, 90)
 	schema := NewSettingsSchema(server, true)
 	rights := []SettingRight{SettingForReaders, SettingForPushers, SettingForAdmins, SettingForServerAdmins}
+	for _, right := range append(rights, "") {
+		assert.False(t, SettingRight("").Within(right), "nobody changes what nobody may")
+	}
 	checkLevels := func(key string, levels []SettingsAt) {
 		assert.NotEmpty(t, levels, key)
 		for _, at := range levels {
 			assert.Contains(t, rights, at.See, key)
+			if key == "about" {
+				assert.Empty(t, at.Change, "there is nothing to change")
+				continue
+			}
 			assert.Contains(t, rights, at.Change, key)
 			assert.True(t, at.See.Within(at.Change), "who changes %s of %s sees it", key, at.Level)
+		}
+	}
+	// a word is told once: not again when the key, the title, an option or another word has it, or one it begins
+	checkWords := func(key, title string, words []string, options []SettingOption) {
+		assert.NotEmpty(t, words, key)
+		text := key + " " + title
+		for _, option := range options {
+			text += " " + option.Value + " " + option.Title
+		}
+		has := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })
+		told := make(map[string]bool)
+		for _, word := range words {
+			assert.Regexp(t, `^[a-z]+( [a-z]+)*$`, word, key)
+			assert.False(t, told[word], "%s has the word %q twice", key, word)
+			told[word] = true
+			assert.False(t, slices.ContainsFunc(words, func(other string) bool {
+				return other != word && slices.ContainsFunc(strings.Fields(other), func(is string) bool { return strings.HasPrefix(is, word) })
+			}), "%s has another word that begins with %q", key, word)
+			assert.False(t, slices.ContainsFunc(has, func(is string) bool { return strings.HasPrefix(is, word) }), "%s is found by %q without it", key, word)
 		}
 	}
 	sections := make(map[string]SettingsSection)
@@ -89,7 +116,8 @@ func TestSettingsSchema(t *testing.T) {
 		sections[s.Key] = s
 		assert.NotEmpty(t, s.Title, s.Key)
 		assert.NotEmpty(t, s.About, s.Key)
-		assert.NotEmpty(t, s.Words, s.Key)
+		assert.Regexp(t, `^[a-z]+(-[a-z]+)*$`, s.Key, "it is in an address")
+		checkWords(s.Key, s.Title, s.Words, nil)
 		checkLevels(s.Key, s.Levels)
 	}
 	var keys []string
@@ -100,7 +128,7 @@ func TestSettingsSchema(t *testing.T) {
 		assert.True(t, ok, "%s has a section", s.Key)
 		assert.NotEmpty(t, s.Title, s.Key)
 		assert.NotEmpty(t, s.About, s.Key)
-		assert.NotEmpty(t, s.Words, s.Key)
+		checkWords(s.Key, s.Title, s.Words, s.Options)
 		checkLevels(s.Key, s.Levels)
 
 		assert.Contains(t, []SettingHolds{HoldsAtOnce, HoldsNextPipeline}, s.Holds, s.Key)
@@ -161,7 +189,7 @@ func TestSettingsSchema(t *testing.T) {
 		all := NewSettingsSchema(server, orgAgents).Sections
 		return all[slices.IndexFunc(all, func(s SettingsSection) bool { return s.Key == "agents" })].Levels
 	}
-	assert.Len(t, agents(true), 2)
+	assert.Len(t, agents(true), 3)
 	assert.Len(t, agents(false), 1)
 }
 
