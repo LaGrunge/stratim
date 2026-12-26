@@ -27,7 +27,7 @@ digraph WoodpeckerArchitecture {
     fontcolor="black"
     style="rounded,filled"
 
-    ui_web [label="web/"]
+    ui_web [label="web-next/"]
   }
 
   /* ===================== SDK ===================== */
@@ -87,7 +87,6 @@ digraph WoodpeckerArchitecture {
     srv_grpc      [label="server/rpc/"]
     srv_scheduler [label="server/scheduler/"]
     srv_queue     [label="server/queue/"]
-    srv_pubsub    [label="server/pubsub/"]
     srv_store     [label="server/store/"]
     srv_model     [label="server/model/"]
     srv_forge     [label="server/forge/"]
@@ -144,7 +143,6 @@ digraph WoodpeckerArchitecture {
   srv_api       -> srv_scheduler
   srv_grpc      -> srv_scheduler
   srv_scheduler -> srv_queue
-  srv_scheduler -> srv_pubsub
   srv_store     -> srv_model
 
   /* External integrations */

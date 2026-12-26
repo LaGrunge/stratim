@@ -83,7 +83,7 @@ WOODPECKER_AGENT_SECRET=a-long-and-secure-password-used-for-the-local-developmen
 WOODPECKER_MAX_WORKFLOWS=1
 
 # enable if you want to develop the UI
-# WOODPECKER_DEV_WWW_PROXY=http://localhost:8010
+# WOODPECKER_DEV_WWW_PROXY=http://127.0.0.1:5173
 
 # if you want to test webhooks with an online forge like GitHub this address needs to be set and accessible from public server
 WOODPECKER_EXPERT_WEBHOOK_HOST=http://your-address.com
@@ -171,18 +171,7 @@ go run ./cmd/server
 ```
 
 :::info
-The server embeds the web UI from `web/dist/` at compile time. If the UI is not built yet, compiling and running the server with `go run` will fail with:
-
-```none
-web/web.go:26:12: pattern all:dist/*: no matching files found
-```
-
-Either build the UI once with `make build-ui` or create a placeholder with:
-
-```bash
-mkdir -p web/dist/ && echo "test" > web/dist/index.html
-```
-
+The server embeds the web UI from `web-next/dist/` at compile time. If the UI is not built yet, the server starts without it: the API works, the pages answer 404. Build the UI once with `make build-ui`.
 :::
 
 ```bash title="start agent"

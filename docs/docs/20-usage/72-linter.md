@@ -1,8 +1,6 @@
 # Linter
 
-Woodpecker automatically lints your workflow files for errors, deprecations and bad habits. Errors and warnings are shown in the UI for any pipelines.
-
-![errors and warnings in UI](./linter-warnings-errors.png)
+Woodpecker automatically lints your workflow files for errors, deprecations and bad habits. Errors and warnings are shown in the UI on the page of the pipeline.
 
 ## Running the linter from CLI
 

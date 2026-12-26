@@ -4,9 +4,7 @@ Let's get started and create your first pipeline.
 
 ## 1. Repository Activation
 
-To activate your repository in Woodpecker navigate to the repository list and `New repository`. You will see a list of repositories from your forge (GitHub, Gitlab, ...) which can be activated with a simple click.
-
-![new repository list](repo-new.png)
+To activate your repository in Woodpecker open `Settings` -> `Turn on another repository…`. You will see a list of repositories from your forge (GitHub, Gitlab, ...) which can be turned on with a simple click.
 
 To enable a repository in Woodpecker you must have `Admin` rights on that repository, so that Woodpecker can add something
 that is called a webhook (Woodpecker needs it to know about actions like pushes, pull requests, tags, etc.).
@@ -80,9 +78,7 @@ This is useful for checking workflow syntax, command output, and metadata condit
 
 If you push this file to your repository now, Woodpecker will already execute your first pipeline.
 
-You can check the pipeline execution in the Woodpecker UI by navigating to the `Pipelines` section of your repository.
-
-![pipeline view](./pipeline.png)
+You can check the pipeline execution in the Woodpecker UI on the page `Pipelines`.
 
 As you probably noticed, there is another step in called `clone` which is executed before your steps. This step clones your repository into a folder called `workspace` which is available throughout all steps.
 
