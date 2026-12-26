@@ -111,7 +111,7 @@ export const BUDGETS: Record<string, Budget> = {
   ScopeList: { name: 'the repositories to choose of', js: 1.45, css: 0.3 },
   ThemeList: { name: 'the themes to choose of', js: 0.8 },
   flap: { name: 'the bird that flaps its wings', js: 10.4 },
-  JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
+  JumpTo: { name: 'Jump to', js: 1.6, css: 0.6 },
   RunTip: { name: 'a run of a strip, told to a finger', js: 1.65, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
   tabLive: { name: 'the event stream of the tab', js: 4.6 },

@@ -12,18 +12,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Jump to (Ctrl K or /): the screens, the repositories in scope and, for a
-// number, that pipeline of each. A minimal command list; U3 grows it into
-// search over pull requests, pipelines and steps.
+// Jump to (Ctrl K or /): the screens, the repositories of the user, those in scope
+// first, and, for a number, that pipeline of each in scope. A minimal command list; U3
+// grows it into search over pull requests, pipelines and steps.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
 import { NAV } from './nav';
 import { Close } from '../Sheet';
 import { useLayout } from '../../lib/layout';
+import { MOST_REPOS, q } from '../../lib/api/client';
 import { useScope } from '../../lib/scope';
 import { useBackCloses } from '../../lib/sheets';
 import { repoTag } from '../../lib/model/kind';
+import { findRepos } from '../../lib/model/repos';
 import { repoParams } from '../../lib/model/pipelines';
 import './JumpTo.css';
 
@@ -38,6 +41,8 @@ interface Entry {
 export default function JumpTo({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const scope = useScope().repos;
+  // read as it opens the first time, not with the page: those in scope are there meanwhile
+  const all = useQuery({ ...q.allRepos(), retry: false });
   const [text, setText] = useState('');
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -54,36 +59,61 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
   };
   useBackCloses(close, phone);
 
-  const entries = useMemo(() => {
-    const all: Entry[] = NAV.map(({ to, label, icon }) => ({
-      key: to,
-      label,
-      hint: 'screen',
-      icon,
-      go: () => void navigate({ to }),
-    }));
-    for (const r of scope)
-      all.push({
-        key: 'repo:' + r,
-        label: r,
-        hint: 'pipelines of ' + repoTag(r),
-        icon: 'repo',
-        go: () => void navigate({ to: '/pipelines', search: { repo: [r] } }),
-      });
+  const mine = all.data?.items;
+  /** the server lists no more than the newest */
+  const whole = !!mine && mine.length < MOST_REPOS;
+  const { entries, more } = useMemo(() => {
     const t = text.trim().toLowerCase();
     const n = /^#?(\d{1,9})$/.exec(t)?.[1];
     if (n)
-      return scope.map(
-        (r): Entry => ({
-          key: 'p:' + r + n,
-          label: `Pipeline #${n}`,
-          hint: r,
-          icon: 'pipes',
-          go: () => void navigate({ to: '/r/$owner/$repo/p/$number', params: { ...repoParams(r), number: n } }),
-        }),
-      );
-    return t ? all.filter((e) => e.label.toLowerCase().includes(t) || e.hint.includes(t)) : all;
-  }, [navigate, scope, text]);
+      return {
+        entries: scope.map(
+          (r): Entry => ({
+            key: 'p:' + r + n,
+            label: `Pipeline #${n}`,
+            hint: r,
+            icon: 'pipes',
+            go: () => void navigate({ to: '/r/$owner/$repo/p/$number', params: { ...repoParams(r), number: n } }),
+          }),
+        ),
+        more: 0,
+      };
+    const screens = NAV.filter(({ label }) => label.toLowerCase().includes(t) || (t && 'screen'.includes(t)));
+    const found = findRepos(text.trim(), scope, mine, whole);
+    return {
+      entries: [
+        ...screens.map(
+          ({ to, label, icon }): Entry => ({
+            key: to,
+            label,
+            hint: 'screen',
+            icon,
+            go: () => void navigate({ to }),
+          }),
+        ),
+        ...found.repos.map(
+          (r): Entry => ({
+            key: 'repo:' + r,
+            label: r,
+            hint: 'pipelines of ' + repoTag(r),
+            icon: 'repo',
+            go: () => void navigate({ to: '/pipelines', search: { repo: [r] } }),
+          }),
+        ),
+      ],
+      more: found.more,
+    };
+  }, [navigate, scope, mine, whole, text]);
+  /** said under what is found: that it may not be all */
+  const note = more
+    ? `${more} more repositories: type more of the name.`
+    : all.isPending
+      ? 'Reading your other repositories…'
+      : !mine
+        ? 'Your other repositories could not be read.'
+        : !whole && text.trim()
+          ? `Only your ${MOST_REPOS} newest repositories are searched: type owner/name for another.`
+          : undefined;
 
   const pick = (e: Entry | undefined) => {
     if (!e) return;
@@ -91,6 +121,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
     e.go();
   };
   const cur = Math.min(at, Math.max(0, entries.length - 1));
+  const list = useRef<HTMLUListElement>(null);
 
   return (
     <div className="jump-veil" onPointerDown={(e) => e.target === e.currentTarget && close()}>
@@ -108,6 +139,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
             onChange={(e) => {
               setText(e.target.value);
               setAt(0);
+              list.current?.scrollTo(0, 0);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
@@ -117,7 +149,9 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
               } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
                 const d = e.key === 'ArrowDown' ? 1 : -1;
-                setAt(Math.min(entries.length - 1, Math.max(0, cur + d)));
+                const to = Math.min(entries.length - 1, Math.max(0, cur + d));
+                setAt(to);
+                list.current?.children[to]?.scrollIntoView({ block: 'nearest' });
               } else if (e.key === 'Enter') {
                 e.preventDefault();
                 pick(entries[cur]);
@@ -126,7 +160,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
           />
           {phone ? <Close onClick={close} /> : <kbd>Esc</kbd>}
         </div>
-        <ul className="jump-l" role="listbox" aria-label="Places">
+        <ul className="jump-l" role="listbox" aria-label="Places" ref={list}>
           {entries.map((e, i) => (
             <li
               key={e.key}
@@ -141,7 +175,8 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
               <span className="jh">{e.hint}</span>
             </li>
           ))}
-          {!entries.length && <li className="none">Nothing here by that name.</li>}
+          {!entries.length && !all.isPending && <li className="none">Nothing here by that name.</li>}
+          {note && <li className="none">{note}</li>}
         </ul>
       </div>
     </div>

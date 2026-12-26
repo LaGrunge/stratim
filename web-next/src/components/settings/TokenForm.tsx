@@ -15,7 +15,7 @@
 // The form of a new token for a bot or an agent.
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { MOST_REPOS, settingsQ } from '../../lib/api/settings';
+import { MOST_REPOS, q } from '../../lib/api/client';
 import { makeToken, ValueLost, whyNot } from '../../lib/api/tokens';
 import type { BotToken, BotTokenMade } from '../../lib/api/types';
 import { newToken, SCOPES, tokenFaults, withScope, type TokenDraft } from '../../lib/model/tokens';
@@ -208,7 +208,7 @@ export function TokenForm({
 }
 
 function Repos({ picked, onPick }: { picked: TokenDraft['repos']; onPick: (to: TokenDraft['repos']) => void }) {
-  const { data, error, isFetching, refetch } = useQuery(settingsQ.repos());
+  const { data, error, isFetching, refetch } = useQuery(q.allRepos());
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const input = useRef<HTMLInputElement>(null);

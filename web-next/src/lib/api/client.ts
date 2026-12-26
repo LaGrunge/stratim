@@ -413,6 +413,9 @@ export const keys = {
   logAround: (stepId: number) => ['log', stepId, 'cause'] as const,
 };
 
+/** The most repositories an answer has. */
+export const MOST_REPOS = 200;
+
 export const q = {
   /** A list, newest first, a page at a time (next_cursor). */
   pipelines: (query: Omit<PipelinesQuery, 'cursor'>) =>
@@ -458,6 +461,13 @@ export const q = {
     queryOptions({
       queryKey: keys.repos,
       queryFn: ({ signal }) => api.repos(signal),
+      staleTime: 5 * 60_000,
+    }),
+  /** All repositories of the user: the lists take the newest of them. */
+  allRepos: () =>
+    queryOptions({
+      queryKey: [...keys.repos, MOST_REPOS],
+      queryFn: ({ signal }) => get<RepoList>(`api/v2/repos?limit=${MOST_REPOS}`, signal),
       staleTime: 5 * 60_000,
     }),
   pipeline: (id: number) =>

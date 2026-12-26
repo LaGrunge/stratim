@@ -18,7 +18,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
-import { settingsQ } from '../../lib/api/settings';
 import { tokensQ } from '../../lib/api/tokenList';
 import { callsQ, renewToken, revokeToken, ValueLost, whyNot } from '../../lib/api/tokens';
 import type { BotToken, BotTokenMade } from '../../lib/api/types';
@@ -191,7 +190,7 @@ function List({
   const now = useClock(60_000);
   const { data, error, isFetching, refetch } = useQuery(tokensQ());
   const admin = useQuery(q.whoami()).data?.user?.admin;
-  const repos = useQuery(settingsQ.repos()).data?.items;
+  const repos = useQuery(q.allRepos()).data?.items;
   const hash = useRouterState({ select: (s) => s.location.hash });
   const [act, setAct] = useState<Act>();
   const [calls, setCalls] = useState<number>();
