@@ -15,6 +15,7 @@
 package pulls
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -77,6 +78,26 @@ func TestKilledIsNoVerdictNotRed(t *testing.T) {
 	assert.Equal(t, model.PullGroupNoCI, classifyAt(f, now).Group)
 	f.Draft = true
 	assert.Equal(t, model.PullGroupDraftNoCI, classifyAt(f, now).Group)
+}
+
+// What its title says is told whatever its CI: by its group, or beside another.
+func TestDoNotMergeIsTold(t *testing.T) {
+	t.Parallel()
+	for _, draft := range []bool{false, true} {
+		for _, ci := range []CI{CIGreen, CIRed, CIRunning, CIBlocked, CINone} {
+			for _, reviews := range []model.PullReviews{ReviewsRead, ReviewsUnread, ReviewsUnsupported} {
+				f := inReview()
+				f.CI, f.Draft, f.Reviews = ci, draft, reviews
+				assert.NotContains(t, classifyAt(f, now).Also, model.PullTagDoNotMerge)
+				f.DNM = true
+				for _, at := range []int64{now, now + 30*day} { // awake and asleep
+					v := classifyAt(f, at)
+					told := slices.Contains(v.Also, model.PullTagDoNotMerge)
+					assert.Equal(t, v.Group != model.PullGroupDNM, told, "%s, draft %t, %s: %s", ci, draft, reviews, v.Group)
+				}
+			}
+		}
+	}
 }
 
 // A pipeline that timed out failed.

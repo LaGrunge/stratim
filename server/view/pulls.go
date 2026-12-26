@@ -169,8 +169,13 @@ type RepoError struct {
 
 // PullList are the open pull requests of repos: those of an author, or all.
 type PullList struct {
-	Items  []PullView  `json:"items"`
-	Counts PullCounts  `json:"counts"`
+	Items  []PullView `json:"items"`
+	Counts PullCounts `json:"counts"`
+	// Moves are the pull requests in scope in which the user who asks has
+	// something to do, whatever was asked for: a review they owe, or the move. Not
+	// told among them are the repair of a default branch, which HeadList tells,
+	// and the pipelines to approve.
+	Moves  int         `json:"moves"`
 	Errors []RepoError `json:"errors,omitempty"`
 	// ReviewersSilentAfterS is how long, in seconds, reviewers who were asked
 	// may be silent before the group is reviewers_silent.
@@ -377,6 +382,7 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	if err != nil {
 		return nil, err
 	}
+	me := a.login()
 	q.Author, q.Person = loginOf(q.Author), loginOf(q.Person)
 	list := &PullList{Items: []PullView{}, ReviewersSilentAfterS: int64(pulls.SilentAfter / time.Second), EventID: eventID}
 	type row struct {
@@ -414,6 +420,9 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 		}
 		for _, r := range rp.rows {
 			list.Counts.add(bucketOf(r.pull, r.head))
+			if pulls.HasMove(r.pull, me) {
+				list.Moves++
+			}
 			if (q.Author == "" || strings.EqualFold(r.pull.Author, q.Author)) && (q.Person == "" || concerns(r.pull, q.Person)) &&
 				(len(q.Numbers) == 0 || slices.Contains(q.Numbers, r.pull.Number)) {
 				rows = append(rows, row{repo: repo, of: rp, pullRow: r})

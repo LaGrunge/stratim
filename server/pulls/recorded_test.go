@@ -281,6 +281,11 @@ var departures = []departure{
 		func(v *Verdict) { forgetTag(v, model.PullTagConflicts) },
 	},
 	{
+		"what its title says is told in every group",
+		func(f *Facts, _ model.StatusValue, _ *Verdict) bool { return f.DNM },
+		func(v *Verdict) { forgetTag(v, model.PullTagDoNotMerge) },
+	},
+	{
 		"it is approved since the approval and the green, not since the last word of who approved",
 		func(_ *Facts, _ model.StatusValue, recorded *Verdict) bool {
 			return recorded.Group == model.PullGroupApprovedMerge || recorded.Group == model.PullGroupApprovedBlocked

@@ -811,6 +811,7 @@ func alsoOf(f *Facts, group model.PullGroup, asleep bool) []model.PullTag {
 		model.PullGroupNoReviewer)
 	add(model.PullTagBaseGone, f.BaseGone, model.PullGroupRetarget)
 	add(model.PullTagDormant, asleep, model.PullGroupDormant)
+	add(model.PullTagDoNotMerge, f.DNM, model.PullGroupDNM)
 	add(model.PullTagCIRunning, f.failing)
 	return also
 }

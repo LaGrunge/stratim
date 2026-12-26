@@ -244,6 +244,28 @@ func TestBoardWarm(t *testing.T) {
 	assert.Len(t, b.repos, 1, "the active repo only")
 }
 
+// TestHeadsMoves: the rows to repair are those of who asks, whatever the case of
+// their login; a break that is nobody's is not of one without a login.
+func TestHeadsMoves(t *testing.T) {
+	st := mocks.NewMockStore(t)
+	b := NewBoard(events.NewHub(events.Options{}), st)
+	b.live = true
+	repo := &model.Repo{ID: 1, FullName: "o/one", Branch: "main", IsActive: true, ForgeVisibility: model.VisibilityPublic}
+	st.On("RepoFindMany", mock.Anything, mock.Anything).Return([]*model.Repo{repo}, nil)
+	st.On("PermFindMany", mock.Anything, mock.Anything).Return(make(map[int64]*model.Perm), nil).Maybe()
+	row := func(owner string) headRow {
+		return headRow{view: HeadView{Break: &HeadBreak{Owner: owner}, Runs: []RunCell{{ID: 1}}}}
+	}
+	keepHeads(b, repo).heads.rows = []headRow{row("Anna"), row(""), row("bert"), {view: HeadView{Runs: []RunCell{{ID: 1}}}}}
+	s := &Service{Board: b}
+	for login, moves := range map[string]int{"anna": 1, "BERT": 1, "carl": 0, "": 0} {
+		list, err := s.Heads(NewAccess(st, Principal{User: &model.User{ID: 1, Login: login}}), []string{"o/one"})
+		require.NoError(t, err)
+		assert.Len(t, list.Items, 4)
+		assert.Equal(t, moves, list.Moves, "of %q", login)
+	}
+}
+
 // TestBoardLists: a list of heads, or of states, is as of the oldest event its rows
 // have the changes of, which alone does not change its ETag; one with a repo that
 // could not be read is no list.

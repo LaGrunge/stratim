@@ -12506,6 +12506,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/HeadView"
                     }
+                },
+                "moves": {
+                    "description": "Moves are the rows that the user who asks is to repair.",
+                    "type": "integer"
                 }
             }
         },
@@ -14687,6 +14691,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/PullView"
                     }
                 },
+                "moves": {
+                    "description": "Moves are the pull requests in scope in which the user who asks has\nsomething to do, whatever was asked for: a review they owe, or the move. Not\ntold among them are the repair of a default branch, which HeadList tells,\nand the pipelines to approve.",
+                    "type": "integer"
+                },
                 "reviewers_silent_after_s": {
                     "description": "ReviewersSilentAfterS is how long, in seconds, reviewers who were asked\nmay be silent before the group is reviewers_silent.",
                     "type": "integer"
@@ -14747,7 +14755,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "also": {
-                    "description": "Also are the other obstacles: open_threads, conflicts, behind,\nci_outdated (the last pipeline ran on an older head), no_ci (none ran, and\nnone is waited for any more), no_reviewer, base_gone, dormant, ci_running\n(the head pipeline still runs: more may fail, and what failed can be\nrestarted now).",
+                    "description": "Also are the other obstacles: open_threads, conflicts, behind,\nci_outdated (the last pipeline ran on an older head), no_ci (none ran, and\nnone is waited for any more), no_reviewer, base_gone, dormant, do_not_merge (its\ntitle says so, whatever its CI; the group dnm tells it alone), ci_running\n(the head pipeline still runs: more may fail, and what failed can be\nrestarted now).",
                     "type": "array",
                     "items": {
                         "type": "string"
