@@ -21,7 +21,7 @@ import type { HeadView, Pipeline, PullView } from '../api/types';
 import { pipe, pull } from '../testing';
 import { againOf, doOf, mineOf, ofCI, type Mine } from './mine';
 import { countMoves } from './moves';
-import { elseOf, reminderOf, waitOf } from './pullWaits';
+import { elseOf, kindsOf, reminderOf, WAIT_KINDS, waitOf } from './pullWaits';
 import { alsoOf, isBase, markOf, myPulls, nobodyWhy, personKey, teamOf, whyOf } from './team';
 
 // every word the server can say, as its source has them
@@ -311,10 +311,38 @@ describe('the list of all pull requests', () => {
             !/^(nobody’s move|opened by a bot|its reviews are being read)$/.test(w.text!)
           )
             fault(`of nobody told as of ${w.text}`);
-          if (!w.verb || (!w.who.length && w.text === undefined)) fault('nothing is told');
+          if (!w.verb || (!w.who.length && w.text === undefined && kindsOf(p).size)) fault('nothing is told');
         }
       }
       expect(team.people.some((x) => x.moves.some(isBase))).toBe(true);
+    }
+    expect([...new Set(wrong)].slice(0, 10)).toEqual([]);
+  });
+
+  it('is filtered by what its rows say', () => {
+    const label = new Map(WAIT_KINDS.map((k) => [k.code, k.label]));
+    const beside: Record<string, RegExp> = {
+      remind: /^reminder/,
+      rebase: /^conflict/,
+      update: /^behind/,
+      retarget: /^its base/,
+      ask: /^no reviewer/,
+      pick_up: /^author silent/,
+      run: /^Run CI/,
+      review: /^(your review|review of)/,
+    };
+    const wrong: string[] = [];
+    for (const p of [...ALL, ...told]) {
+      const w = waitOf(p, undefined);
+      const says = [...elseOf(w, undefined), reminderOf(p, undefined)].filter(Boolean);
+      const verb = w.verb === 'CI' ? 'CI to finish' : w.verb.replace(/ again$/, '');
+      const of = kindsOf(p);
+      for (const [code, word] of label) {
+        const seen = word === verb || says.some((x) => beside[code]?.test(x));
+        // the open threads have a mark of their own
+        if (code === 'answer' && p.also?.includes('open_threads')) continue;
+        if (seen !== of.has(code)) wrong.push(`${code} ${seen}: ${p.group} ${p.mover_role} ${p.also} ${verb} ${says}`);
+      }
     }
     expect([...new Set(wrong)].slice(0, 10)).toEqual([]);
   });

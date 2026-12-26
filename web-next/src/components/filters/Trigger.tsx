@@ -27,6 +27,7 @@ export function Trigger({
   open,
   onClick,
   btnRef,
+  opens = 'dialog',
 }: {
   label: string;
   icon?: IconName;
@@ -36,6 +37,7 @@ export function Trigger({
   open: boolean;
   onClick: () => void;
   btnRef?: RefObject<HTMLButtonElement | null>;
+  opens?: 'dialog' | 'menu';
 }) {
   return (
     <button
@@ -43,7 +45,7 @@ export function Trigger({
       type="button"
       className={'fl' + (isSet ? ' set' : '')}
       aria-expanded={open}
-      aria-haspopup="dialog"
+      aria-haspopup={opens}
       onClick={onClick}
       // a small window has no room for its name
       aria-label={`${label} ${shown}`}

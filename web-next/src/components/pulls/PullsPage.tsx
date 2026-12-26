@@ -122,7 +122,10 @@ export function PullsPage() {
     setText(t);
     go({ ...search, q: t.trim() || undefined }, true);
   };
-  const set = (patch: Partial<PullsSearch>) => go({ ...search, q: text.trim() || undefined, ...patch });
+  const set = (patch: Partial<PullsSearch>) => {
+    if ('q' in patch) setText(patch.q ?? '');
+    go({ ...search, q: text.trim() || undefined, ...patch });
+  };
   const clear = () => {
     setText('');
     if (isFiltered({ ...search, q: text.trim() })) go({ sort: search.sort });
@@ -190,7 +193,17 @@ export function PullsPage() {
         />
         <Table
           // other repositories, another tab, filter or order start at the top
-          view={[repo, search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
+          view={[
+            repo,
+            search.state,
+            typed,
+            search.repo,
+            search.author,
+            search.into,
+            search.waits,
+            search.reviewer,
+            sort,
+          ].join('\n')}
           rows={styled ? shown : NO_ROWS}
           readAt={pullsQ.dataUpdatedAt}
           me={me}

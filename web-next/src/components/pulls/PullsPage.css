@@ -38,9 +38,16 @@
   .pulls .fl {
     max-width: min(320px, 100%);
   }
-  .pulls .find {
+  .pulls .fp {
+    position: relative;
     flex: 0 1 clamp(260px, 24vw, 420px);
     min-width: 180px;
+  }
+  .pulls .fp .pop {
+    min-width: min(300px, 100%);
+  }
+  .pulls .rvr {
+    padding-left: 8px;
   }
   .pulls .sq {
     flex: none;
@@ -48,6 +55,13 @@
     height: 8px;
     border-radius: 2px;
     background: var(--c, none);
+  }
+  /* as far in as those with a mark */
+  .pulls .pop:has(.sq) .pop-i:not(:has(.sq)) {
+    padding-left: 28px;
+  }
+  .pulls .filter-bar .pop:not(.sheet) {
+    max-height: calc(100vh - 140px);
   }
   .pulls .pop-i {
     min-height: 34px;

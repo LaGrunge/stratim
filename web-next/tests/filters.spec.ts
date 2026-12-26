@@ -128,8 +128,8 @@ for (const path of ['/pipelines', '/pulls', '/stats']) {
     await expect(page).toHaveURL(new RegExp(path + '$'));
     await expect(only(page)).toHaveCount(0);
     // the focus is on the filter beside, not lost with the tag
-    const beside = { '/pipelines': 'branch', '/pulls': 'author', '/stats': 'last' }[path];
-    await expect(page.locator(`[data-filter=${beside}]`)).toBeFocused();
+    const beside = { '/pipelines': 'branch', '/pulls': 'waits for', '/stats': 'last' }[path];
+    await expect(page.locator(`[data-filter="${beside}"]`)).toBeFocused();
   });
 
   test(`${path}: a choice in the rail changes what is shown at once, in place of the address`, async ({ page }) => {

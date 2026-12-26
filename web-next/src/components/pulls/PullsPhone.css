@@ -108,26 +108,44 @@
     .pulls .filter-bar {
       padding-bottom: 10px;
     }
-    .pulls .filter-bar .pop-anchor {
-      flex: 1 1 0;
-    }
-    .pulls .filter-bar .pop-anchor .fl {
-      width: 100%;
+    .pulls .filter-bar .fl {
       padding: 0 8px 0 10px;
       gap: 6px;
       font-size: 13.5px;
     }
-    .pulls .fl .ic:first-child {
-      display: none;
-    }
-    .pulls .filter-bar .fl .ic:last-child {
-      margin-left: auto;
-    }
-    /* room for the words instead */
-    @media (360px <= width < 380px) {
-      .pulls .filter-bar .fl .ic:last-child {
+    /* what it waits for in words, whose and into what by their signs */
+    .pulls .pop-anchor:has([data-filter='waits for']) {
+      flex: 1 1 120px;
+      & .fl {
+        width: 100%;
+      }
+      & .ic:first-child {
         display: none;
       }
+      & .ic:last-child {
+        margin-left: auto;
+      }
+    }
+    .pulls .fl:is([data-filter='author'], [data-filter='into']) {
+      padding: 0;
+      & :is(.nm, b, .ic:last-child) {
+        display: none;
+      }
+    }
+    /* the search is of the bar itself, and so is what it offers */
+    .pulls .filter-bar {
+      position: relative;
+    }
+    .pulls .fp {
+      display: contents;
+      & .pop {
+        top: 50px;
+        right: 0;
+      }
+    }
+    .pulls .rvr {
+      order: 10;
+      max-width: 100%;
     }
     .pulls .fb-only {
       order: 8;

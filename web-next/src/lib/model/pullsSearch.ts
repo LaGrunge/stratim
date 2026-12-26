@@ -35,6 +35,9 @@ export interface PullsSearch {
   repo?: string;
   author?: string;
   into?: string;
+  /** what it waits for, by its code (pullWaits) */
+  waits?: string;
+  reviewer?: string;
   sort?: Exclude<PullSort, 'ci'>;
 }
 
@@ -47,10 +50,10 @@ export function validatePullsSearch(raw: Record<string, unknown>): PullsSearch {
   if (text) s.q = text;
   const repo = textParam(raw.repo);
   if (repo && REPO_RE.test(repo)) s.repo = repo;
-  const author = textParam(raw.author);
-  if (author) s.author = author;
-  const into = textParam(raw.into);
-  if (into) s.into = into;
+  for (const of of ['author', 'into', 'waits', 'reviewer'] as const) {
+    const value = textParam(raw[of]);
+    if (value) s[of] = value;
+  }
   const sort = firstOf(raw.sort);
   if (sort === 'updated' || sort === 'opened') s.sort = sort;
   return s;

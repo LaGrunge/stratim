@@ -89,7 +89,7 @@ test('a tab, a menu and the search filter the list; the URL has them all, and ba
   await expect(rows(page).locator('.rw > .g-fail')).toHaveCount(failing);
 
   await page.locator('[data-filter="author"]').click();
-  const menu = page.getByRole('dialog', { name: 'Author' });
+  const menu = page.getByRole('menu', { name: 'Author' });
   await expect(menu.getByRole('menuitemradio', { name: /^anyone/ })).toHaveAttribute('aria-checked', 'true');
   const denis = menu.getByRole('menuitemradio', { name: /denis/ });
   const his = (await denis.locator('.c').textContent())!;
@@ -176,9 +176,9 @@ test('f goes to the search; Esc there clears the filters; Enter on a button is t
   await tab(page, 'failing').click();
   await page.locator('[data-filter="into"]').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('dialog', { name: 'Into' })).toBeVisible();
+  await expect(page.getByRole('menu', { name: 'Into' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Into' })).toHaveCount(0);
+  await expect(page.getByRole('menu', { name: 'Into' })).toHaveCount(0);
   await expect(page).toHaveURL(/state=failing/);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/pulls$/);
@@ -312,7 +312,7 @@ test('the keys are not the list’s while a menu is open', async ({ page }) => {
   await page.keyboard.press('j');
   const at = (await page.locator('.it.sel').getAttribute('data-testid'))!;
   await page.locator('[data-filter="author"]').click();
-  const menu = page.getByRole('dialog', { name: 'Author' });
+  const menu = page.getByRole('menu', { name: 'Author' });
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -552,11 +552,12 @@ for (const [name, pull, state, does] of [
 
 test('narrow screens: nothing is cut off, the author is a picture', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 800 });
-  await open(page, `/pulls?repo=${COL}&author=LaGrunge&into=stable-23.10&q=mcol`);
+  await open(page, `/pulls?repo=${COL}&author=LaGrunge&into=stable-23.10&waits=update&reviewer=anna`);
+  await expect(page.locator('.rvr')).toBeVisible();
   const box = page.getByTestId('pulls-scroll');
   expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
   const bar = (await page.locator('.pulls .filter-bar').boundingBox())!;
-  const last = (await page.locator('[data-filter="into"]').boundingBox())!;
+  const last = (await page.locator('.rvr').boundingBox())!;
   expect(last.x + last.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
   await expect(rows(page).first().locator('.au .nm')).toBeHidden();
   await expect(rows(page).first().locator('.au > .av')).toBeVisible();

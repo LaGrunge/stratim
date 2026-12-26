@@ -146,6 +146,21 @@ describe('the search and the menus', () => {
     expect(numbers(matchPulls(items, { into: 'stable', author: 'denis' }))).toEqual([]);
   });
 
+  it('keep what one waits for and a reviewer, together with the others', () => {
+    const reviewers = [{ login: 'Carl', team: false, requested: false, state: 'approved' as const }];
+    const l = pullItems([
+      pull(1, 'green', { group: 'conflicts', mover_role: 'author', movers: ['anna'], reviewers }),
+      pull(2, 'green', { group: 'no_reviewer', mover_role: 'author', movers: ['anna'], also: ['conflicts'] }),
+      pull(3, 'green', { group: 'no_reviewer', mover_role: 'author', movers: ['anna'], reviewers }),
+    ]);
+    expect(numbers(matchPulls(l, { waits: 'rebase' }))).toEqual([1, 2]);
+    expect(numbers(matchPulls(l, { waits: 'rebase', reviewer: 'carl' }))).toEqual([1]);
+    expect(numbers(matchPulls(l, { reviewer: 'carl' }))).toEqual([1, 3]);
+    expect(numbers(matchPulls(l, { q: 'carl' }))).toEqual([1, 3]);
+    // one of a later client
+    expect(numbers(matchPulls(l, { waits: 'tomorrow' }))).toEqual([1, 2, 3]);
+  });
+
   it('take from the head what the forge does not tell', () => {
     const [it0] = pullItems([
       pull(1, 'green', {
@@ -225,6 +240,8 @@ describe('the URL', () => {
       repo: 'o/engine',
       author: 'anna',
       into: 'main',
+      waits: 'review',
+      reviewer: 'carl',
       sort: 'updated',
     } as const;
     expect(validatePullsSearch(parseSearch(stringifySearch(s)))).toEqual(s);
@@ -238,6 +255,8 @@ describe('the URL', () => {
   it('knows a filter from an order', () => {
     expect(isFiltered({ sort: 'updated' })).toBe(false);
     expect(isFiltered({ state: 'failing' })).toBe(true);
+    expect(isFiltered({ waits: 'review' })).toBe(true);
+    expect(isFiltered({ reviewer: 'carl' })).toBe(true);
   });
 });
 

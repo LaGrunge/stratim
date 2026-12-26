@@ -19,6 +19,7 @@
 import type { PullView } from '../api/types';
 import { kindOf, type Kind } from './kind';
 import { headLine, type HeadLine } from './pulls';
+import { hasReviewer, kindsOf, waitKind } from './pullWaits';
 import { notToMerge } from './team';
 import { type PullSort, type PullsSearch, type PullState } from './pullsSearch';
 
@@ -59,7 +60,8 @@ export const SORT_META: Record<
 };
 
 /** Whether anything but the order is set. */
-export const isFiltered = (s: PullsSearch): boolean => !!(s.state || s.q || s.repo || s.author || s.into);
+export const isFiltered = (s: PullsSearch): boolean =>
+  !!(s.state || s.q || s.repo || s.author || s.into || s.waits || s.reviewer);
 
 /** A pull request as the list shows and searches it. */
 export interface PullItem {
@@ -98,6 +100,7 @@ function makeItem(p: PullView): PullItem {
     head && '#' + head.number,
     line.t === 'error' && line.word,
     head?.error,
+    ...(p.reviewers ?? []).map((r) => r.login),
     ...(head?.failed_steps ?? []).flatMap((s) => [s.workflow, s.name, s.cause?.kind, s.cause?.title]),
   ];
   return {
@@ -133,12 +136,16 @@ export function pullItems(pulls: readonly PullView[]): PullItem[] {
 
 /** What the search and the menus keep, of every state: every word of the search is somewhere in the item. */
 export function matchPulls(items: readonly PullItem[], s: PullsSearch): PullItem[] {
+  // one this client does not know filters nothing
+  const waits = waitKind(s.waits)?.code;
   const words = (s.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   return items.filter(
     (it) =>
       (!s.repo || it.p.repo === s.repo) &&
       (!s.author || it.author === s.author) &&
       (!s.into || it.target === s.into) &&
+      (!waits || kindsOf(it.p).has(waits)) &&
+      (!s.reviewer || hasReviewer(it.p, s.reviewer)) &&
       words.every((w) => it.text.includes(w)),
   );
 }

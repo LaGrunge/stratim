@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PullReviewer, PullView } from '../api/types';
 import { pipe, pull } from '../testing';
-import { elseOf, reminderOf, waitOf } from './pullWaits';
+import { elseOf, findPeople, hasReviewer, kindsOf, reminderOf, waitOf } from './pullWaits';
 import { markOf } from './team';
 
 const NOW = Date.parse('2026-12-20T12:00:00Z');
@@ -56,6 +56,7 @@ describe('what a pull request waits for', () => {
     expect(reminderOf(p, 'ann')).toBe('reminder is yours');
     expect(reminderOf(p, 'carl')).toBe('reminder is its author’s');
     expect(reminderOf({ ...p, movers: undefined, orphan: 'bot_author' }, 'carl')).toBe('reminder is nobody’s');
+    expect([...kindsOf(p)]).toEqual(['review', 'remind']);
   });
 
   it('a review that is owed beside the move of another', () => {
@@ -63,6 +64,7 @@ describe('what a pull request waits for', () => {
     expect(said(p, 'ann')).toBe('Answer · ann');
     expect(elseOf(waitOf(p, 'ann'), 'ann')).toEqual(['review of dora +1']);
     expect(elseOf(waitOf(p, 'carl'), 'carl')).toEqual(['your review +1']);
+    expect([...kindsOf(p)]).toEqual(['review', 'answer']);
   });
 
   it('nobody, where it is not to be merged or nobody has the move', () => {
@@ -91,11 +93,39 @@ describe('what a pull request waits for', () => {
   it('a build of its commit as the second thing', () => {
     const p = of('awaiting_review', 'reviewer', { movers: ['carl'], also: ['ci_outdated'] });
     expect(elseOf(waitOf(p, 'ann'), 'ann')).toEqual(['Run CI']);
+    expect(kindsOf(p).has('run')).toBe(true);
   });
 
   it('a conflict also while the forge works it out anew, and before being behind', () => {
     const p = of('awaiting_review', 'reviewer', { conflict_since: ago(1), behind_since: ago(1) });
     expect(elseOf(waitOf(p, 'ann'), 'ann')).toEqual(['conflict']);
     expect(elseOf(waitOf({ ...p, conflict_since: undefined }, 'ann'), 'ann')).toEqual(['behind']);
+  });
+});
+
+describe('the people a search finds', () => {
+  const pulls = [
+    pull(1, 'green', { author: 'oskar-lind', reviewers: [asked('Yuki', 1), { ...asked('oskars', 1), team: true }] }),
+    pull(2, 'green', {
+      author: 'q',
+      reviewers: [asked('oskar-lind', 1), { login: 'yuki', team: false, requested: false }],
+    }),
+  ];
+  const found = (typed: string) => findPeople(pulls, typed).map((f) => `${f.login} ${f.reviews} ${f.wrote}`);
+
+  it('by the beginning of a login or of a part of it, whoever was asked or has answered', () => {
+    expect(found('OSK')).toEqual(['oskar-lind 1 1']);
+    expect(found('lind')).toEqual(['oskar-lind 1 1']);
+    expect(found('yuki')).toEqual(['Yuki 2 0']);
+  });
+
+  it('not by too little, nor by several words; a short login by all of it', () => {
+    expect([found(''), found('os'), found('osk ar'), found('kar')]).toEqual([[], [], [], []]);
+    expect(found('q')).toEqual(['q 0 1']);
+  });
+
+  it('are reviewers in any case of the login, teams are not', () => {
+    expect(hasReviewer(pulls[0]!, 'yuki')).toBe(true);
+    expect(hasReviewer(pulls[0]!, 'oskars')).toBe(false);
   });
 });
