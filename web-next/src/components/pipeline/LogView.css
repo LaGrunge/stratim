@@ -249,7 +249,14 @@
   .ppl .b8 {
     --b: var(--c8);
   }
-  .ppl :is(.b1, .b2, .b3, .b4, .b5, .b6, .b7, .b8) {
+  .ppl .b1,
+  .ppl .b2,
+  .ppl .b3,
+  .ppl .b4,
+  .ppl .b5,
+  .ppl .b6,
+  .ppl .b7,
+  .ppl .b8 {
     background: color-mix(in srgb, var(--b) var(--pill), transparent);
     color: var(--ink);
     border-radius: 3px;

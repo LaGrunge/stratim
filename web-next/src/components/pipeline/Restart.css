@@ -182,7 +182,8 @@
     font-weight: 450;
     color: var(--ink2);
   }
-  .ppl .rp-w h3 + * {
+  /* by name: with + * every change in it has the styles of the whole page worked out anew */
+  .ppl .rp-w h3 + :is(.rp-now, .rp-r, .rp-s, .rp-add, .rp-note) {
     margin-top: 6px;
   }
   .ppl .rp .d {

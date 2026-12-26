@@ -51,7 +51,7 @@ import './Overview.css';
 const WhyItWaits = lazyPart('Why it waits could not be shown.', () => import('./WhyItWaits'));
 const WaitsForAgent = lazyPart('Why it waits could not be shown.', () => import('./WaitsForAgent'));
 
-export function Overview({
+export const Overview = memo(function Overview({
   p,
   groups,
   causes,
@@ -186,7 +186,7 @@ export function Overview({
       </div>
     </div>
   );
-}
+});
 
 /** Errors told in full: the others are counted, and open under them. */
 const SHOWN = 3;
@@ -419,7 +419,15 @@ const WorkflowRow = memo(function WorkflowRow({
 });
 
 /** The steps running now, with their live durations: what a running pipeline is busy with. */
-function RunningNow({ p, onOpen, now }: { p: PipelineSummary; onOpen: (s: Step) => void; now: number }) {
+const RunningNow = memo(function RunningNow({
+  p,
+  onOpen,
+  now,
+}: {
+  p: PipelineSummary;
+  onOpen: (s: Step) => void;
+  now: number;
+}) {
   const running = p.workflows.flatMap((w) => w.steps).filter((s) => stepKind(s) === 'run');
   if (!running.length) return null;
   return (
@@ -452,4 +460,4 @@ function RunningNow({ p, onOpen, now }: { p: PipelineSummary; onOpen: (s: Step) 
       </div>
     </section>
   );
-}
+});

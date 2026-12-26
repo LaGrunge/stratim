@@ -18,7 +18,7 @@
 // panel, whose tabs are the third level; ?view=files lists all files the steps
 // left instead of the overview, ?view=config the config it ran with. ?workflow=PID (the forge's commit
 // status links) opens that workflow's leading failed step.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouter } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
@@ -96,9 +96,10 @@ function causesOf(results: { data?: ExplainResult }[]): Map<number, Cause> {
 }
 
 export function PipelinePage() {
-  const { id } = route.useLoaderData();
-  const { owner, repo } = route.useParams();
-  const search = route.useSearch();
+  // the router makes them anew as it goes on; the page is drawn again only for what is new in them
+  const { id } = route.useLoaderData({ structuralSharing: true });
+  const { owner, repo } = route.useParams({ structuralSharing: true });
+  const search = route.useSearch({ structuralSharing: true });
   const live = useLive();
   const raw = usePipeline(id);
   const styled = useStyled(narrow);
@@ -121,7 +122,7 @@ export function PipelinePage() {
   return <PipelineView p={p} owner={owner} repo={repo} search={search} />;
 }
 
-function PipelineView({
+const PipelineView = memo(function PipelineView({
   p,
   owner,
   repo,
@@ -266,11 +267,15 @@ function PipelineView({
       onUnfolded={unfolded}
     />
   );
-  const entries = (
-    <>
-      <TestsEntry p={p} onOpen={openTests} />
-      <FilesEntry outputs={files.outputs} number={p.number} on={all} now={now} onToggle={all ? close : openAll} />
-    </>
+  const { outputs } = files;
+  const entries = useMemo(
+    () => (
+      <>
+        <TestsEntry p={p} onOpen={openTests} />
+        <FilesEntry outputs={outputs} number={p.number} on={all} now={now} onToggle={all ? close : openAll} />
+      </>
+    ),
+    [p, openTests, outputs, all, now, close, openAll],
   );
   // on a phone the first cause comes before them
   const under = phone && !all && groups.some((g) => g.first);
@@ -353,4 +358,4 @@ function PipelineView({
       )}
     </div>
   );
-}
+});

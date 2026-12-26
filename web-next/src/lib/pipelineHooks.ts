@@ -18,7 +18,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { q } from './api/client';
 import { outputsQ } from './api/outputs';
-import type { Pipeline, PipelineSummary } from './api/types';
+import type { OutputsPage, Pipeline, PipelineSummary } from './api/types';
 import { useAfterPaint } from './hooks';
 import { mayStart } from './model/pipeline';
 import { outputsOf, outputsPoll, type PipelineOutputs } from './model/outputs';
@@ -44,15 +44,20 @@ export function usePipeline(id: number): PipelineSummary | undefined {
   }).data;
 }
 
-/** A clock that ticks only while something runs. */
+/** A clock that ticks only while something runs; else the time of the render, the same one within a second. */
 export function useNow(running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
+  const still = useRef(now);
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [running]);
-  return running ? now : Date.now();
+  if (running) return now;
+  // renders in a row tell the same time, so that what has nothing new is not drawn again
+  const t = Date.now();
+  if (Math.abs(t - still.current) >= 1000) still.current = t;
+  return still.current;
 }
 
 /** The runs of the pull request, else of the branch: read after the content, kept current by the event stream. */
@@ -84,6 +89,16 @@ function useAgain(key: string, after: readonly number[], read: () => unknown) {
   }, [key, after, read]);
 }
 
+/** The last outputs by step made of an answer: each render asks for them, to show and to tell when to read again. */
+const made = new WeakMap<OutputsPage, { p: PipelineSummary; outputs: PipelineOutputs }>();
+function byStep(page: OutputsPage, p: PipelineSummary): PipelineOutputs {
+  const last = made.get(page);
+  if (last?.p === p) return last.outputs;
+  const outputs = outputsOf(page, p);
+  made.set(page, { p, outputs });
+  return outputs;
+}
+
 /**
  * What the steps of the pipeline left: read after the content, again once an
  * agent takes a workflow, as the outputs of its steps are declared then, every
@@ -95,9 +110,9 @@ export function useOutputs(p: PipelineSummary): { outputs?: PipelineOutputs; err
   const { data, isError, refetch } = useQuery({
     ...outputsQ.all(p.id),
     enabled: ready,
-    refetchInterval: ({ state }) => outputsPoll(state.data && outputsOf(state.data, p), p, Date.now()),
+    refetchInterval: ({ state }) => outputsPoll(state.data && byStep(state.data, p), p, Date.now()),
   });
   useAgain(p.workflows.map((w) => w.started_at ?? '').join(), DECLARED_MS, refetch);
   useAgain((p.reused ?? []).map((r) => `${r.workflow_id} ${r.status}`).join(), SENT_MS, refetch);
-  return { outputs: useMemo(() => data && outputsOf(data, p), [data, p]), error: isError && !data };
+  return { outputs: data && byStep(data, p), error: isError && !data };
 }

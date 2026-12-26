@@ -14,6 +14,7 @@
 
 // The right column's run details and the runs of the pull request (or the
 // branch) of a pipeline.
+import { memo } from 'react';
 import { Avatar } from '../avatar';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline, PipelineSummary } from '../../lib/api/types';
@@ -62,7 +63,7 @@ function pathScope(s: NonNullable<PipelineSummary['path_scope']>, branch = 'the 
 }
 
 /** What the API tells of the run: rows without data are left out. */
-export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
+export const RunDetails = memo(function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
   const c = countSteps(p);
   const before = allCredited(p);
   const wait = spanSeconds(queuedAt(p), p.started_at, now);
@@ -146,9 +147,9 @@ export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
       </div>
     </section>
   );
-}
+});
 
-export function Runs({
+export const Runs = memo(function Runs({
   p,
   runs,
   scope,
@@ -199,4 +200,4 @@ export function Runs({
       </div>
     </section>
   );
-}
+});
