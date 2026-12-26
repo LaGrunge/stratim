@@ -33,8 +33,32 @@ func (ForgeStatus) TableName() string {
 	return "forge_statuses"
 }
 
+// ToldState is the state a forge is told of a workflow, by its own and that of its
+// pipeline. One that did not run is pending there until the pipeline ends, as the other
+// states of a commit are not known before. Then it is canceled if the pipeline was; if
+// that passed, so did what it did not need; else it is an error, as a check that is
+// required must not pass for a pipeline that did not.
+func ToldState(workflow, pipeline StatusValue) StatusValue {
+	switch {
+	case workflow != StatusSkipped && workflow != StatusBlocked:
+		return workflow
+	case !pipeline.IsDone():
+		if workflow == StatusBlocked {
+			return StatusBlocked
+		}
+		return StatusPending
+	case pipeline == StatusKilled || pipeline == StatusCanceled:
+		return StatusCanceled
+	case pipeline == StatusDeclined:
+		return StatusDeclined
+	case pipeline == StatusSuccess && workflow == StatusSkipped:
+		return StatusSuccess
+	}
+	return StatusError
+}
+
 // ForgeStatusValue is what decides the status a forge shows of a workflow:
-// its state and its status note; and for a deployment, the status of its
+// its state, see ToldState, and its status note; and for a deployment, the status of its
 // pipeline, which the deployment shows. The rest of what a forge is sent
 // (context, link) follows from them or does not change.
 //
@@ -47,7 +71,11 @@ func (ForgeStatus) TableName() string {
 // again on the next start. A workflow without a note has the value it had
 // before notes were.
 func ForgeStatusValue(event WebhookEvent, workflowState, pipelineStatus StatusValue, note string) string {
-	value := string(workflowState)
+	told := ToldState(workflowState, pipelineStatus)
+	value := string(told)
+	if workflowState == StatusSkipped && (told == StatusSuccess || told == StatusError) {
+		value = "skipped " + string(pipelineStatus) // which its description names
+	}
 	if event == EventDeploy {
 		value += " " + string(pipelineStatus)
 	}

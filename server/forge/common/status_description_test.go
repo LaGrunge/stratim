@@ -124,3 +124,32 @@ func TestStatusDescription(t *testing.T) {
 		})
 	}
 }
+
+// A workflow that did not run tells why, by how its pipeline ended.
+func TestStatusDescriptionOfOneThatDidNotRun(t *testing.T) {
+	byAnn := &model.CancelInfo{CanceledByUser: "ann"}
+	for _, tt := range []struct {
+		state, pipeline model.StatusValue
+		info            *model.CancelInfo
+		limit           int
+		want            string
+	}{
+		{"skipped", "running", nil, 140, "Pipeline is pending"},
+		{"skipped", "success", nil, 140, "Skipped: the pipeline passed without it"},
+		{"skipped", "success", nil, 0, "Skipped: the pipeline passed without it"},
+		{"skipped", "success", nil, 10, "Skipped: …"},
+		{"skipped", "failure", nil, 140, "Skipped, and the pipeline failed"},
+		{"skipped", "error", nil, 140, "Skipped, and the pipeline failed"},
+		{"skipped", "timeout", nil, 140, "Skipped, and the pipeline timed out"},
+		{"skipped", "skipped", nil, 140, "Skipped, as all of the pipeline was"},
+		{"skipped", "killed", byAnn, 140, "Canceled by ann"},
+		{"skipped", "canceled", nil, 140, "Pipeline was canceled"},
+		{"skipped", "canceled", byAnn, 0, "Pipeline was canceled"},
+		{"blocked", "blocked", nil, 140, "Pipeline is pending approval"},
+		{"blocked", "killed", byAnn, 140, "Canceled by ann"},
+		{"declined", "declined", nil, 140, "Pipeline was rejected"},
+	} {
+		got := StatusDescription(&model.Pipeline{Status: tt.pipeline, CancelInfo: tt.info}, &model.Workflow{State: tt.state}, tt.limit)
+		assert.Equal(t, tt.want, got, "%s in a pipeline %s", tt.state, tt.pipeline)
+	}
+}

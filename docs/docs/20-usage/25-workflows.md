@@ -76,6 +76,10 @@ steps:
 
 Each workflow will report its own status back to your forge.
 
+A workflow that is skipped stays pending there until the pipeline ends. If the pipeline passed, the workflow is then reported as successful, with a description that says it was skipped, so a required check does not wait for it forever. If the pipeline did not pass, the workflow is reported as an error with the reason. A workflow canceled before it started is reported like any other canceled one.
+
+A commit has one status of a workflow for all its pipelines of the same event. Of the pipelines of one branch, pull request, cron job or tag, the newest that has the workflow reports it. If the same commit also has pipelines of another one, the status is the last that any of them reported.
+
 ## Flow control
 
 The workflows run in parallel on separate agents and share nothing.

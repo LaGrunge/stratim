@@ -16140,6 +16140,10 @@ const docTemplate = `{
                 "state": {
                     "$ref": "#/definitions/StatusValue"
                 },
+                "taken_live": {
+                    "description": "TakenLive: it had not ended when it was taken over.",
+                    "type": "boolean"
+                },
                 "workflow_id": {
                     "type": "integer"
                 }

@@ -330,7 +330,7 @@ func (c *config) Dir(ctx context.Context, u *model.User, r *model.Repo, p *model
 // Status creates a pipeline status for the Bitbucket commit.
 func (c *config) Status(ctx context.Context, user *model.User, repo *model.Repo, pipeline *model.Pipeline, workflow *model.Workflow) error {
 	status := internal.PipelineStatus{
-		State: convertStatus(workflow.State),
+		State: convertStatus(model.ToldState(workflow.State, pipeline.Status)),
 		Desc:  common.StatusDescription(pipeline, workflow, forge.CapabilitiesOf(c).StatusDescriptionMax),
 		Key:   common.GetPipelineStatusContext(repo, pipeline, workflow),
 		URL:   common.GetPipelineStatusURL(repo, pipeline, workflow),

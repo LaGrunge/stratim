@@ -16,7 +16,10 @@ package datastore
 
 import (
 	"database/sql"
+	"maps"
+	"slices"
 
+	"xorm.io/builder"
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -55,6 +58,40 @@ SELECT ?, ?, ? FROM workflows WHERE id = ?`, status.WorkflowID, status.PipelineI
 	})
 }
 
+// restartCols are what tells who has a workflow now, and how that ended.
+var restartCols = []string{"id", "number", "event", "status", "errors", "cancel_info", "canceled_by_token", "reused_workflows"}
+
+// maxOfCommit are the most pipelines of a commit read: a cron makes one after another.
+const maxOfCommit = 50
+
+// PipelinesOfCommit are the other pipelines of the commit and event of this one, the
+// newest ones, newest first: their line, how they ended, what they took over, and their
+// workflows, with the name of each only.
+func (s storage) PipelinesOfCommit(pipeline *model.Pipeline) ([]*model.Pipeline, error) {
+	var pipelines []*model.Pipeline
+	cols := append([]string{"ref", "refspec", "branch", "cron", "selected_workflow", "forge_url"}, restartCols...)
+	err := s.engine.Cols(cols...).
+		Where(builder.Eq{"repo_id": pipeline.RepoID, s.engine.Dialect().Quoter().Quote("commit"): pipeline.Commit, "event": pipeline.Event}).
+		And("id != ?", pipeline.ID).Desc("id").Limit(maxOfCommit).Find(&pipelines)
+	if err != nil || len(pipelines) == 0 {
+		return nil, err
+	}
+	byID := make(map[int64]*model.Pipeline, len(pipelines))
+	for _, p := range pipelines {
+		byID[p.ID] = p
+	}
+	var workflows []*model.Workflow
+	if err := s.engine.Cols("id", "pipeline_id", "name", "axis_id").
+		In("pipeline_id", slices.Collect(maps.Keys(byID))).Asc("id").Find(&workflows); err != nil {
+		return nil, err
+	}
+	for _, w := range workflows {
+		p := byID[w.PipelineID]
+		p.Workflows = append(p.Workflows, w)
+	}
+	return pipelines, nil
+}
+
 // ForgeStatusCandidates returns the workflows of the pipelines created since
 // then (unix seconds), with the status their forge took, newest first: at
 // most limit of them, with an ID below before unless that is 0.
@@ -80,7 +117,31 @@ func (s storage) ForgeStatusCandidates(since, before int64, limit int) ([]*model
 		q = q.And("w.id < ?", before)
 	}
 	var candidates []*model.ForgeStatusCandidate
-	return candidates, q.Desc("w.id").Limit(limit).Find(&candidates)
+	if err := q.Desc("w.id").Limit(limit).Find(&candidates); err != nil {
+		return nil, err
+	}
+	return candidates, toldByRestarts(sess, first, candidates)
+}
+
+// toldByRestarts gives the skipped workflows that a restart took over its status, by
+// which they are told, see model.ToldState.
+func toldByRestarts(sess *xorm.Session, first int64, candidates []*model.ForgeStatusCandidate) error {
+	skipped := func(c *model.ForgeStatusCandidate) bool { return c.State == model.StatusSkipped }
+	if !slices.ContainsFunc(candidates, skipped) {
+		return nil
+	}
+	var restarts []*model.Pipeline
+	if err := sess.Cols(restartCols...).Where("id > ?", first).And(builder.Eq{"partial_restart": true}).Desc("id").Find(&restarts); err != nil {
+		return err
+	}
+	for _, c := range candidates {
+		if skipped(c) {
+			if by := model.TookOver(restarts, c.WorkflowID); by != nil {
+				c.PipelineStatus = by.Status
+			}
+		}
+	}
+	return nil
 }
 
 // firstPipelineSince is the lowest ID of the pipelines created since then

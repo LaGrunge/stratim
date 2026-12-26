@@ -308,6 +308,7 @@ func TestSelectWorkflowsOfAChangedLiveWorkflow(t *testing.T) {
 	require.Len(t, plan.reused, 3)
 	for _, r := range plan.reused {
 		assert.Equal(t, r.Name == "lint", r.AwaitsRerun, r.Name)
+		assert.Equal(t, r.Name != "unit", r.TakenLive, r.Name)
 	}
 	assert.Contains(t, plan.awaitingWarning().Message, "still running in the pipeline restarted: lint.")
 	assert.Contains(t, plan.otherVariablesWarning().Message, "not run again: slow (A, B); unit (B). Restart")

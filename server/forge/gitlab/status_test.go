@@ -41,7 +41,7 @@ func TestGetStatus(t *testing.T) {
 		{model.StatusKilled, gitlab.Canceled},
 		{model.StatusDeclined, gitlab.Failed},
 		{model.StatusSkipped, gitlab.Failed},
-		{model.StatusCanceled, gitlab.Failed},
+		{model.StatusCanceled, gitlab.Canceled},
 		{model.StatusValue("bogus"), gitlab.Failed},
 	}
 

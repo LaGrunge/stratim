@@ -356,7 +356,7 @@ func (c *client) Status(ctx context.Context, u *model.User, repo *model.Repo, pi
 		return fmt.Errorf("unable to create bitbucket client: %w", err)
 	}
 	status := &bitbucket.BuildStatus{
-		State:       convertStatus(workflow.State),
+		State:       convertStatus(model.ToldState(workflow.State, pipeline.Status)),
 		URL:         common.GetPipelineStatusURL(repo, pipeline, workflow),
 		Key:         common.GetPipelineStatusContext(repo, pipeline, workflow),
 		Description: common.StatusDescription(pipeline, workflow, forge.CapabilitiesOf(c).StatusDescriptionMax),

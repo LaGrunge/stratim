@@ -96,7 +96,7 @@ func (s *Statuses) status(_ context.Context, _ *model.User, _ *model.Repo, p *mo
 		s.failNext--
 		return errors.New("forge unavailable")
 	}
-	s.taken[w.ID] = append(s.taken[w.ID], w.State)
+	s.taken[w.ID] = append(s.taken[w.ID], model.ToldState(w.State, p.Status))
 	// what a forge sends, as each does
 	s.described[w.ID] = append(s.described[w.ID], common.StatusDescription(p, w, s.noteMax))
 	return nil

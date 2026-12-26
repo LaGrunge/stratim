@@ -55,3 +55,43 @@ func TestForgeStatusCandidateUnsent(t *testing.T) {
 	c.StatusNote = ""
 	assert.True(t, c.Unsent(), "the note dropped")
 }
+
+func TestToldState(t *testing.T) {
+	for _, tt := range []struct{ workflow, pipeline, want StatusValue }{
+		{StatusSkipped, StatusPending, StatusPending},
+		{StatusSkipped, StatusRunning, StatusPending},
+		{StatusSkipped, StatusSuccess, StatusSuccess},
+		{StatusSkipped, StatusFailure, StatusError},
+		{StatusSkipped, StatusTimeout, StatusError},
+		{StatusSkipped, StatusError, StatusError},
+		{StatusSkipped, StatusSkipped, StatusError},
+		{StatusSkipped, StatusKilled, StatusCanceled},
+		{StatusSkipped, StatusCanceled, StatusCanceled},
+		{StatusBlocked, StatusBlocked, StatusBlocked},
+		{StatusBlocked, StatusCanceled, StatusCanceled},
+		{StatusBlocked, StatusDeclined, StatusDeclined},
+		{StatusBlocked, StatusSuccess, StatusError},
+		{StatusCanceled, StatusKilled, StatusCanceled},
+		{StatusDeclined, StatusDeclined, StatusDeclined},
+		{StatusSuccess, StatusFailure, StatusSuccess},
+		{StatusRunning, StatusKilled, StatusRunning},
+	} {
+		assert.Equal(t, tt.want, ToldState(tt.workflow, tt.pipeline), "%s in a pipeline %s", tt.workflow, tt.pipeline)
+	}
+	for _, status := range []StatusValue{
+		StatusCreated, StatusBlocked, StatusPending, StatusRunning, StatusFailure, StatusTimeout, StatusError,
+		StatusKilled, StatusCanceled, StatusDeclined, StatusSkipped,
+	} {
+		assert.NotEqual(t, StatusSuccess, ToldState(StatusSkipped, status), "a pipeline %s did not pass", status)
+	}
+}
+
+// The value of a skipped workflow changes when what is told of it does.
+func TestForgeStatusValueOfSkipped(t *testing.T) {
+	value := func(state, pipeline StatusValue) string { return ForgeStatusValue(EventPush, state, pipeline, "") }
+	assert.Equal(t, value(StatusPending, StatusRunning), value(StatusSkipped, StatusRunning))
+	assert.Equal(t, "skipped success", value(StatusSkipped, StatusSuccess))
+	assert.Equal(t, "skipped failure", value(StatusSkipped, StatusFailure))
+	assert.Equal(t, value(StatusSkipped, StatusCanceled), value(StatusSkipped, StatusKilled))
+	assert.Equal(t, "canceled", value(StatusBlocked, StatusKilled))
+}

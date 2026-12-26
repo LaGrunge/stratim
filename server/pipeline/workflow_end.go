@@ -92,6 +92,9 @@ type WorkflowStatuses interface {
 	Pipeline(pipelineID int64)
 	// Workflow marks one workflow of the pipeline.
 	Workflow(pipelineID, workflowID int64)
+	// Ended marks what the end of the pipeline decides: the workflows skipped, its own
+	// and those it took over.
+	Ended(pipelineID int64)
 }
 
 // MarkStatuses has the status of the workflow sent to its forge; of every
@@ -104,6 +107,14 @@ func (e WorkflowEnd) MarkStatuses(event model.WebhookEvent, pipelineID, workflow
 		e.Statuses.Pipeline(pipelineID)
 	default:
 		e.Statuses.Workflow(pipelineID, workflowID)
+	}
+}
+
+// markEnded has the statuses sent that the end of the pipeline decides, those of what was
+// skipped; a deployment has all of them marked.
+func (e WorkflowEnd) markEnded(ended *model.Pipeline) {
+	if e.Statuses != nil && ended.Event != model.EventDeploy {
+		e.Statuses.Ended(ended.ID)
 	}
 }
 
@@ -144,7 +155,13 @@ func (e WorkflowEnd) Ended(c context.Context, logger zerolog.Logger, repo *model
 
 	currentPipeline, pipelineEnded, _, finishErr := e.finishPipeline(logger, currentPipeline, workflow.Finished)
 
-	e.MarkStatuses(event, workflow.PipelineID, workflow.ID)
+	if workflow.State != model.StatusSkipped || currentPipeline.Status.IsDone() {
+		// what the forge is told of a skipped one waits for the pipeline's end
+		e.MarkStatuses(event, workflow.PipelineID, workflow.ID)
+	}
+	if pipelineEnded {
+		e.markEnded(currentPipeline)
+	}
 
 	e.Publisher.PublishPipelineEvent(repo, currentPipeline)
 	// the restarts that took the workflow over may only wait for it
@@ -250,6 +267,7 @@ func (e WorkflowEnd) EndPipeline(c context.Context, logger zerolog.Logger, repo 
 	if ended.Event == model.EventDeploy {
 		e.MarkStatuses(ended.Event, ended.ID, 0)
 	}
+	e.markEnded(ended)
 	if e.Metrics != nil {
 		e.Metrics.PipelineEnded(repo, ended)
 	}

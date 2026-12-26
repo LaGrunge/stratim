@@ -64,3 +64,38 @@ func TestStatusDescription(t *testing.T) {
 		})
 	}
 }
+
+// What GitHub is sent of a workflow that did not run, and of a deployment canceled.
+func TestStatusOfOneThatDidNotRun(t *testing.T) {
+	var sent struct {
+		State string `json:"state"`
+	}
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(fake.Close)
+	gh, err := github.NewClient(github.WithURLs(new(fake.URL+"/"), nil), github.WithHTTPClient(fake.Client()))
+	require.NoError(t, err)
+	ctx := context.WithValue(t.Context(), githubClientKey, gh)
+	for _, tt := range []struct {
+		event    model.WebhookEvent
+		pipeline model.StatusValue
+		want     string
+	}{
+		{model.EventPull, model.StatusRunning, statusPending},
+		{model.EventPull, model.StatusSuccess, statusSuccess},
+		{model.EventPull, model.StatusFailure, statusError},
+		{model.EventPull, model.StatusKilled, statusError},
+		{model.EventPull, model.StatusCanceled, statusError},
+		{model.EventDeploy, model.StatusCanceled, statusError},
+		{model.EventDeploy, model.StatusSkipped, statusError},
+	} {
+		require.NoError(t, (&client{}).Status(ctx, fakeUser, &model.Repo{Owner: "octocat", Name: "Hello-World"},
+			&model.Pipeline{Number: 9, Event: tt.event, Commit: "abc123", Status: tt.pipeline, ForgeURL: "https://github.com/x/deployments/7"},
+			&model.Workflow{Name: "test", State: model.StatusSkipped}))
+		assert.Equal(t, tt.want, sent.State, "%s, pipeline %s", tt.event, tt.pipeline)
+	}
+}

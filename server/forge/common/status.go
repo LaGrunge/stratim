@@ -63,10 +63,14 @@ func GetPipelineStatusContext(repo *model.Repo, pipeline *model.Pipeline, workfl
 // usual description of its state when there is none of them or limit is 0, for a forge
 // that shows none (forge.Capabilities).
 func StatusDescription(pipeline *model.Pipeline, workflow *model.Workflow, limit int) string {
-	if limit <= 0 {
-		return GetPipelineStatusDescription(workflow.State)
+	usual := GetPipelineStatusDescription(model.ToldState(workflow.State, pipeline.Status))
+	if skipped := skippedBy(pipeline, workflow); skipped != "" {
+		usual = skipped
 	}
-	text := cmp.Or(model.StatusNoteText(workflow.StatusNote), wentOn(workflow), canceledBy(pipeline, workflow), GetPipelineStatusDescription(workflow.State))
+	if limit <= 0 {
+		return usual
+	}
+	text := cmp.Or(model.StatusNoteText(workflow.StatusNote), wentOn(workflow), canceledBy(pipeline, workflow), usual)
 	return cutTo(text, limit)
 }
 
@@ -130,11 +134,31 @@ func wentOn(w *model.Workflow) string {
 	return model.StatusNoteText(fmt.Sprintf("%s, %d step%s not run again (%s)", text, credited, plural, from))
 }
 
+// skippedBy tells of a workflow that was skipped how its pipeline ended, which decides
+// the state shown of it; "" of any other, and of one whose pipeline runs or was canceled.
+func skippedBy(p *model.Pipeline, w *model.Workflow) string {
+	if w.State != model.StatusSkipped {
+		return ""
+	}
+	switch p.Status {
+	case model.StatusSuccess:
+		return "Skipped: the pipeline passed without it"
+	case model.StatusFailure, model.StatusError:
+		return "Skipped, and the pipeline failed"
+	case model.StatusTimeout:
+		return "Skipped, and the pipeline timed out"
+	case model.StatusSkipped:
+		return "Skipped, as all of the pipeline was"
+	}
+	return ""
+}
+
 // canceledBy tells who canceled the pipeline of a workflow the cancel stopped; "" of
 // another. Guests may read it on the forge: a token is not named.
 func canceledBy(p *model.Pipeline, w *model.Workflow) string {
 	info := p.CancelInfo
-	if info == nil || w.State != model.StatusKilled && w.State != model.StatusCanceled {
+	state := model.ToldState(w.State, p.Status)
+	if info == nil || state != model.StatusKilled && state != model.StatusCanceled {
 		return ""
 	}
 	switch {

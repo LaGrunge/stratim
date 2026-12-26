@@ -600,6 +600,10 @@ type Store interface {
 
 	// ForgeStatus
 	ForgeStatusSet(*model.ForgeStatus) error
+	// PipelinesOfCommit are the other pipelines of the commit and event of this one, the
+	// newest ones, newest first: their line, how they ended, what they took over, and
+	// their workflows, with the name of each only.
+	PipelinesOfCommit(*model.Pipeline) ([]*model.Pipeline, error)
 	ForgeStatusCandidates(since, before int64, limit int) ([]*model.ForgeStatusCandidate, error)
 
 	// StepCause

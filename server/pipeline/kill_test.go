@@ -155,9 +155,12 @@ func TestWorkflowEndEndsPipeline(t *testing.T) {
 type recordedStatuses struct {
 	pipelines []int64
 	workflows [][2]int64
+	ended     []int64
 }
 
 func (r *recordedStatuses) Pipeline(pipelineID int64) { r.pipelines = append(r.pipelines, pipelineID) }
+
+func (r *recordedStatuses) Ended(pipelineID int64) { r.ended = append(r.ended, pipelineID) }
 
 func (r *recordedStatuses) Workflow(pipelineID, workflowID int64) {
 	r.workflows = append(r.workflows, [2]int64{pipelineID, workflowID})
@@ -186,6 +189,39 @@ func TestWorkflowEndMarksStatuses(t *testing.T) {
 		assert.Equal(t, tt.pipelines, statuses.pipelines, "event %s", tt.event)
 		assert.Equal(t, tt.workflows, statuses.workflows, "event %s", tt.event)
 	}
+}
+
+// A workflow skipped is marked when the pipeline ends, not before.
+func TestEndMarksTheSkipped(t *testing.T) {
+	skipped := &model.Workflow{ID: 1, PipelineID: 7, State: model.StatusSkipped}
+	ended := func(event model.WebhookEvent, last *model.Workflow, second model.StatusValue, end func(WorkflowEnd, *model.Pipeline) error) *recordedStatuses {
+		s := store_mocks.NewMockStore(t)
+		s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+		s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{skipped, {ID: 2, State: second}, {ID: 3, State: model.StatusSkipped}}, nil)
+		s.EXPECT().PipelineFinish(mock.Anything).Return(true, nil).Maybe()
+		statuses := &recordedStatuses{}
+		e := WorkflowEnd{Store: s, Publisher: &recordedEvents{}, Statuses: statuses}
+		p := &model.Pipeline{ID: 7, Event: event, Status: model.StatusRunning}
+		if end == nil {
+			require.NoError(t, e.Ended(t.Context(), zerolog.Nop(), &model.Repo{}, p, last))
+		} else {
+			require.NoError(t, end(e, p))
+		}
+		return statuses
+	}
+	runsOn := ended(model.EventPush, skipped, model.StatusRunning, nil)
+	assert.Empty(t, runsOn.workflows)
+	assert.Empty(t, runsOn.ended)
+	last := ended(model.EventPush, &model.Workflow{ID: 2, PipelineID: 7, State: model.StatusFailure}, model.StatusFailure, nil)
+	assert.Equal(t, [][2]int64{{7, 2}}, last.workflows)
+	assert.Equal(t, []int64{7}, last.ended)
+	late := func(e WorkflowEnd, p *model.Pipeline) error {
+		return e.EndPipeline(t.Context(), zerolog.Nop(), &model.Repo{}, p)
+	}
+	assert.Equal(t, []int64{7}, ended(model.EventPush, nil, model.StatusFailure, late).ended, "its end written later")
+	deployed := ended(model.EventDeploy, nil, model.StatusFailure, late)
+	assert.Equal(t, []int64{7}, deployed.pipelines)
+	assert.Empty(t, deployed.ended)
 }
 
 // The sweep waits longer than the queue holds a canceled task: one with

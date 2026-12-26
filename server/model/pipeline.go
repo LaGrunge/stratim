@@ -168,10 +168,23 @@ type ReusedWorkflow struct {
 	// However it ends in its own pipeline, it did not pass after the rerun:
 	// another restart runs it.
 	AwaitsRerun bool `json:"awaits_rerun,omitempty"`
+	// TakenLive: it had not ended when it was taken over.
+	TakenLive bool `json:"taken_live,omitempty"`
 	// OtherVariables are the names of the variables it ran with as they are not in the
 	// pipeline that took it over: missing, or of another value.
 	OtherVariables []string `json:"other_variables,omitempty"`
 } //	@name	ReusedWorkflow
+
+// TookOver is the pipeline that has the workflow now: the last of its restarts, newest
+// first, that took it over and could start; nil if none did.
+func TookOver(restarts []*Pipeline, workflowID int64) *Pipeline {
+	for _, p := range restarts {
+		if !p.EndedByError() && slices.ContainsFunc(p.ReusedWorkflows, func(r *ReusedWorkflow) bool { return r.WorkflowID == workflowID }) {
+			return p
+		}
+	}
+	return nil
+}
 
 // Outcome is what the workflow counts as in the pipeline that took it over:
 // its state, but a failure for one ended that awaits its rerun.

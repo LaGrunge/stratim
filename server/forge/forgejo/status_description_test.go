@@ -44,3 +44,32 @@ func TestStatusDescription(t *testing.T) {
 		&model.Workflow{Name: "test", State: model.StatusFailure, StatusNote: "3 tests failed since abc123"}))
 	assert.Equal(t, "Pipeline failed", sent.Description)
 }
+
+// What the forge is sent of a workflow that did not run, by how its pipeline ended.
+func TestStatusOfOneThatDidNotRun(t *testing.T) {
+	var sent struct {
+		State string `json:"state"`
+	}
+	f := newTestForge(t, map[string]http.HandlerFunc{
+		"/api/v1/repos/octocat/hello/statuses/abc123": func(w http.ResponseWriter, r *http.Request) {
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+			respond(http.StatusCreated, `{}`)(w, r)
+		},
+	})
+	for _, tt := range []struct {
+		workflow, pipeline model.StatusValue
+		want               string
+	}{
+		{model.StatusSkipped, model.StatusRunning, "pending"},
+		{model.StatusSkipped, model.StatusSuccess, "success"},
+		{model.StatusSkipped, model.StatusFailure, "error"},
+		{model.StatusSkipped, model.StatusKilled, "failure"},
+		{model.StatusBlocked, model.StatusError, "error"},
+		{model.StatusDeclined, model.StatusDeclined, "warning"},
+	} {
+		require.NoError(t, f.Status(t.Context(), &model.User{AccessToken: "token"}, &model.Repo{Owner: "octocat", Name: "hello"},
+			&model.Pipeline{Number: 9, Event: model.EventPush, Commit: "abc123", Status: tt.pipeline},
+			&model.Workflow{Name: "test", State: tt.workflow}))
+		assert.Equal(t, tt.want, sent.State, "%s in a pipeline %s", tt.workflow, tt.pipeline)
+	}
+}

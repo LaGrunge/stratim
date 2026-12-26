@@ -26,6 +26,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 var statusWorkflows = []*forge_types.FileMeta{
@@ -117,4 +118,76 @@ func countOf(states []model.StatusValue, state model.StatusValue) int {
 		}
 	}
 	return n
+}
+
+// assertTold checks all the forge took of a workflow, and the last description.
+func assertTold(t *testing.T, env *setup.ServerEnv, w *model.Workflow, described string, want ...model.StatusValue) {
+	t.Helper()
+	env.Statuses.WaitForLast(t, w.ID, want[len(want)-1], 10*time.Second)
+	env.Statuses.RequestedSettled(t, w.PipelineID)
+	assert.Equal(t, want, env.Statuses.Taken(w.ID), w.Name)
+	all := env.Statuses.Described(w.ID)
+	assert.Equal(t, described, all[len(all)-1], w.Name)
+}
+
+// TestStatusOfTheSkipped: a skipped workflow stays pending at the forge until its
+// pipeline ends and is told by how it did; a restart tells it anew, and the pipeline
+// restarted no more.
+func TestStatusOfTheSkipped(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, restartFailedFiles(
+		&forge_types.FileMeta{Name: ".woodpecker/notify.yaml", Data: restartFailedNotifyYAML},
+	))
+	original := runFailedPipeline(t, env)
+	skipped := workflowNamed(t, env, original, "deploy")
+	require.Equal(t, model.StatusSkipped, skipped.State)
+	assertTold(t, env, skipped, "Skipped, and the pipeline failed", model.StatusPending, model.StatusError)
+
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo,
+		pipeline.FailedRestart{Envs: map[string]string{"FLAKY_EXIT": "0"}})
+	require.NoError(t, err)
+	finished := setup.WaitForPipelineStatus(t, env.Store, restarted.ID, model.StatusSuccess, 30*time.Second)
+	notify := workflowNamed(t, env, finished, "notify")
+	require.Equal(t, model.StatusSkipped, notify.State)
+	assertTold(t, env, notify, "Skipped: the pipeline passed without it", model.StatusPending, model.StatusSuccess)
+	assert.Len(t, env.Statuses.Taken(skipped.ID), 2, "the restart tells it since")
+}
+
+// TestStatusOfTheCanceled: workflows canceled before they started, waiting for an agent
+// or for an approval, are not left pending at the forge.
+func TestStatusOfTheCanceled(t *testing.T) {
+	for _, held := range []bool{false, true} {
+		first := model.StatusPending
+		if held {
+			first = model.StatusBlocked
+		}
+		t.Run(string(first), func(t *testing.T) {
+			env := setup.StartServer(t.Context(), t, statusWorkflows) // no agent runs them
+			if held {
+				storetest.SetSettings(t, env.Store, env.Fixtures.Repo, model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents))
+			}
+			created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+			require.NoError(t, err)
+			w := workflowNamed(t, env, created, "a")
+			env.Statuses.WaitForLast(t, w.ID, first, 10*time.Second)
+
+			forge, err := env.Manager.ForgeByID(env.Fixtures.Forge.ID)
+			require.NoError(t, err)
+			require.NoError(t, pipeline.Cancel(t.Context(), forge, env.Store, env.WorkflowEnd, env.Fixtures.Repo, env.Fixtures.Owner, created,
+				&model.CancelInfo{CanceledByUser: "ann"}))
+			assertTold(t, env, w, "Pipeline was canceled", first, model.StatusCanceled)
+		})
+	}
+}
+
+// TestStatusOfTheDeclined: so are those of a pipeline whose approval was refused.
+func TestStatusOfTheDeclined(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, statusWorkflows)
+	storetest.SetSettings(t, env.Store, env.Fixtures.Repo, model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents))
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	w := workflowNamed(t, env, created, "a")
+	env.Statuses.WaitForLast(t, w.ID, model.StatusBlocked, 10*time.Second)
+	_, err = pipeline.Decline(t.Context(), env.Store, created, env.Fixtures.Owner, env.Fixtures.Repo)
+	require.NoError(t, err)
+	assertTold(t, env, w, "Pipeline was rejected", model.StatusBlocked, model.StatusDeclined)
 }
