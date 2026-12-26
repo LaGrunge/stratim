@@ -445,7 +445,7 @@ func TestEnsureHookEvents(t *testing.T) {
 	}
 	server := link + "/api/hook?access_token=x"
 	old := `"push","pull_request","pull_request_review","deployment"`
-	added := []string{"pull_request_review_comment", "pull_request_review_thread", "issue_comment"}
+	added := []string{"pull_request_review_comment", "pull_request_review_thread", "issue_comment", "release"}
 	for name, test := range map[string]struct {
 		hooks string
 		patch int // the status a change is answered with
@@ -453,17 +453,17 @@ func TestEnsureHookEvents(t *testing.T) {
 		err   error
 		sent  string
 	}{
-		"one that misses some": {hook(server, old), http.StatusOK, added, nil, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment"]}`},
-		"one that has them":    {hook(server, old+`,"issue_comment","pull_request_review_comment","pull_request_review_thread"`), 0, nil, nil, ""},
+		"one that misses some": {hook(server, old), http.StatusOK, added, nil, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment","release"]}`},
+		"one that has them":    {hook(server, old+`,"issue_comment","pull_request_review_comment","pull_request_review_thread","release"`), 0, nil, nil, ""},
 		"one of all events":    {hook(server, `"*"`), 0, nil, nil, ""},
 		"none":                 {"", 0, nil, forge_types.ErrHookNotFound, ""},
 		"another of the host":  {hook(link+"/chat", old), 0, nil, forge_types.ErrHookNotFound, ""},
 		"beside another of the host": {
 			strings.Replace(hook(link+"/chat", old), `"id":2`, `"id":1`, 1) + "," + hook(server, old), http.StatusOK, added, nil,
-			`{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment"]}`,
+			`{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment","release"]}`,
 		},
-		"not now":              {hook(server, old), http.StatusBadGateway, nil, errAny, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment"]}`},
-		"without the right to": {hook(server, old), http.StatusNotFound, nil, forge_types.ErrHookForbidden, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment"]}`},
+		"not now":              {hook(server, old), http.StatusBadGateway, nil, errAny, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment","release"]}`},
+		"without the right to": {hook(server, old), http.StatusNotFound, nil, forge_types.ErrHookForbidden, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment","release"]}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sent := ""
