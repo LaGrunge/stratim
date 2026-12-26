@@ -679,7 +679,7 @@ func TestPullV2(t *testing.T) {
 
 	c3 := d.Commits[2].Attempts
 	require.Len(t, c3, 2)
-	assert.True(t, c3[0].Superseded, "killed, a newer pipeline came")
+	assert.False(t, c3[0].Superseded, "killed, then run again on the same commit: no push replaced it")
 	assert.False(t, c3[1].Superseded)
 
 	assert.Equal(t, []string{"lint", "build", "mtr"}, d.Rows, "what fails on the head first")

@@ -65,8 +65,8 @@ type PullAttempt struct {
 	Pipeline PipelineView `json:"pipeline"`
 	// Attempt is its number among the pipelines of the commit, from 1.
 	Attempt int `json:"attempt"`
-	// Superseded marks one that was stopped while a newer pipeline of the
-	// pull request was made: not red.
+	// Superseded marks one that was stopped and replaced by a newer push to
+	// the pull request: not red.
 	Superseded bool           `json:"superseded"`
 	Workflows  []WorkflowCell `json:"workflows"`
 } //	@name	PullAttempt
@@ -239,10 +239,6 @@ func groupByCommit(pipelines []*model.Pipeline, headSHA string, viewOf func(*mod
 	slices.Reverse(oldestFirst)
 	var commits []PullCommit
 	index := make(map[string]int)
-	var newestID int64
-	for _, p := range pipelines {
-		newestID = max(newestID, p.ID)
-	}
 	for _, p := range oldestFirst {
 		i, ok := index[p.Commit]
 		if !ok {
@@ -258,7 +254,7 @@ func groupByCommit(pipelines []*model.Pipeline, headSHA string, viewOf func(*mod
 		c.Attempts = append(c.Attempts, PullAttempt{
 			Pipeline:   viewOf(p),
 			Attempt:    len(c.Attempts) + 1,
-			Superseded: superseded(p, newestID),
+			Superseded: superseded(p, pipelines),
 			Workflows:  cellsOf(p.Workflows, causes),
 		})
 	}
@@ -282,11 +278,16 @@ func groupByCommit(pipelines []*model.Pipeline, headSHA string, viewOf func(*mod
 	return commits
 }
 
-// superseded tells whether a pipeline was stopped while a newer one of its
-// pull request was made: a push replaced it, it did not fail.
-func superseded(p *model.Pipeline, newestID int64) bool {
-	stopped := p.Status == model.StatusKilled || p.Status == model.StatusCanceled
-	return stopped && (p.ID < newestID || p.CancelInfo != nil && p.CancelInfo.SupersededBy != 0)
+// superseded tells whether a pipeline was stopped and one of the pull request
+// was made after it on another commit: a push replaced it, it did not fail. A
+// restart of what somebody stopped replaces nothing: it runs only a part, and
+// the rest keeps its result.
+func superseded(p *model.Pipeline, pipelines []*model.Pipeline) bool {
+	if p.Status != model.StatusKilled && p.Status != model.StatusCanceled {
+		return false
+	}
+	return p.CancelInfo != nil && p.CancelInfo.SupersededBy != 0 ||
+		slices.ContainsFunc(pipelines, func(o *model.Pipeline) bool { return o.ID > p.ID && o.Commit != p.Commit })
 }
 
 // cellsOf are the workflows of an attempt.

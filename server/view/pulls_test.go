@@ -96,6 +96,29 @@ func TestCellsOfFailedSteps(t *testing.T) {
 	assert.Equal(t, &FailedStepRef{ID: 2, Name: "e2e-2"}, cells[0].FailedStep)
 }
 
+func TestSuperseded(t *testing.T) {
+	killed := &model.Pipeline{ID: 2, Commit: "b", Status: model.StatusKilled}
+	restart := &model.Pipeline{ID: 3, Commit: "b", Status: model.StatusSuccess}
+	pushed := &model.Pipeline{ID: 4, Commit: "c", Status: model.StatusSuccess}
+	before := &model.Pipeline{ID: 1, Commit: "a", Status: model.StatusSuccess}
+	assert.False(t, superseded(killed, []*model.Pipeline{killed, before}))
+	assert.False(t, superseded(killed, []*model.Pipeline{restart, killed, before}), "a restart runs only a part of it")
+	assert.True(t, superseded(killed, []*model.Pipeline{pushed, restart, killed, before}))
+	assert.False(t, superseded(restart, []*model.Pipeline{pushed, restart}), "it ended")
+	byPush := &model.Pipeline{ID: 2, Commit: "b", Status: model.StatusCanceled, CancelInfo: &model.CancelInfo{SupersededBy: 9}}
+	assert.True(t, superseded(byPush, []*model.Pipeline{byPush}))
+
+	// stopped after one of its checks passed, then restarted from what failed
+	commits := groupByCommit([]*model.Pipeline{
+		{ID: 3, Commit: "b", Status: model.StatusSuccess, Workflows: []*model.Workflow{{Name: "binaries", State: model.StatusSuccess}}},
+		{ID: 2, Commit: "b", Status: model.StatusKilled, Workflows: []*model.Workflow{
+			{Name: "docs", State: model.StatusFailure}, {Name: "binaries", State: model.StatusKilled},
+		}},
+	}, "b", func(p *model.Pipeline) PipelineView { return PipelineView{ID: p.ID} }, nil)
+	assert.False(t, commits[0].Attempts[0].Superseded)
+	assert.Equal(t, []string{"docs", "binaries"}, rowsOf(commits))
+}
+
 func TestRunningCellWithFailedStep(t *testing.T) {
 	red := &FailedStepRef{ID: 7, Name: "build-tarball"}
 	commits := []PullCommit{{IsHead: true, Attempts: []PullAttempt{{Workflows: []WorkflowCell{
