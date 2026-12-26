@@ -19,6 +19,7 @@ import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/
 import { apiPath } from '../base';
 import type { TokenDraft } from '../model/tokens';
 import { isUnknown, reasonOf } from '../reason';
+import { SIGNED_OUT } from '../signedOut';
 import { get, HttpError, post, postHeaders, qs, withCsrf } from './client';
 import type { Meta } from './generated';
 import { PATH, tokensQ } from './tokenList';
@@ -134,7 +135,4 @@ export const ownToken = (qc: QueryClient) => own(qc, 'POST');
 export const resetOwnToken = async (qc: QueryClient): Promise<void> => void (await own(qc, 'DELETE'));
 
 /** Why something of them could not be done. */
-export const whyNot = (e: unknown) =>
-  e instanceof HttpError && e.status === 401
-    ? 'You are signed out: sign in again in another tab, then try again here.'
-    : reasonOf(e);
+export const whyNot = (e: unknown) => (e instanceof HttpError && e.status === 401 ? SIGNED_OUT : reasonOf(e));

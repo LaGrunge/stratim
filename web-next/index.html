@@ -269,6 +269,10 @@
         max-width: 640px;
         margin: 0 auto;
       }
+      /* what was asked for tells it already: SignedOut.tsx */
+      body:has(.signed-out) .over-out {
+        display: none;
+      }
       /* over the app, whose styles are the ones that did not come */
       #unstyled {
         position: fixed;

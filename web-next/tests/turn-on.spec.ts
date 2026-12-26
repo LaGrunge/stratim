@@ -14,6 +14,7 @@
 
 // The page that turns on a repository of the forge, and what leads to it.
 import { test, expect, type Page } from '@playwright/test';
+import { session } from './session.ts';
 
 const AT = '/settings/turn-on';
 const NEW = 'mariadb-corporation/server-docs';
@@ -211,3 +212,36 @@ for (const width of [360, 390])
     expect(over).toBeLessThanOrEqual(0);
     expect(small).toEqual([]);
   });
+
+test.describe('without a session', () => {
+  test.afterEach(({ page }) => session(page));
+
+  test('its address leads to the login, and that back to it', async ({ page }) => {
+    await session(page, 'out=1');
+    await page.goto(AT);
+    await expect(page).toHaveURL('/login?return_to=' + encodeURIComponent(AT));
+    const to = new URL((await page.getByRole('link', { name: /^Sign in with/ }).getAttribute('href'))!, page.url());
+    expect(to.searchParams.get('return_to')).toBe(AT);
+    await session(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect(page).toHaveURL(AT);
+    await expect(button(page, `Turn on ${NEW}`)).toBeVisible();
+  });
+
+  test('that ended on the page: it tells so in the row, and turns it on after a login', async ({ page }) => {
+    const who = page.waitForResponse(/whoami$/);
+    await page.goto(AT);
+    await who;
+    // what the page reads by itself would lead to the login before the click
+    const ended = /\/api\/(v2\/whoami|repos\?forge_remote_id=.*)$/;
+    await page.route(ended, (r) => r.fulfill({ status: 401, body: 'User not authorized' }));
+    await button(page, `Turn on ${NEW}`).click();
+    const told = row(page, NEW).getByRole('alert');
+    await expect(told).toContainText('It was not turned on. You are signed out');
+    await expect(told.getByRole('link', { name: 'sign in again in another tab' })).toBeVisible();
+    await page.unroute(ended);
+    await session(page, 'csrf=another');
+    await button(page, `Turn on ${NEW}`).click();
+    await expect(row(page, NEW)).toContainText('On.');
+  });
+});

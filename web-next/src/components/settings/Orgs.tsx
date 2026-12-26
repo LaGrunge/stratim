@@ -29,7 +29,7 @@ import { Ask, RowMenu } from './Ask';
 import { NotDone } from './HeldParts';
 import { ServerList, Unlisted } from './ServerList';
 import { Unfinished, untilOver } from './Unfinished';
-import { useRows } from './useRows';
+import { useRows, useTyped } from './useRows';
 
 const ABOUT = 'The owners of the repositories on this server. What an organization sets holds for each of its own.';
 
@@ -108,6 +108,7 @@ function Delete({
   const input = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState('');
   const [fault, setFault] = useState(false);
+  useTyped(!!typed);
   const contents = orgContentsQ(of.id);
   const read = useQuery({ ...contents, ...untilOver });
   const is = read.data;

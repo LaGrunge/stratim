@@ -15,9 +15,12 @@
 // What the lists of the server do alike: one question or change at a time, told where
 // it was asked, or over another page if this one was left; and where the focus goes.
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
+import { otherUser } from '../../lib/api/client';
 import type { Ended } from '../../lib/api/people';
 import { tellLost } from '../../lib/left';
+import { forChange } from '../../lib/signedOut';
 
 export interface Asked<A> {
   id: number;
@@ -25,7 +28,17 @@ export interface Asked<A> {
   what: A;
 }
 
+/** Something typed is not saved yet: the page is not left by itself (lib/signedOut.ts), nor by the browser without a question. */
+export const useTyped = (is: boolean) =>
+  useEffect(() => {
+    if (!is) return;
+    const holds = (e: Event) => e.preventDefault();
+    window.addEventListener('beforeunload', holds);
+    return () => window.removeEventListener('beforeunload', holds);
+  }, [is]);
+
 export function useRows<A extends string>(section: string, rows: readonly { id: number }[]) {
+  const qc = useQueryClient();
   const [asked, setAsked] = useState<Asked<A>>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ known: boolean; why: string }>();
@@ -75,7 +88,8 @@ export function useRows<A extends string>(section: string, rows: readonly { id: 
     setBusy(true);
     setFailed(undefined);
     setSaid('');
-    const r = await what();
+    const other = await forChange(() => otherUser(qc));
+    const r: Ended = other ? { is: 'failed', known: true, why: other } : await what();
     sending.current = false;
     if (!alive.current) {
       if (r.is === 'failed') tellLost({ at: 'server', name: 'Server', section, title, known: r.known, why: r.why });

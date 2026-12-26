@@ -17,6 +17,7 @@
 // the window of a phone.
 // cspell:ignore tsan ubsan Offno oncenot
 import { test, expect, type Page } from '@playwright/test';
+import { session, signsInElsewhere } from './session.ts';
 import { contrast } from './contrast.ts';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
@@ -679,4 +680,29 @@ test.describe('on a phone', () => {
         true,
       );
     });
+});
+
+test('a session that ended: one is turned off after a login, with nothing to close before', async ({ page }) => {
+  const who = page.waitForResponse(/whoami$/);
+  await open(page);
+  await who;
+  const cron = row(page, 'warm-cache');
+  const off = async () => {
+    await cron.getByRole('button', { name: 'More for warm-cache' }).click();
+    await page.getByRole('menuitem', { name: 'Turn off' }).click();
+  };
+  // what the page reads by itself would lead to the login before the click
+  const ended = /\/api\/(v2\/whoami|repos\/\d+\/cron\/\d+)$/;
+  await page.route(ended, (r) => r.fulfill({ status: 401, body: 'User not authorized' }));
+  await off();
+  await expect(cron).toContainText('Sign in to turn it off.');
+  await page.unroute(ended);
+  try {
+    await signsInElsewhere(page);
+    await off();
+    await expect(cron.locator('.x')).toHaveText('Offno next run');
+    await expect(cron).not.toContainText('Sign in to');
+  } finally {
+    await session(page);
+  }
 });

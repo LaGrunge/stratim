@@ -825,3 +825,88 @@ test('the words can be read in each theme', async ({ page }) => {
     expect(await contrast(page.locator('.h-q .bad')), theme + ' Delete').toBeGreaterThanOrEqual(4.5);
   }
 });
+
+test.describe('a session that ends', () => {
+  const login = (page: Page, given: string) => page.request.post('/__fixture/login?' + given);
+  test.afterEach(async ({ page }) => {
+    await login(page, '');
+    await page.request.post('/__fixture/tokens?as=');
+  });
+
+  test('while a value is typed: it stays, and is saved after a login in another tab', async ({ page, context }) => {
+    await open(page);
+    await edit(page);
+    await value(page).fill('typed');
+    await login(page, 'out=1');
+    await button(page, 'Save').click();
+    const told = form(page).getByRole('alert');
+    await expect(told).toContainText('It was not saved. You are signed out: sign in again in another tab');
+    await expect(page.locator('.over-out')).toBeHidden();
+    // who comes back to it is not led away
+    await again(page);
+    await expect(value(page)).toHaveValue('typed');
+
+    const tab = context.waitForEvent('page');
+    await told.getByRole('link', { name: 'sign in again in another tab' }).click();
+    await expect((await tab).getByRole('link', { name: /^Sign in with/ })).toBeVisible();
+    expect(new URL((await tab).url()).searchParams.get('return_to')).toBe(AT);
+    await login(page, 'csrf=another');
+    await (await tab).close();
+    await button(page, 'Save').click();
+    await expect(said(page)).toContainText('is saved');
+    await expect(page).toHaveURL(new RegExp(AT));
+  });
+
+  test('and another who signs in: nothing is sent for them, and it is told who it is', async ({ page }) => {
+    await open(page);
+    await edit(page);
+    await value(page).fill('typed');
+    await login(page, 'out=1');
+    await button(page, 'Save').click();
+    const told = form(page).getByRole('alert');
+    await expect(told).toContainText('You are signed out');
+    const sent = changes(page);
+    await page.request.post('/__fixture/tokens?as=bob');
+    await login(page, 'csrf=of-bob');
+    for (let n = 0; n < 2; n++) {
+      await button(page, 'Save').click();
+      await expect(told).toContainText('It was not saved. Now bob is signed in, and this page is of ');
+    }
+    await expect(told.getByRole('link', { name: 'sign out in another tab' })).toHaveAttribute('href', '/logout');
+    await expect(value(page)).toHaveValue('typed');
+    expect(sent).toEqual([]);
+    // the one the page is of is back
+    await page.request.post('/__fixture/tokens?as=');
+    await login(page, 'csrf=another');
+    await button(page, 'Save').click();
+    await expect(said(page)).toContainText('is saved');
+    expect(sent).toHaveLength(1);
+  });
+
+  test('is told over a page that does not tell it, and the next page leads to the login', async ({ page }) => {
+    await open(page);
+    await edit(page);
+    await value(page).fill('typed');
+    await login(page, 'out=1');
+    await button(page, 'Save').click();
+    await expect(form(page).getByRole('alert')).toContainText('You are signed out');
+    await button(page, 'Cancel').click();
+    await expect(page.locator('.over-out')).toContainText('You are signed out: ');
+    // who comes back signed in is told it no more
+    await login(page, 'csrf=another');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('.over-out')).toHaveCount(0);
+
+    await edit(page);
+    await value(page).fill('typed');
+    await login(page, 'out=1');
+    await button(page, 'Save').click();
+    await expect(form(page).getByRole('alert')).toContainText('You are signed out');
+    await button(page, 'Cancel').click();
+    await page
+      .getByRole('link', { name: /^Pipelines/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/login\?return_to=/);
+  });
+});

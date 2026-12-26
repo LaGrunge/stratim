@@ -19,6 +19,7 @@ import type { FetchQueryOptions, QueryClient } from '@tanstack/react-query';
 import { sameName, type Held, type HeldList } from '../model/held';
 import { changedIn, type Fields } from '../model/heldForm';
 import { reasonOf } from '../reason';
+import { SIGNED_OUT } from '../signedOut';
 import { HttpError } from './client';
 import { allHeld, heldPath, type HeldKind, type Place } from './held';
 import { sendV1 } from './v1';
@@ -54,7 +55,7 @@ const refusedAs = (e: unknown, status: number) => e instanceof HttpError && e.st
 
 export const whyOf = (e: unknown, { level }: Pick<Place, 'level'>) =>
   refusedAs(e, 401)
-    ? 'You are signed out: sign in again in another tab, then try again here.'
+    ? SIGNED_OUT
     : refusedAs(e, 403)
       ? level === 'repo'
         ? 'You need push access to the repository for that.'
@@ -104,7 +105,7 @@ export async function save<T extends Held>(
     await sendV1(c.qc, was ? 'PATCH' : 'POST', heldPath(c.kind, c.place, was && called), body);
   } catch (e) {
     // refused for what is given, or for who asks: nothing of it came through
-    if (e instanceof HttpError && [400, 401, 403, 422].includes(e.status)) return failed(e);
+    if (e instanceof HttpError && [400, 401, 403, 412, 422].includes(e.status)) return failed(e);
     const now = await read(c).then(
       (all) => ({ one: find(all, called) }),
       () => undefined,

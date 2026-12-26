@@ -43,8 +43,10 @@ export const runQ = {
       queryKey: ['run-preview', repo, of(req), req],
       // aborted once the form asks for another: the server builds one at a time
       queryFn: ({ signal }) =>
-        withCsrf(qc, (csrf) =>
-          post<RunPreview>(`api/v2/repos/${repo}/pipelines/preview`, req, postHeaders(csrf), signal),
+        withCsrf(
+          qc,
+          (csrf) => post<RunPreview>(`api/v2/repos/${repo}/pipelines/preview`, req, postHeaders(csrf), signal),
+          false,
         ),
       staleTime: 10_000,
       gcTime: 60_000,

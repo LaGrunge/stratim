@@ -21,9 +21,11 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
@@ -146,7 +148,8 @@ const (
 )
 
 // returnTo is where a login leads to: the address asked for if it is one of
-// this server, its path with a query, else the first page.
+// this server, its path with a query, else the first page. The page of the login
+// refuses the same ones (ownAddress of web-next); testdata/return-to.json is of both.
 func returnTo(asked string) string {
 	root := server.Config.Server.RootPath
 	if !isOwnAddress(asked, root) {
@@ -166,6 +169,15 @@ func isOwnAddress(address, root string) bool {
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || !strings.HasPrefix(u.Path, "/") {
 		return false
 	}
-	clean := path.Clean(u.Path)
-	return clean == root || strings.HasPrefix(clean, root+"/")
+	// two slashes left by a dot before them name a host too
+	if !utf8.ValidString(u.Path+u.Fragment) || dotSegment.MatchString(u.Path) {
+		return false
+	}
+	return (u.Path == root || strings.HasPrefix(u.Path, root+"/")) && !loginPages.MatchString(strings.TrimPrefix(u.Path, root))
 }
+
+var (
+	dotSegment = regexp.MustCompile(`(^|/)\.\.?(/|$)`)
+	// The pages of the login itself, which it does not lead to.
+	loginPages = regexp.MustCompile(`^/+(login|logout|authorize)(/|$)`)
+)

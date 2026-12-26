@@ -29,6 +29,7 @@ import { endsSoon, isLive } from '../../lib/model/tokensMark';
 import { ownSettingsLink } from '../../lib/settingsLinks';
 import { Item } from '../crons/CronMenu';
 import { Unread } from '../Unread';
+import { Why } from '../SignedOut';
 import { Ask, RowMenu } from './Ask';
 import { SectionHead } from './Frame';
 import type { HeldProps } from './HeldCard';
@@ -335,7 +336,7 @@ function List({
               yes="Renew"
               doing="Renewing…"
               busy={busy}
-              failed={failed}
+              failed={failed && <Why text={failed} />}
               onYes={() => void renew(t)}
               onNo={() => ask(undefined)}
             >
@@ -350,7 +351,7 @@ function List({
               doing="Revoking…"
               bad
               busy={busy}
-              failed={failed}
+              failed={failed && <Why text={failed} />}
               onYes={() => void revoke(t)}
               onNo={() => ask(undefined)}
             >

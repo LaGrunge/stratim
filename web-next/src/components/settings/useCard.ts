@@ -17,10 +17,13 @@
 // without its page; and where the focus goes when what had it is gone.
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useBlocker, useRouterState } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import type { Went } from '../../lib/api/changeHeld';
+import { otherUser } from '../../lib/api/client';
 import { tellLost } from '../../lib/left';
 import { changedIn, type Fields } from '../../lib/model/heldForm';
 import type { Level } from '../../lib/model/settings';
+import { forChange } from '../../lib/signedOut';
 import { OrgForge } from './level';
 
 export interface Open<T> {
@@ -163,13 +166,18 @@ export function useCard<T, D extends object>(k: Of<T, D>) {
     return () => void (alive.current = false);
   }, []);
   /** One change at a time; how it went is told over the page that is open by then, if this one is left. */
+  const qc = useQueryClient();
   const does = async (title: string, what: () => Promise<Went<T>>) => {
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
     setWent(undefined);
     setSaid('');
-    const r = await what();
+    const r = await forChange(async () => {
+      // before what is there now is read, which another user may be told nothing of
+      const other = await otherUser(qc);
+      return other ? { is: 'failed' as const, known: true, why: other } : what();
+    });
     sending.current = false;
     if ((!alive.current || going.current) && r.is !== 'done')
       tellLost({

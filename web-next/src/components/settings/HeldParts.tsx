@@ -14,6 +14,7 @@
 
 // What the lists of the settings tell of a change: how it went, and that it is not saved.
 import type { Went } from '../../lib/api/changeHeld';
+import { Why } from '../SignedOut';
 import { Bar } from './Ask';
 import type { useCard } from './useCard';
 
@@ -43,11 +44,11 @@ export function How<T>({ went, now, fresh }: { went: Went<T>; now: (key: string,
     case 'failed':
       return went.known ? (
         <>
-          <b>It was not saved.</b> {went.why}
+          <b>It was not saved.</b> <Why text={went.why} />
         </>
       ) : (
         <>
-          <b>It is not known whether it was saved.</b> {went.why}{' '}
+          <b>It is not known whether it was saved.</b> <Why text={went.why} />{' '}
           {fresh ? 'See the list before you save it again.' : 'Save again: it changes nothing twice.'}
         </>
       );

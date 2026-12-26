@@ -30,6 +30,7 @@ import { useLayout } from '../../lib/layout';
 import { setRail, useRail } from '../../lib/prefs';
 import { COUNTED, currentScreen, IN_BAR, NAV, NavLink, type NavItem } from './nav';
 import { lazyPart } from '../lazyPart';
+import { SignedOut } from '../SignedOut';
 import { Logo } from './Logo';
 import { NotLive } from './NotLive';
 import { NotSaved } from './NotSaved';
@@ -167,6 +168,7 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
         {!!notLive && <NotLive error={notLive} />}
         <NotSaved />
+        <SignedOut />
         {children}
       </main>
       {phone && <TabBar current={current} counts={counts} menu={menu} onMenu={() => setMenu(true)} />}

@@ -119,7 +119,7 @@ func TestNextUIServesTheBuild(t *testing.T) {
 			assert.Equal(t, "font/woff2", font.Header().Get("Content-Type"))
 			assert.Equal(t, "no-cache", font.Header().Get("Cache-Control"), "not named by its hash: revalidated")
 
-			for _, route := range []string{"/", "/index.html", "/r/owner/name/p/12", "/r/owner/name.js/p/1", "/fonts/", "/main", "/nextcloud", "/cli/auth?port=8080"} {
+			for _, route := range []string{"/", "/index.html", "/r/owner/name/p/12", "/r/owner/name.js/p/1", "/fonts/", "/main", "/nextcloud", "/cli/auth?port=8080", "/login?error=oauth_error"} {
 				w := get(e, root+route)
 				require.Equal(t, http.StatusOK, w.Code, route)
 				assert.Equal(t, `<script type="module" src="`+root+`/assets/index-abc123.js"></script>`+
@@ -249,14 +249,13 @@ func TestOldUIIsAtLegacy(t *testing.T) {
 			assert.Equal(t, legacy+"/favicons/favicon-light-default.svg", w.Header().Get("Location"))
 
 			for target, want := range map[string]string{
-				root + "/repos/5/pipeline/3/2":    legacy + "/repos/5/pipeline/3/2",
-				root + "/repos":                   legacy + "/repos",
-				root + "/login?error=oauth_error": legacy + "/login?error=oauth_error",
-				root + "/admin/settings":          legacy + "/admin/settings",
-				root + "/user/bot-tokens":         legacy + "/user/bot-tokens",
-				root + "/org/octo/x":              legacy + "/org/octo/x",
-				root + "/orgs/7/settings":         legacy + "/orgs/7/settings",
-				root + "/repos//evil.example":     legacy + "/repos/evil.example",
+				root + "/repos/5/pipeline/3/2": legacy + "/repos/5/pipeline/3/2",
+				root + "/repos":                legacy + "/repos",
+				root + "/admin/settings":       legacy + "/admin/settings",
+				root + "/user/bot-tokens":      legacy + "/user/bot-tokens",
+				root + "/org/octo/x":           legacy + "/org/octo/x",
+				root + "/orgs/7/settings":      legacy + "/orgs/7/settings",
+				root + "/repos//evil.example":  legacy + "/repos/evil.example",
 			} {
 				w := get(e, target)
 				assert.Equal(t, http.StatusFound, w.Code, target)
@@ -309,6 +308,7 @@ func TestWithoutTheNextUI(t *testing.T) {
 				"/ci/":              "/ci/legacy/",
 				"/ci":               "/ci/legacy/",
 				"/ci/r/o/n/p/4?x=1": "/ci/legacy/r/o/n/p/4?x=1",
+				"/ci/login?error=x": "/ci/legacy/login?error=x",
 			} {
 				w := get(e, target)
 				assert.Equal(t, http.StatusFound, w.Code, target)
@@ -345,7 +345,7 @@ func TestLegacyPagesMatchTheOldRouter(t *testing.T) {
 	require.NotEmpty(t, pages, "the routes are found")
 	for _, page := range pages {
 		// the new UI has this one at the same address
-		if page == "/cli" {
+		if page == "/cli" || page == "/login" {
 			assert.NotContains(t, legacyPages, page)
 			continue
 		}

@@ -18,6 +18,7 @@
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { endsWhileAway, outNotice, session } from './session.ts';
 
 const AT = '/r/mariadb-corporation/mariadb-columnstore-engine/settings/crons';
 const NEW = AT + '/new';
@@ -561,6 +562,9 @@ test('a changed form asks once before it is left, and its menu tells what it is 
   await page.keyboard.press('Enter');
   await expect(leaving).toHaveCount(0);
   await expect(page.getByTestId('cron-time')).toHaveValue('22:15');
+  await page.getByRole('main').getByRole('link', { name: 'Secrets', exact: true }).click();
+  await expect(leaving).toBeVisible();
+  await leaving.getByRole('button', { name: 'Stay' }).click();
   // the reload is asked about by the browser
   const asked = page.waitForEvent('dialog');
   await page.evaluate(() => void setTimeout(() => location.reload()));
@@ -674,7 +678,7 @@ test('a change of the form aborts the preview asked for before', async ({ page }
   await expect.poll(() => asked).toEqual(['docs']);
   await page.getByLabel('What to run').selectOption('mtr');
   await expect.poll(() => aborted).toEqual(['docs']);
-  expect(asked).toEqual(['docs', 'mtr']);
+  await expect.poll(() => asked).toEqual(['docs', 'mtr']);
 });
 
 test('a run whose answer is lost is not known, and asked for again it starts once', async ({ page }) => {
@@ -945,5 +949,41 @@ test.describe('on a phone', () => {
     ];
     const tops = await Promise.all(order.map(top));
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  });
+});
+
+test.describe('a session that ends while a cron is typed', () => {
+  test.afterEach(({ page }) => session(page));
+  for (const width of [360, 390, 1440])
+    test(`at ${width}: it is told beside the field that has the focus`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(NEW);
+      await name(page).fill('typed');
+      await endsWhileAway(page);
+      const apart = async (field: Locator) => {
+        await field.focus();
+        const [f, n] = [(await field.boundingBox())!, (await outNotice(page).boundingBox())!];
+        expect(n.y >= f.y + f.height || n.y + n.height <= f.y).toBe(true);
+        await expect(outNotice(page)).toBeInViewport({ ratio: 1 });
+      };
+      await apart(name(page));
+      await apart(expression(page));
+      await expect(name(page)).toHaveValue('typed');
+      await expect(page).toHaveURL(NEW);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${width}-cron-signed-out.png` });
+    });
+
+  test('who leaves without saving is led to the login, and by it to where they went', async ({ page }) => {
+    await page.goto(NEW);
+    await name(page).fill('typed');
+    await endsWhileAway(page);
+    await page.getByRole('link', { name: 'Stats' }).first().click();
+    await page.getByRole('group', { name: 'Leave without saving?' }).getByRole('button', { name: 'Leave' }).click();
+    await expect(page).toHaveURL('/login?return_to=' + encodeURIComponent('/stats'));
+    await expect(page.getByRole('link', { name: /^Sign in with/ }).first()).toBeVisible();
+    await session(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect(page).toHaveURL(/\/stats/);
+    await expect(page.locator('.over-out')).toHaveCount(0);
   });
 });

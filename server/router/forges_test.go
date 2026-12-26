@@ -15,10 +15,15 @@
 package router
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -29,10 +34,12 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
 	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
@@ -237,6 +244,9 @@ func TestWithoutTheForge(t *testing.T) {
 		assert.JSONEq(t, fmt.Sprintf(`[{"id":%d,"type":"gitea","url":"https://git.example.com"}]`, model.ForgeOfEnv),
 			env.do(http.MethodGet, "/api/forges", who).Body.String(), name)
 		assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, "/login", who).Code, "%s: the page is no route", name)
+		// the page of the login tells by its code that nobody is signed in
+		assert.Contains(t, env.do(http.MethodGet, whoami, who).Body.String(), `"code":"unauthorized"`, name)
+		assert.Equal(t, "/login?signed_out=true", out.Header().Get("Location"), name)
 	}
 	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, whoami, bot).Code)
 
@@ -254,4 +264,53 @@ func TestForgeFails(t *testing.T) {
 	for _, who := range []http.Header{personalAuth(t, env.owner), sessionAuth(t, env.owner), {bottoken.Header: {env.token(t, allScopes)}}} {
 		assert.Equal(t, http.StatusOK, env.do(http.MethodGet, "/api/v2/whoami", who).Code)
 	}
+}
+
+// TestSignInWithoutTheForge: whose forge is deleted signs in with another, and is led back.
+func TestSignInWithoutTheForge(t *testing.T) {
+	env := newBotRouterEnv(t)
+	env.owner.ForgeID = 2
+	require.NoError(t, env.store.UpdateUserCols(env.owner, "forge_id"))
+	is := &model.Forge{Type: model.ForgeTypeGitea, URL: "https://git.example.com"}
+	require.NoError(t, env.store.ForgeCreate(is))
+	f, manager := forge_mocks.NewMockForge(t), manager_mocks.NewMockManager(t)
+	server.Config.Services.Manager = manager
+	server.Config.Server.JWTSecret = "secret"
+	server.Config.Server.SessionExpires = time.Hour
+	server.Config.Permissions.Open = true
+	server.Config.Permissions.Orgs = permissions.NewOrgs(nil)
+	server.Config.Permissions.Admins = permissions.NewAdmins(nil)
+	manager.EXPECT().ForgeFromUser(mock.Anything).RunAndReturn(func(user *model.User) (forge.Forge, error) {
+		if user.ForgeID == 2 {
+			return nil, types.ErrRecordNotExist
+		}
+		return f, nil
+	})
+	manager.EXPECT().ForgeAsSet(int64(2)).Return(nil, nil, types.ErrRecordNotExist)
+	manager.EXPECT().ForgeAsSet(is.ID).Return(f, is, nil)
+	f.EXPECT().Repos(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+	var state string
+	f.EXPECT().Login(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, r *forge_types.OAuthRequest) (*model.User, string, error) {
+		if r.Code == "" {
+			state = r.State
+			return nil, "https://git.example.com/", nil
+		}
+		return &model.User{Login: "new", ForgeRemoteID: "77", AccessToken: "a"}, "", nil
+	})
+	const page = "/r/a/b?x=1"
+	who := sessionAuth(t, env.owner)
+	leads := func(query url.Values) (*httptest.ResponseRecorder, string) {
+		w := env.do(http.MethodGet, "/authorize?"+query.Encode(), who)
+		require.Equal(t, http.StatusSeeOther, w.Code)
+		return w, w.Header().Get("Location")
+	}
+
+	_, to := leads(url.Values{"forge_id": {"2"}, "return_to": {page}})
+	assert.Equal(t, "/login?"+url.Values{"error": {"forge_changed"}, "return_to": {page}}.Encode(), to)
+	_, to = leads(url.Values{"forge_id": {fmt.Sprint(is.ID)}, "return_to": {page}})
+	assert.Equal(t, "https://git.example.com/", to)
+	w, to := leads(url.Values{"code": {"1"}, "state": {state}})
+	assert.Equal(t, page, to)
+	session, _, _ := strings.Cut(w.Header().Get("Set-Cookie"), ";")
+	assert.Contains(t, env.do(http.MethodGet, "/api/v2/whoami", http.Header{"Cookie": {session}}).Body.String(), `"login":"new"`)
 }

@@ -21,6 +21,7 @@ import { HttpError, post, postHeaders, withCsrf } from './client';
 import { apiPath } from '../base';
 import { orgContentsQ, orgsQ, people, reposQ, userContentsQ, usersQ, type listQ } from './peopleList';
 import type { ServerOrg, ServerRepo, UserList, UserRow } from './types';
+import { forChange } from '../signedOut';
 import { sendV1 } from './v1';
 
 export type Ended = { is: 'done' } | { is: 'failed'; known: boolean; why: string };
@@ -56,7 +57,7 @@ async function change(qc: QueryClient, does: () => Promise<unknown>, came: () =>
       return isGone(e) ? GONE : failed(e);
     }
     try {
-      if (!(await came())) return failed(e);
+      if (!(await forChange(came))) return failed(e);
     } catch {
       return failed(e);
     }
@@ -100,7 +101,7 @@ export async function addUser(qc: QueryClient, to: NewUser): Promise<Ended> {
   try {
     await sendV1(qc, 'POST', apiPath('api/users'), to);
   } catch (e) {
-    const now = await users(qc).catch(() => undefined);
+    const now = await forChange(() => users(qc)).catch(() => undefined);
     if (!isLost(e) || !now) return failed(e);
     return now.some((u) => u.login === to.login && u.forge_id === to.forge_id)
       ? { is: 'failed', known: false, why: 'No answer came. They are on the list now, maybe added by somebody else.' }
@@ -149,7 +150,7 @@ export async function handOver(qc: QueryClient, repo: number, user: number): Pro
     // it tells itself that nothing was changed
     if (!isLost(e) || (e instanceof HttpError && e.code === 'unavailable')) return failed(e, true);
     try {
-      const { items } = await fresh<{ items: ServerRepo[] }>(qc, reposQ());
+      const { items } = await forChange(() => fresh<{ items: ServerRepo[] }>(qc, reposQ()));
       if (items.find((r) => r.id === repo)?.acts_as_id !== user) return failed(e);
     } catch {
       return failed(e);

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/rs/zerolog/log"
 	"github.com/tink-crypto/tink-go/v2/subtle/random"
 
@@ -43,6 +44,8 @@ const (
 	stateTokenDuration = time.Minute * 5
 	perPage            = 50
 	maxPage            = 10000
+	// The parameter of a sign in that began again as its state had ended, which it does once.
+	againParam = "again"
 )
 
 func HandleAuth(c *gin.Context) {
@@ -51,15 +54,18 @@ func HandleAuth(c *gin.Context) {
 
 	// redirect when getting oauth error from forge to login page
 	if err := c.Request.FormValue("error"); err != "" {
-		query := url.Values{}
-		query.Set("error", err)
-		if errorDescription := c.Request.FormValue("error_description"); errorDescription != "" {
-			query.Set("error_description", errorDescription)
+		why := url.Values{"error": {err}}
+		for _, more := range []string{"error_description", "error_uri"} {
+			if said := c.Request.FormValue(more); said != "" {
+				why.Set(more, said)
+			}
 		}
-		if errorURI := c.Request.FormValue("error_uri"); errorURI != "" {
-			query.Set("error_uri", errorURI)
+		// the forge gives the state back with an error too
+		var next string
+		if state, _ := parseState(c.Request.FormValue("state")); state != nil {
+			next = returnTo(state.Get(returnToParam))
 		}
-		c.Redirect(http.StatusSeeOther, fmt.Sprintf("%s/login?%s", server.Config.Server.RootPath, query.Encode()))
+		toLogin(c, next, why)
 		return
 	}
 
@@ -72,26 +78,36 @@ func HandleAuth(c *gin.Context) {
 	var next string // where the login leads to
 
 	if isCallback { // validate the state token
-		stateToken, err := token.Parse([]token.Type{token.OAuthStateToken}, state, func(_ *token.Token) (string, error) {
-			return server.Config.Server.JWTSecret, nil
-		})
+		stateToken, err := parseState(state)
+		if stateToken != nil {
+			next = returnTo(stateToken.Get(returnToParam))
+		}
+		if errors.Is(err, jwt.ErrTokenExpired) && stateToken != nil && stateToken.Get(againParam) == "" {
+			// the forge was left open for longer: asked again it tells at once who it is
+			log.Debug().Msg("the state of a sign in ended: it begins again")
+			again := url.Values{"forge_id": {stateToken.Get("forge-id")}, returnToParam: {next}, againParam: {"true"}}
+			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/authorize?"+again.Encode())
+			return
+		}
 		if err != nil {
 			log.Error().Err(err).Msg("cannot verify state token")
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=invalid_state")
+			failSignIn(c, next, "invalid_state")
 			return
 		}
 
-		next = returnTo(stateToken.Get(returnToParam))
 		_forgeID := stateToken.Get("forge-id")
 		forgeID, err = strconv.ParseInt(_forgeID, 10, 64)
 		if err != nil {
 			log.Error().Err(err).Msg("forge-id of state token invalid")
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=invalid_state")
+			failSignIn(c, next, "invalid_state")
 			return
 		}
 	} else { // only generate a state token if not a callback
 		var err error
 
+		if next = c.Request.FormValue(returnToParam); next != "" {
+			next = returnTo(next)
+		}
 		_forgeID := c.Request.FormValue("forge_id")
 		if _forgeID == "" {
 			forgeID = 1 // fallback to main forge
@@ -99,7 +115,7 @@ func HandleAuth(c *gin.Context) {
 			forgeID, err = strconv.ParseInt(_forgeID, 10, 64)
 			if err != nil {
 				log.Error().Err(err).Msg("forge-id of state token invalid")
-				c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=invalid_state")
+				failSignIn(c, next, "invalid_state")
 				return
 			}
 		}
@@ -108,14 +124,16 @@ func HandleAuth(c *gin.Context) {
 		exp := time.Now().Add(stateTokenDuration).Unix()
 		stateToken := token.New(token.OAuthStateToken)
 		stateToken.Set("forge-id", strconv.FormatInt(forgeID, 10))
-		if next = c.Request.FormValue(returnToParam); next != "" {
-			next = returnTo(next)
+		if next != "" {
 			stateToken.Set(returnToParam, next)
+		}
+		if c.Request.FormValue(againParam) != "" {
+			stateToken.Set(againParam, "true")
 		}
 		state, err = stateToken.SignExpires(jwtSecret, exp)
 		if err != nil {
 			log.Error().Err(err).Msg("cannot create state token")
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+			failSignIn(c, next, "internal_error")
 			return
 		}
 	}
@@ -123,7 +141,7 @@ func HandleAuth(c *gin.Context) {
 	_forge, forgeAsSet, err := server.Config.Services.Manager.ForgeAsSet(forgeID)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot get forge by id %d", forgeID)
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+		failSignIn(c, next, codeOfNoForge(err))
 		return
 	}
 
@@ -133,7 +151,7 @@ func HandleAuth(c *gin.Context) {
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("cannot authenticate user")
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=oauth_error")
+		failSignIn(c, next, "oauth_error")
 		return
 	}
 	// The user is not authorized yet -> redirect
@@ -143,7 +161,7 @@ func HandleAuth(c *gin.Context) {
 	}
 	if !userFromForge.ForgeRemoteID.IsValid() {
 		log.Error().Msgf("cannot sign in %s: the forge told no ID of the user", userFromForge.Login)
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=oauth_error")
+		failSignIn(c, next, "oauth_error")
 		return
 	}
 
@@ -152,7 +170,7 @@ func HandleAuth(c *gin.Context) {
 	forgeModel, err := _store.ForgeGet(forgeID)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot get forge by id %d", forgeID)
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+		failSignIn(c, next, codeOfNoForge(err))
 		return
 	}
 
@@ -168,7 +186,7 @@ func HandleAuth(c *gin.Context) {
 				log.Debug().Msg("Could not fetch membership of user as forge adapter did not implement it")
 			} else if terr != nil {
 				log.Error().Err(terr).Msgf("cannot verify team membership for %s", userFromForge.Login)
-				c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+				failSignIn(c, next, "internal_error")
 				return
 			}
 			if allowedOrgs.IsMember(teams) {
@@ -181,7 +199,7 @@ func HandleAuth(c *gin.Context) {
 			}
 		}
 		if !isMember {
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=org_access_denied")
+			failSignIn(c, next, "org_access_denied")
 			return
 		}
 	}
@@ -193,7 +211,7 @@ func HandleAuth(c *gin.Context) {
 	user, err = _store.GetUserByRemoteID(forgeID, userFromForge.ForgeRemoteID)
 	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
 		log.Error().Err(err).Msgf("cannot get user %s", userFromForge.Login)
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+		failSignIn(c, next, "internal_error")
 		return
 	}
 	// update user login (in case forge supports renaming)
@@ -201,11 +219,11 @@ func HandleAuth(c *gin.Context) {
 		named, err := _store.GetUserByLogin(forgeID, userFromForge.Login)
 		switch {
 		case err == nil && named.ID != user.ID:
-			refuseName(c, userFromForge.Login)
+			refuseName(c, next, userFromForge.Login)
 			return
 		case err != nil && !errors.Is(err, types.ErrRecordNotExist):
 			log.Error().Err(err).Msgf("cannot get user %s", userFromForge.Login)
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+			failSignIn(c, next, "internal_error")
 			return
 		}
 		user.Login = userFromForge.Login
@@ -216,11 +234,11 @@ func HandleAuth(c *gin.Context) {
 		user, err = _store.GetUserByLogin(forgeID, userFromForge.Login)
 		if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
 			log.Error().Err(err).Msgf("cannot get user %s", userFromForge.Login)
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+			failSignIn(c, next, "internal_error")
 			return
 		}
 		if err == nil && user.ForgeRemoteID.IsValid() && user.ForgeRemoteID != userFromForge.ForgeRemoteID {
-			refuseName(c, userFromForge.Login)
+			refuseName(c, next, userFromForge.Login)
 			return
 		}
 	}
@@ -229,7 +247,7 @@ func HandleAuth(c *gin.Context) {
 		// if self-registration is disabled we should return a not authorized error
 		if !server.Config.Permissions.Open && !server.Config.Permissions.Admins.IsAdmin(userFromForge) {
 			log.Error().Msgf("cannot register %s. registration closed", userFromForge.Login)
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=registration_closed")
+			failSignIn(c, next, "registration_closed")
 			return
 		}
 
@@ -251,15 +269,15 @@ func HandleAuth(c *gin.Context) {
 	err = giveUserOrg(c, _store, _forge, &told)
 	switch {
 	case errors.Is(err, types.ErrOrgNameTaken), errors.Is(err, types.ErrInsertDuplicateDetected):
-		refuseName(c, told.Login)
+		refuseName(c, next, told.Login)
 		return
 	case errors.Is(err, errOwnerUnanswered):
 		log.Error().Err(err).Msgf("cannot tell whose the organization %s is", told.Login)
-		refuseSignIn(c, "The forge did not tell whether the organization "+told.Login+" here is yours. Try again later.")
+		refuseSignIn(c, next, "forge_unanswered", told.Login, "The forge did not tell whether the organization "+told.Login+" here is yours. Try again later.")
 		return
 	case err != nil:
 		log.Error().Err(err).Msgf("cannot get org for user %s", told.Login)
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+		failSignIn(c, next, "internal_error")
 		return
 	}
 	user.OrgID = told.OrgID
@@ -273,7 +291,7 @@ func HandleAuth(c *gin.Context) {
 		}
 		if err != nil {
 			log.Error().Err(err).Msgf("cannot insert %s", userFromForge.Login)
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+			failSignIn(c, next, "internal_error")
 			return
 		}
 	}
@@ -292,15 +310,15 @@ func HandleAuth(c *gin.Context) {
 	// only the columns of the sign in: the secret of the user may have been
 	// reset since the user was read
 	if err := _store.UserSignIn(user, forgeAsSet, userSignInCols...); errors.Is(err, types.ErrInsertDuplicateDetected) {
-		refuseName(c, user.Login)
+		refuseName(c, next, user.Login)
 		return
 	} else if errors.Is(err, types.ErrForgeTokensOver) {
 		log.Error().Err(err).Msgf("cannot sign in %s: the forge was changed meanwhile", user.Login)
-		refuseSignIn(c, "An administrator has changed the settings of the forge meanwhile. Sign in again.")
+		refuseSignIn(c, next, "forge_changed", user.Login, "An administrator has changed the settings of the forge meanwhile. Sign in again.")
 		return
 	} else if err != nil {
 		log.Error().Err(err).Msgf("cannot update user %s", user.Login)
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+		failSignIn(c, next, "internal_error")
 		return
 	}
 
@@ -310,14 +328,14 @@ func HandleAuth(c *gin.Context) {
 	tokenString, err := _token.SignExpires(user.Hash, exp)
 	if err != nil {
 		log.Error().Msgf("cannot create token for user %s", user.Login)
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+		failSignIn(c, next, "internal_error")
 		return
 	}
 
 	var noStoredRepositories bool
 	if repos, err := _store.RepoList(user, false, false, &model.RepoFilter{}); err != nil {
 		log.Error().Err(err).Msgf("Could not list stored repositories for user %s", user.Login)
-		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+		failSignIn(c, next, "internal_error")
 		return
 	} else {
 		noStoredRepositories = len(repos) == 0
@@ -328,7 +346,7 @@ func HandleAuth(c *gin.Context) {
 			if err != nil {
 				log.Error().Err(err).Msgf("cannot update repo permissions for user %s", user.Login)
 			}
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+			failSignIn(c, next, "internal_error")
 			return
 		}
 	} else {
@@ -343,15 +361,50 @@ func HandleAuth(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, returnTo(next))
 }
 
-// refuseName tells who signs in that their name is of another here. Nothing was changed.
-func refuseName(c *gin.Context, login string) {
-	log.Error().Msgf("cannot sign in %s: the name is of another user or organization here", login)
-	refuseSignIn(c, "The name "+login+" is of another user or organization here, who had it on the forge before. An administrator of the server is to settle whose it is.")
+// parseState gives the state of a sign in. One of ours that ended is given too, with
+// jwt.ErrTokenExpired: that is told only once the signature is found right.
+func parseState(state string) (*token.Token, error) {
+	var read *token.Token
+	parsed, err := token.Parse([]token.Type{token.OAuthStateToken}, state, func(t *token.Token) (string, error) {
+		read = t
+		return server.Config.Server.JWTSecret, nil
+	})
+	if errors.Is(err, jwt.ErrTokenExpired) && read.Type == token.OAuthStateToken {
+		return read, err
+	}
+	return parsed, err
 }
 
-func refuseSignIn(c *gin.Context, why string) {
-	q := url.Values{"error": {"access_denied"}, "error_description": {why}}
-	c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?"+q.Encode())
+// toLogin leads to the page of the login, which tells why there was none and leads on to
+// where this one was to. The codes of the errors are told in web-next/src/lib/model/login.ts.
+func toLogin(c *gin.Context, next string, why url.Values) {
+	if next != "" && next != returnTo("") {
+		why.Set(returnToParam, next)
+	}
+	c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?"+why.Encode())
+}
+
+// codeOfNoForge is the code of a forge that cannot be read: one that is gone was deleted meanwhile.
+func codeOfNoForge(err error) string {
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return "forge_changed"
+	}
+	return "internal_error"
+}
+
+func failSignIn(c *gin.Context, next, code string) {
+	toLogin(c, next, url.Values{"error": {code}})
+}
+
+// refuseName tells who signs in that their name is of another here. Nothing was changed.
+func refuseName(c *gin.Context, next, login string) {
+	log.Error().Msgf("cannot sign in %s: the name is of another user or organization here", login)
+	refuseSignIn(c, next, "name_taken", login, "The name "+login+" is of another user or organization here, who had it on the forge before. An administrator of the server is to settle whose it is.")
+}
+
+// refuseSignIn tells it in words too, for the old UI, which does not know the codes.
+func refuseSignIn(c *gin.Context, next, code, login, why string) {
+	toLogin(c, next, url.Values{"error": {code}, "login": {login}, "error_description": {why}})
 }
 
 // errOwnerUnanswered is that the forge gave no answer to whose an organization is.
@@ -453,7 +506,7 @@ func updateRepoPermissions(c *gin.Context, user *model.User, _store store.Store,
 func GetLogout(c *gin.Context) {
 	httputil.DelCookie(c.Writer, c.Request, "user_sess")
 	httputil.DelCookie(c.Writer, c.Request, "user_last")
-	c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/")
+	c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?signed_out=true")
 }
 
 // userSignInCols are the columns of a user that a sign in updates.

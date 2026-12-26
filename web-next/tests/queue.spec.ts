@@ -355,3 +355,53 @@ test('the words can be read in each theme', async ({ page }) => {
       expect(await contrast(page.locator(css).first()), `${theme} ${css}`).toBeGreaterThan(4.5);
   }
 });
+
+test.describe('a session that ends', () => {
+  const login = (page: Page, given = '') => page.request.post('/__fixture/login?' + given);
+  const as = (page: Page, given = 'as=') => page.request.post('/__fixture/tokens?' + given);
+  test.afterEach(async ({ page }) => {
+    await login(page);
+    await as(page);
+  });
+
+  for (const [what, press, failed, done] of [
+    [
+      'a pause',
+      async (page: Page) => {
+        if (!(await button(page, 'Pause it').isVisible())) await button(page, 'Pause the queue…').click();
+        await button(page, 'Pause it').click();
+      },
+      'The queue was not paused.',
+      'The queue is paused.',
+    ],
+    [
+      'to put one first',
+      (page: Page) => waiting(page).nth(1).getByRole('button', { name: /first/i }).click(),
+      'The pipeline was not put first.',
+      'is first',
+    ],
+  ] as const)
+    test(`${what} is not done, and is not for another user`, async ({ page }) => {
+      const sent: string[] = [];
+      page.on('request', (r) => void (/\/(pause|prioritize)$/.test(r.url()) && sent.push(r.url())));
+      await open(page);
+      await login(page, 'out=1');
+      await press(page);
+      const told = card(page).getByRole('alert');
+      await expect(told).toContainText(failed + ' You are signed out: sign in again in another tab');
+      await expect(told.getByRole('link')).toHaveAttribute('href', /^\/login\?return_to=/);
+
+      await as(page, 'as=bob');
+      await login(page, 'csrf=of-bob');
+      sent.length = 0;
+      await press(page);
+      await expect(told).toContainText(failed + ' Now bob is signed in, and this page is of ');
+      expect(sent).toEqual([]);
+
+      await as(page);
+      await login(page, 'csrf=another');
+      await press(page);
+      await expect(card(page).getByRole('status')).toContainText(done);
+      expect(sent).toHaveLength(1);
+    });
+});

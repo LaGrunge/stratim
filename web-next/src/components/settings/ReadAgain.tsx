@@ -16,6 +16,7 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { readAgain, whyNot } from '../../lib/api/changeRepo';
+import { Why } from '../SignedOut';
 
 export function ReadAgain({ forge }: { forge?: string }) {
   const qc = useQueryClient();
@@ -41,7 +42,7 @@ export function ReadAgain({ forge }: { forge?: string }) {
       </button>
       {typeof is === 'object' && (
         <p className="er" role="alert">
-          They could not be read again. {is.why}
+          They could not be read again. <Why text={is.why} />
         </p>
       )}
     </div>

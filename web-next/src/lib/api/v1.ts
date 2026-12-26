@@ -15,6 +15,7 @@
 // API v1, which some of the settings are read and changed with: it answers
 // errors in plain text, and lists by pages.
 import type { QueryClient } from '@tanstack/react-query';
+import { rests, stays } from '../signedOut';
 import { HttpError, postHeaders, withCsrf } from './client';
 
 /** The server gives no more at once. */
@@ -22,8 +23,11 @@ const PAGE = 50;
 
 /** The answer; undefined when it is empty (204). */
 export async function askV1<T>(url: string, init?: RequestInit): Promise<T | undefined> {
+  if (!init?.method && rests()) throw new HttpError(401, 'http_401', '');
   const res = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin', ...init });
   if (!res.ok) {
+    // of the reads of a change
+    if (res.status === 401 && !init?.method) stays();
     const said = (await res.text()).trim();
     // a page is of a proxy, not of our server
     throw new HttpError(res.status, 'http_' + res.status, said.startsWith('<') ? '' : said);

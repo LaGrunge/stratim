@@ -43,7 +43,8 @@
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
 // POST /__fixture/secrets?mode=&external=&unsure=&gone=&made=&events= the secrets (SecretsMode), what others do,
-// POST /__fixture/tokens?mode=&out=&as=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
+// POST /__fixture/tokens?mode=&as=&docs=&calls= the tokens of the user (TokensMode),
+// POST /__fixture/login?out=1&csrf=&forges=1|2|0|down&who=down nobody signed in, and the logins of the server,
 // POST /__fixture/agents?mode=&gone=&silent=&heard=&busy=&idle=&renamed=&only=&other=&far=&matrix=&labels=&off= what agents there are (AgentsMode),
 // and what became of one by its id
 // POST /__fixture/queue?mode=&paused=&skew= what the queue of the server holds (QueueMode),
@@ -80,7 +81,7 @@ import {
   type PeopleMode,
 } from './people.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
-import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
+import { hasDocs, ownNow, resetOwn, setTokens, signedAs, tokensApi, type TokensMode } from './tokens.ts';
 import {
   cancelOf,
   contentsOf,
@@ -165,6 +166,10 @@ const pipelines = new Map<number, PipelineSummary>();
 const LIVE_ID = 9119;
 /** The CSRF token whoami tells, as the server does for a session cookie. */
 const CSRF = 'fixture-csrf-token';
+/** Nobody is signed in (out=1), whoami fails (who=down), how many forges there are: POST /__fixture/login, one user and one forge until then. */
+let login = new URLSearchParams();
+/** Another for each session: POST /__fixture/login?csrf=. */
+const csrf = () => login.get('csrf') ?? CSRF;
 /** How far the statistics are counted: POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error, whole until then. */
 let statsMode: StatsMode = 'whole';
 /** The outputs cannot be read: POST /__fixture/outputs?fail=1. */
@@ -187,6 +192,7 @@ function init() {
   restarts.clear();
   resetPlans();
   setCrowd(0);
+  login = new URLSearchParams();
   reopenPulls();
   setTeam(new URLSearchParams());
   setCrons('few');
@@ -822,7 +828,7 @@ const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
 
 /** A POST the server would not take: without the CSRF token of the session. */
 function refused(req: IncomingMessage, res: ServerResponse): boolean {
-  if (req.headers['x-csrf-token'] !== CSRF) {
+  if (req.headers['x-csrf-token'] !== csrf()) {
     send(req, res, 403, { error: { code: 'forbidden', message: 'invalid or missing CSRF token' } });
     return true;
   }
@@ -1044,6 +1050,13 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
+  if (login.has('out') && path !== '/api/forges') {
+    if (path.startsWith('/api/v2/'))
+      return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
+    return void res.writeHead(401).end('User not authorized');
+  }
+  if (login.get('who') === 'down' && path === '/api/v2/whoami')
+    return void res.writeHead(502, { 'Content-Type': 'text/html' }).end('<h1>Bad Gateway</h1>');
   const canceled =
     (m = /^\/api\/v2\/pipelines\/(\d+)\/cancel$/.exec(path)) && (cancelOf(Number(m[1])) ?? cancelOfOrg(Number(m[1])));
   if (canceled === 200) return send(req, res, 200, {});
@@ -1062,7 +1075,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (
       m[2] === 'prioritize' &&
       isServerAdmin() &&
-      req.headers['x-csrf-token'] === CSRF &&
+      req.headers['x-csrf-token'] === csrf() &&
       putFirstInQueue(Number(m[1]))
     )
       return send(req, res, 200, { moved: 1 });
@@ -1073,7 +1086,8 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return m[2] === 'restart' ? restart(req, res, p) : cancel(req, res, p);
   }
   if ((m = /^\/api\/queue\/(pause|resume)$/.exec(path))) {
-    const no = req.headers['x-csrf-token'] !== CSRF ? 401 : settingsMode() === 'refused' || !isServerAdmin() ? 403 : 0;
+    const no =
+      req.headers['x-csrf-token'] !== csrf() ? 401 : settingsMode() === 'refused' || !isServerAdmin() ? 403 : 0;
     if (!no) setPausedInQueue(m[1] === 'pause');
     return void res.writeHead(no || 204).end();
   }
@@ -1102,7 +1116,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     path === '/api/user/repos/refresh' ||
     /^\/api\/repos(\/\d+(\/(repair|chown|move))?)?$/.test(path)
   ) {
-    if (req.method !== 'GET' && req.headers['x-csrf-token'] !== CSRF)
+    if (req.method !== 'GET' && req.headers['x-csrf-token'] !== csrf())
       return void res.writeHead(401).end('Unauthorized');
     if (path === '/api/user/repos') return send(req, res, 200, forgeRepos());
     if (path === '/api/user/repos/refresh') return send(req, res, 200, 'Ok');
@@ -1120,7 +1134,6 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return send(req, res, 200, (m[2] === 'secrets' ? secretsV2 : registriesV2)(Number(m[1])));
   }
   if ((m = /^\/api\/v2\/bot-tokens(?:\/(\d+)(?:\/(renew|calls))?)?$/.exec(path))) {
-    if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
     const read = req.method === 'GET';
     if (!read && refused(req, res)) return;
     const asked = read ? {} : await body(req);
@@ -1128,7 +1141,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return a.status === 204 ? void res.writeHead(204).end() : send(req, res, a.status, a.body ?? {});
   }
   if (path === '/api/user/token' && req.method !== 'GET') {
-    if (signedOut() || req.headers['x-csrf-token'] !== CSRF) return void res.writeHead(401).end('Unauthorized');
+    if (req.headers['x-csrf-token'] !== csrf()) return void res.writeHead(401).end('Unauthorized');
     if (req.method === 'DELETE') resetOwn();
     return void res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(ownNow());
   }
@@ -1149,7 +1162,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const read = req.method === 'GET';
     const say = (status: number, text: string) =>
       void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
-    if (!read && req.headers['x-csrf-token'] !== CSRF) return say(401, 'Unauthorized');
+    if (!read && req.headers['x-csrf-token'] !== csrf()) return say(401, 'Unauthorized');
     if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
     const asked = read || req.method === 'DELETE' ? {} : await body(req);
     const [, org, id] = m;
@@ -1165,11 +1178,21 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
     return send(req, res, 200, forgesV2());
   }
+  // those of the page of the login
+  if (path === '/api/forges' && login.size) {
+    const many = login.get('forges') ?? '1';
+    if (many === 'down') return void res.writeHead(500).end('Error getting forge list. the store does not answer');
+    const forges = [
+      { id: 1, type: 'github', url: 'https://github.com', client: '' },
+      { id: 2, type: 'gitea', url: 'http://gitea:3000', oauth_host: 'https://git.example.com', client: '' },
+    ];
+    return send(req, res, 200, forges.slice(0, Number(many)));
+  }
   if ((m = /^\/api\/forges(?:\/(\d+))?$/.exec(path))) {
     const read = req.method === 'GET';
     const say = (status: number, text: string) =>
       void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
-    if (!read && req.headers['x-csrf-token'] !== CSRF) return say(401, 'Unauthorized');
+    if (!read && req.headers['x-csrf-token'] !== csrf()) return say(401, 'Unauthorized');
     if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
     const a = forgesApi(req.method!, m[1] ? Number(m[1]) : undefined, read ? {} : await body(req));
     return typeof a.body === 'object' ? send(req, res, a.status, a.body) : say(a.status, String(a.body ?? ''));
@@ -1188,7 +1211,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   ) {
     const [, login = '', token, org, repo] = m;
     const asked = req.method === 'DELETE' ? {} : await body(req);
-    const signed = req.headers['x-csrf-token'] === CSRF;
+    const signed = req.headers['x-csrf-token'] === csrf();
     const a: Answer = signed
       ? await peopleChange(() =>
           org
@@ -1208,7 +1231,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const level = (m[1] ?? 'server') as 'repo' | 'org' | 'server';
     const say = (status: number, text: string) =>
       void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
-    if (!read && req.headers['x-csrf-token'] !== CSRF) return say(401, 'Unauthorized');
+    if (!read && req.headers['x-csrf-token'] !== csrf()) return say(401, 'Unauthorized');
     if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
     const name = m[4] === undefined ? undefined : decodeURIComponent(m[4]);
     const page = Number(u.searchParams.get('page') ?? 1);
@@ -1246,7 +1269,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   }
   if ((m = /^\/api\/repos\/(\d+)\/cron(?:\/(\d+))?$/.exec(path))) {
     const read = req.method === 'GET';
-    if (!read && req.headers['x-csrf-token'] !== CSRF) return void res.writeHead(401).end('Unauthorized');
+    if (!read && req.headers['x-csrf-token'] !== csrf()) return void res.writeHead(401).end('Unauthorized');
     const page = Number(u.searchParams.get('page') ?? 1);
     const key = req.headers['idempotency-key'] as string | undefined;
     const id = m[2] ? Number(m[2]) : undefined;
@@ -1407,11 +1430,10 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('');
   }
   if (path === '/api/v2/whoami') {
-    if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
-    const login = signedAs() || ME;
+    const name = signedAs() || ME;
     const id = signedAs() ? 9 : 1;
-    const user = { id, login, avatar_url: avatarURL(req, login), admin: isServerAdmin(), org_id: 2 };
-    return send(req, res, 200, { user, csrf: CSRF, token: { kind: 'session' } });
+    const user = { id, login: name, avatar_url: avatarURL(req, name), admin: isServerAdmin(), org_id: 2 };
+    return send(req, res, 200, { user, csrf: csrf(), token: { kind: 'session' } });
   }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
@@ -1743,6 +1765,11 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/forges' && req.method === 'POST') {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setForges(mode as ForgesMode | undefined, given);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/login' && req.method === 'POST') {
+    login = u.searchParams;
     res.writeHead(204).end();
     return;
   }

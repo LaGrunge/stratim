@@ -30,6 +30,7 @@ import { ignoreSecondClick } from '../../lib/secondClick';
 import { ownSettingsLink } from '../../lib/settingsLinks';
 import { Find } from '../filters/Find';
 import { WaitPlace } from '../pipeline/WaitPlace';
+import { Why } from '../SignedOut';
 import { Unread } from '../Unread';
 import { Ask } from './Ask';
 import { SectionHead } from './Frame';
@@ -166,7 +167,7 @@ function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
           ? `${typeof failed.of === 'number' ? 'The pipeline' : 'The queue'} was not ${failed.what}.`
           : `It is not known whether ${typeof failed.of === 'number' ? 'the pipeline' : 'the queue'} was ${failed.what}.`}
       </b>{' '}
-      {failed.why}
+      <Why text={failed.why} />
     </>
   );
 

@@ -60,8 +60,9 @@ import { Back } from '../Back';
 import { Answer } from '../run/Answer';
 import { isRefusal, submitKeys, useAsked, useWaited } from '../run/asking';
 import { BranchPick } from '../run/BranchPick';
+import { Leaving } from '../run/Leaving';
 import { Params } from '../run/Params';
-import { CronHead, GoneHead, Leaving, Meanwhile, Mono, RepoProblem } from './CronHead';
+import { CronHead, GoneHead, Meanwhile, Mono, RepoProblem } from './CronHead';
 import { NextRuns } from './NextRuns';
 import { Untold } from './Untold';
 import { NOTHING_RUNS, useCronDo } from './useCronDo';
@@ -415,7 +416,11 @@ export function CronForm({
       {given && cron && !gone && (
         <CronHead repo={repo.full_name} cron={cron} does={does} asks={asks} unsaved={unsaved} onAsk={setAsks} />
       )}
-      {leaving.status === 'blocked' && <Leaving onStay={leaving.reset} onLeave={leaving.proceed} />}
+      {leaving.status === 'blocked' && (
+        <Leaving title="Leave without saving?" onStay={leaving.reset} onLeave={leaving.proceed}>
+          What you changed here is lost.
+        </Leaving>
+      )}
       {gone && (
         <GoneHead
           cron={opened}
@@ -580,7 +585,7 @@ export function CronForm({
               </section>
             ) : (
               <Params
-                repoId={repo.id}
+                repo={repo.full_name}
                 preview={known}
                 settled={!!known || !!askQ.error || !!p}
                 unread={!!known && unread(known)}

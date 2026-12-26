@@ -25,7 +25,6 @@ import type { Plugin } from 'vite';
 /** The root class of each screen, by its folder in src/components. It names nothing else. */
 export const SCREENS: Record<string, string> = {
   actions: 'act',
-  cli: 'cli',
   cron: 'cnf',
   crons: 'crons',
   flakes: 'fk',
@@ -44,6 +43,7 @@ export const SCREENS: Record<string, string> = {
 /** What the rules of the shared parts begin with. */
 const PARTS: Record<string, RegExp> = {
   'BottomTip.css': /^btm-tip$/,
+  'Door.css': /^door$/,
   'Hint.css': /^how$/,
   'ListNotes.css': /^note$/,
   'Panel.css': /^panel$/,

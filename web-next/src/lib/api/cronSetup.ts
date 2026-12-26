@@ -26,7 +26,7 @@ const MOVED_MS = 60_000;
 
 const path = (repo: number) => `api/v2/repos/${repo}/crons`;
 const preview = (qc: QueryClient, repo: number, req: CronPreviewRequest, signal: AbortSignal) =>
-  withCsrf(qc, (csrf) => post<CronPreview>(path(repo) + '/preview', req, postHeaders(csrf), signal));
+  withCsrf(qc, (csrf) => post<CronPreview>(path(repo) + '/preview', req, postHeaders(csrf), signal), false);
 
 export const setupQ = {
   // under the key of the list: what changes one changes the other

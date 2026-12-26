@@ -16,6 +16,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { endsWhileAway, outNotice, session, signsInElsewhere } from './session.ts';
 
 const USERS = '/settings/server/users';
 const ORGS = '/settings/server/organizations';
@@ -504,3 +505,51 @@ for (const theme of ['graphite', 'porcelain'])
     ])
       expect(await contrast(what)).toBeGreaterThanOrEqual(4.5);
   });
+
+test('who is typed in stays when the session ends, and is added by nobody else', async ({ page }) => {
+  await session(page);
+  const sent = changes(page);
+  await open(page, USERS);
+  await button(page, 'Add a user').click();
+  await heardAgain(page);
+  const login = page.getByLabel('Login on the forge');
+  await login.fill('dan');
+  await endsWhileAway(page);
+  await expect(login).toHaveValue('dan');
+  await button(page, 'Save').click();
+  await expect(card(page).getByRole('alert')).toContainText('You are signed out');
+  await expect(card(page).getByRole('link', { name: 'sign in again in another tab' })).toBeVisible();
+  await expect(outNotice(page)).toBeHidden();
+  // the server refused it
+  expect(sent.splice(0)).toHaveLength(1);
+  // somebody else signed in in the other tab
+  await page.request.post('/__fixture/tokens?as=bob');
+  await session(page, 'csrf=of-bob');
+  await button(page, 'Save').click();
+  await expect(card(page).getByRole('alert')).toContainText('Now bob is signed in');
+  expect(sent).toEqual([]);
+  await expect(login).toHaveValue('dan');
+  await page.request.post('/__fixture/tokens?as=');
+  await signsInElsewhere(page);
+  await button(page, 'Save').click();
+  await expect(said(page)).toContainText('dan is added, and may sign in now.');
+  expect(sent).toHaveLength(1);
+});
+
+test('the name typed to delete an organization holds the page too', async ({ page }) => {
+  await session(page);
+  await open(page, ORGS);
+  await pick(page, ACME, 'Delete…');
+  const name = question(page).getByRole('textbox');
+  await name.fill('mariadb');
+  await endsWhileAway(page);
+  await expect(name).toHaveValue('mariadb');
+});
+
+test('with nothing typed the end of the session leads to the login, and back', async ({ page }) => {
+  await session(page);
+  await open(page, USERS);
+  await session(page, 'out=1');
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForURL((u) => u.pathname === '/login' && u.searchParams.get('return_to') === USERS);
+});

@@ -80,7 +80,7 @@ test('a CLI that is away or refuses is told of, and asked again', async ({ page 
 });
 
 test('nobody signed in: the login leads back here', async ({ page }) => {
-  await page.request.post('/__fixture/tokens?out=1');
+  await page.request.post('/__fixture/login?out=1');
   await page.goto(AT);
   await expect(title(page)).toHaveText('Sign in first');
   await expect(page).toHaveURL(AT);
@@ -94,7 +94,7 @@ test('a login that ended meanwhile does not lose the page', async ({ page }) => 
   const got = await cli(page);
   await page.goto(AT);
   await expect(title(page)).toHaveText('Sign in to the CLI?');
-  await page.request.post('/__fixture/tokens?out=1');
+  await page.request.post('/__fixture/login?out=1');
   await button(page, 'Sign in').click();
   await expect(title(page)).toHaveText('Sign in first');
   await expect(page).toHaveURL(AT);

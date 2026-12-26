@@ -18,12 +18,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -220,22 +222,18 @@ func TestDownloadLoginLeadsBack(t *testing.T) {
 func TestReturnTo(t *testing.T) {
 	was := server.Config.Server.RootPath
 	defer func() { server.Config.Server.RootPath = was }()
-	for root, addresses := range map[string]map[string]bool{
-		"": {
-			"/": true, "/r/a/b/p/1?step=2#x": true, "/a%2F%2Fb": true, "": false, "a": false, "//evil.example.com": false, "///evil.example.com": false,
-			`/\evil.example.com`: false, `/\/evil.example.com`: false, "/\t/evil.example.com": false, "/\n/evil.example.com": false, "%20//evil.example.com": false,
-			"https://evil.example.com/": false, "https:/evil.example.com": false, "javascript:alert(1)": false, "@evil.example.com": false, "/%zz": false,
-			"/" + strings.Repeat("a", maxReturnTo): false,
-		},
-		"/ci": {"/ci": true, "/ci/": true, "/ci/r": true, "/": false, "/other": false, "/cix": false, "/ci/../other": false, "/ci/%2e%2e/other": false, "//ci/r": false},
-	} {
+	data, err := os.ReadFile("testdata/return-to.json")
+	require.NoError(t, err)
+	var cases map[string]struct{ Own, Refused []string }
+	require.NoError(t, json.Unmarshal(data, &cases))
+	require.Len(t, cases, 2)
+	for root, addresses := range cases {
 		server.Config.Server.RootPath = root
-		for address, own := range addresses {
-			want := root + "/"
-			if own {
-				want = address
-			}
-			assert.Equal(t, want, returnTo(address), "%q under %q", address, root)
+		for _, address := range addresses.Own {
+			assert.Equal(t, address, returnTo(address), "%q under %q", address, root)
+		}
+		for _, address := range append(addresses.Refused, root+"/"+strings.Repeat("a", maxReturnTo)) {
+			assert.Equal(t, root+"/", returnTo(address), "%q under %q", address, root)
 		}
 	}
 }

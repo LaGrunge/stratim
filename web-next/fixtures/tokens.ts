@@ -39,7 +39,6 @@ const OWN = 'fixture-own-token';
 let mode: TokensMode = 'few';
 let all: Stored[] = [];
 let calls = 0;
-let out = false;
 let as = '';
 let docs = true;
 let anew = 0;
@@ -58,8 +57,8 @@ const token = (id: number, name: string, scopes: string[], repo_ids: number[], d
   };
 };
 
-/** out: nobody is signed in; as: another user is; docs=0: no description of the API; calls: how many of the first token are kept. */
-export function setTokens(to?: TokensMode, given: { out?: string; as?: string; docs?: string; calls?: string } = {}) {
+/** as: another user is signed in; docs=0: no description of the API; calls: how many of the first token are kept. */
+export function setTokens(to?: TokensMode, given: { as?: string; docs?: string; calls?: string } = {}) {
   if (to) {
     mode = to;
     const now = Date.now();
@@ -76,19 +75,16 @@ export function setTokens(to?: TokensMode, given: { out?: string; as?: string; d
     if (to === 'crowd')
       for (let i = 0; i < 120; i++) all.push(token(1000 + i, `ended-${i}`, ['read'], [2], [-90, -60]));
     calls = 25;
-    out = false;
     as = '';
     docs = true;
     anew = 0;
   }
   if (given.as !== undefined) as = given.as;
-  if (given.out !== undefined) out = given.out === '1';
   if (given.docs !== undefined) docs = given.docs === '1';
   if (given.calls !== undefined) calls = Number(given.calls);
 }
 /** Another user, who signed in since. */
 export const signedAs = () => as;
-export const signedOut = () => out;
 export const hasDocs = () => docs;
 /** What the user's own token is now: another after it was made anew. */
 export const ownNow = () => OWN + (as && '-of-' + as) + (anew ? '-' + anew : '');

@@ -16,6 +16,7 @@
 import { useSyncExternalStore } from 'react';
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { isUnknown, reasonOf } from '../reason';
+import { forChange } from '../signedOut';
 import { csrfOf, idempotencyKey, keys, q, withCsrf } from './client';
 import type { Whoami } from './types';
 
@@ -78,14 +79,20 @@ function subscribe(l: () => void) {
 /** It is not known whether the request was done: useKept tells of it. */
 export class NotKnown extends Error {}
 
-/** Sends a request with a key: the same key again while it is not known whether it was done. */
-export async function sendOnce<T>(
-  qc: QueryClient,
-  slot: string,
-  /** note: that of the first press, which a press again sends as it was */
-  send: (csrf: string | undefined, key: string, note?: Kept['note']) => Promise<T>,
-  { note, unknown = isUnknown }: { note?: Record<string, string>; unknown?: typeof isUnknown } = {},
-): Promise<T> {
+type Send<T> = (csrf: string | undefined, key: string, note?: Kept['note']) => Promise<T>;
+interface How {
+  note?: Record<string, string>;
+  unknown?: typeof isUnknown;
+}
+
+/**
+ * Sends a request with a key: the same key again while it is not known whether it was done.
+ * send gets the note of the first press, which a press again sends as it was.
+ */
+export const sendOnce = <T>(qc: QueryClient, slot: string, send: Send<T>, how: How = {}): Promise<T> =>
+  forChange(() => sends(qc, slot, send, how));
+
+async function sends<T>(qc: QueryClient, slot: string, send: Send<T>, { note, unknown = isUnknown }: How): Promise<T> {
   await csrfOf(qc); // reads whoami, as the request itself would
   const me = qc.getQueryData<Whoami>(keys.whoami)?.user?.login ?? '';
   const all = load();

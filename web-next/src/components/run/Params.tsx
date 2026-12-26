@@ -15,17 +15,19 @@
 // The variables of a run: the parameters its workflows declare, each with its
 // default, and any others.
 import { useRef, type ComponentProps } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { RunParam, RunPreview } from '../../lib/api/types';
 import { withModifier } from '../../lib/focus';
-import { APP_BASE } from '../../lib/base';
 import { defaultWords, isSet, newVariable, optionsOf, type Sorted, type Variable } from '../../lib/model/run';
+import { repoSettingsLink } from '../../lib/settingsLinks';
 import { Icon } from '../glyphs';
 
 /** Lines of a value shown: the others are scrolled to. */
 const MAX_LINES = 12;
 
 export interface VarsProps {
-  repoId: number;
+  /** its full name */
+  repo: string;
   preview: RunPreview | undefined;
   /** the branch has been read, or could not be */
   settled: boolean;
@@ -46,7 +48,7 @@ export interface VarsProps {
 }
 
 export function Params({
-  repoId,
+  repo,
   preview,
   settled,
   unread,
@@ -126,9 +128,9 @@ export function Params({
         </button>
         <p className="hp">
           Values are seen by everyone who can see the pipeline. Secrets go to{' '}
-          <a className="lnk" href={`${APP_BASE}legacy/repos/${repoId}/settings/secrets`}>
+          <Link className="lnk" {...repoSettingsLink(repo, 'secrets')}>
             Secrets
-          </a>
+          </Link>
           .
         </p>
       </div>

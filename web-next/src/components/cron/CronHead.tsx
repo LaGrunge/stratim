@@ -208,38 +208,6 @@ export function Meanwhile({ met, onTake }: { met: readonly Met[]; onTake: (key: 
   );
 }
 
-/** The page is to be left with something unsaved. */
-export function Leaving({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
-  const stay = useRef<HTMLButtonElement>(null);
-  useSecondClick();
-  useEffect(() => stay.current?.focus(), []);
-  return (
-    <div
-      className="top"
-      role="group"
-      aria-label="Leave without saving?"
-      data-testid="cron-leaving"
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        onStay();
-      }}
-    >
-      <div>
-        <b>Leave without saving?</b> What you changed here is lost.
-      </div>
-      <div className="acts">
-        <button type="button" className="btn" ref={stay} onClick={onStay}>
-          Stay
-        </button>
-        <button type="button" className="btn bad" onClick={onLeave}>
-          Leave
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /** Nothing of the cron is wrong: it can be set up, and starts once this is repaired. */
 export function RepoProblem({ repo, problem, off }: { repo: string; problem: CronProblem; off: boolean }) {
   return (
