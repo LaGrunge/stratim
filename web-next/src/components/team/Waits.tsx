@@ -18,7 +18,7 @@
 import { useMemo, useState, type FocusEvent } from 'react';
 import { count } from '../../lib/format';
 import { useLayout } from '../../lib/layout';
-import { oldest, type Person } from '../../lib/model/team';
+import { ageWords, oldest, type Person } from '../../lib/model/team';
 import { keepPlaces, keepRows } from '../../lib/model/places';
 import { whatOf } from '../../lib/model/teamRows';
 import { ADMIN, rowsOf, threadsOf, unasked, waiting, type Thread } from '../../lib/model/waits';
@@ -38,20 +38,10 @@ import {
 } from './parts';
 import './Waits.css';
 
-/** A long time in words, for a screen reader. */
-function told(since: string | undefined, now: number): string {
-  const m = Math.max(1, Math.round((now - Date.parse(since ?? '')) / 60_000)) || 1;
-  return m < 60
-    ? count(m, 'minute')
-    : m < 1440
-      ? count(Math.floor(m / 60), 'hour')
-      : count(Math.floor(m / 1440), 'day');
-}
-
 export function Waits(v: ViewProps) {
-  const { now, after } = useTold();
+  const { now } = useTold();
   const { people, found } = v;
-  const all = useMemo(() => threadsOf(people, now, after), [people, now, after]);
+  const all = useMemo(() => threadsOf(people, now), [people, now]);
   // of who is searched for, both whom they wait for and who waits for them
   const threads = useMemo(() => all.filter((t) => found(t.from.key) || found(t.to)), [all, found]);
   const lost = people.filter((p) => found(p.key) && p.waits.some((w) => w.kind === 'unread')).map((p) => p.key);
@@ -90,7 +80,7 @@ function useWords() {
   return (t: Thread, to: string) => {
     const from = name(t.from.login);
     const on = [...new Set(t.waits.map((w) => '#' + w.p.number))].join(', ');
-    return `${from} ${from === 'you' ? 'wait' : 'waits'} for ${to}: ${whatOf(t.waits)} ${on}, ${told(t.since, now)}.`;
+    return `${from} ${from === 'you' ? 'wait' : 'waits'} for ${to}: ${whatOf(t.waits)} ${on}, ${ageWords(t.since, now)}.`;
   };
 }
 
@@ -148,11 +138,11 @@ function ThreadMap(v: WithThreads) {
             const p = by.get(k);
             const mine = threads.filter((t) => t.from.key === k);
             const unread = p?.waits.filter((w) => w.kind === 'unread').length ?? 0;
-            const o = mine.length ? oldest(mine, (t) => t.long) : undefined;
+            const o = mine.length ? oldest(mine, (t) => !!t.mark) : undefined;
             const pulls = new Set(mine.flatMap((t) => t.waits.map((w) => w.p))).size;
             return (
               <button key={k} {...card(k, ' l' + cls(k))} style={at(row)} {...on(k)}>
-                {o && <Age since={o.since} long={o.long} />}
+                {o && <Age since={o.since} mark={o.mark} />}
                 <span className="w">
                   {o
                     ? count(pulls, 'PR') + (unread ? `, ${unread} not read` : '')
@@ -177,7 +167,7 @@ function ThreadMap(v: WithThreads) {
                 <path
                   key={t.from.key + '>' + t.to}
                   d={`M0 ${a}H4C54 ${a} 46 ${b} 96 ${b}H100`}
-                  className={(t.long ? 'long' : '') + (touch(t) ? ' mine' : '')}
+                  className={(t.mark && 'long') + (touch(t) ? ' mine' : '')}
                 />
               );
             })}
@@ -192,7 +182,7 @@ function ThreadMap(v: WithThreads) {
                 style={{ top: `${(mid(out ? (rows.get(t.to) ?? 0) : left.indexOf(t.from.key)) / height) * 100}%` }}
               >
                 {whatOf(t.waits)}
-                <Age since={t.since} long={t.long} />
+                <Age since={t.since} mark={t.mark} />
               </span>
             );
           })}
@@ -290,14 +280,14 @@ function List(v: WithThreads) {
               )}
               <ul>
                 {mine.map((t) => (
-                  <li key={t.from.key} className={t.long ? 'long' : undefined}>
+                  <li key={t.from.key} className={t.mark ? 'long' : undefined}>
                     <button {...card(t.from.key, ' f')}>
                       <Face login={t.from.login} size={22} />
                       <span className="who">
                         <span className="nm">{name(t.from.login)}</span>
                       </span>
                       <span className="w">{whatOf(t.waits)}</span>
-                      <Age since={t.since} long={t.long} />
+                      <Age since={t.since} mark={t.mark} />
                       <span className="vh">{words(t, nameOf(k, by, name))}</span>
                     </button>
                   </li>
@@ -344,9 +334,9 @@ function Own(v: WithThreads) {
   if (!shown.length && !bots.length && !nobody.length) return null;
   const pulls = (key: string, title: string, all: ViewProps['bots']) => {
     if (!all.length) return null;
-    const { m, long } = oldest(
+    const { m, mark } = oldest(
       all.map((p) => late.pull(p)).map((x) => ({ ...x, since: x.m.since })),
-      (x) => x.long,
+      (x) => !!x.mark,
     );
     return (
       <button {...card(key)}>
@@ -356,7 +346,7 @@ function Own(v: WithThreads) {
         </span>
         <span className="mvs">
           <span className="mv i2">
-            {count(all.length, 'PR')} <Age since={m.since} long={long} />
+            {count(all.length, 'PR')} <Age since={m.since} mark={mark} />
           </span>
         </span>
       </button>

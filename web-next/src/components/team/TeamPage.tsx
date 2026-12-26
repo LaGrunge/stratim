@@ -98,8 +98,7 @@ export function TeamPage() {
 
   const team = useMemo(() => list && teamOf(list.items, peopleQ.data, me), [list, peopleQ.data, me]);
   const now = useClock(30_000);
-  const after = list?.reviewers_silent_after_s;
-  const long = useMemo(() => longWaits(list?.items ?? [], now, after), [list, now, after]);
+  const long = useMemo(() => longWaits(list?.items ?? [], now), [list, now]);
   const ready = !!list && (!!me || !whoQ.isPending) && styled;
   // of repositories that are not read, how many there are is not known
   const told = ready && (isWhole(list) || list.items.length > 0);
@@ -383,11 +382,7 @@ function Body({
     Escape: () => (open === undefined ? select('') : fold()),
   });
 
-  const after = list.reviewers_silent_after_s;
-  const context = useMemo<Told>(
-    () => ({ me, now, after, person: (login) => by.get(personKey(login)) }),
-    [by, me, now, after],
-  );
+  const context = useMemo<Told>(() => ({ me, now, person: (login) => by.get(personKey(login)) }), [by, me, now]);
   const unread = team.unread === team.total;
   const props = {
     people,

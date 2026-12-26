@@ -22,7 +22,7 @@ import { idOf } from '../../lib/model/teamRows';
 import { pullLink } from '../../lib/links';
 import { openRow, PullTitle } from '../PullTitle';
 import { RepoTag } from '../RepoTag';
-import { Age, Names, useHeld, useLast } from './parts';
+import { Age, Names, useHeld, useLast, useLate } from './parts';
 
 const WHO: Record<string, string> = {
   admin: 'an admin of the repository can approve it',
@@ -58,11 +58,12 @@ export function Longest({ waits, held, shown }: { waits: readonly LongWait[]; he
 
 function Long({ w, gone }: { w: LongWait; gone: boolean }) {
   const { p, who } = w;
+  const late = useLate();
   const at = useId();
   return (
     <div role="listitem" className={'lc' + (gone ? ' gone' : '')} onClick={openRow}>
       <span className="h" id={at + 'h'}>
-        {gone ? <span className="age">moved</span> : <Age since={w.since} long />}
+        {gone ? <span className="age">moved</span> : <Age since={w.since} mark={late.of(w)} />}
         <span className={'vb mv-' + w.tone}>
           <i className="sq" />
           {w.verb}

@@ -51,6 +51,7 @@ const PARTS: Record<string, RegExp> = {
   'Panel.css': /^panel$/,
   'Report.css': /^rp-/,
   'Segments.css': /^segs$/,
+  'Waited.css': /^age$/,
   'charts/charts.css': /^(dc|spk)(-|$)/,
   'filters/filters.css': /^(filter-bar|find|fl|fb-.+)$/,
   'shell/JumpTo.css': /^jump(-|$)/,

@@ -286,7 +286,13 @@ it('names the forge of repositories by their own pull requests only', () => {
 });
 
 it('asks for a repository by itself when it is not of the scope', () => {
-  const list = { items: PULLS, counts: {} as never, event_id: 1, errors: [{ repo: 'o/slow', code: 'warming' }] };
+  const list = {
+    items: PULLS,
+    counts: {} as never,
+    moves: 0,
+    event_id: 1,
+    errors: [{ repo: 'o/slow', code: 'warming' }],
+  };
   expect(isOutside(undefined, ['o/a'], undefined)).toBe(false);
   expect(isOutside('o/a', ['o/a'], undefined)).toBe(false);
   expect(isOutside('o/b', ['o/a'], undefined)).toBe(true);

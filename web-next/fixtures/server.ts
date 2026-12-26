@@ -123,7 +123,7 @@ import { setGroups, type GroupsMode } from './groups.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { canceledBy, CONFIG_ERROR, CONFIG_WARNING, configOf } from './config.ts';
 import { cronHeads, cronsApi, cronsV2, setCrons, type CronsMode } from './crons.ts';
-import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
+import { headList, repoStates, setHeads, withMoves, type HeadsMode } from './heads.ts';
 import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { outputFile, outputPage, outputsPage, outputText } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
@@ -1353,7 +1353,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
         req,
         res,
         200,
-        cronHeads(headList([...pipelines.values()], scope, REPOS, view, now, nextId - 1), scope, now),
+        withMoves(cronHeads(headList([...pipelines.values()], scope, REPOS, view, now, nextId - 1), scope, now)),
       );
     if (path === '/api/v2/repos/state') {
       const all = [...pipelines.values()];

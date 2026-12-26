@@ -14,9 +14,18 @@
 
 // The default branches and the crons of the fixture: from its pipelines, or,
 // after POST /__fixture/heads?mode=, each state a row of Main may be in.
-import type { HeadBreak, HeadView, PipelineSummary, PullView, RepoState, RunCell, Step } from '../src/lib/api/types.ts';
+import type {
+  HeadBreak,
+  HeadList,
+  HeadView,
+  PipelineSummary,
+  PullView,
+  RepoState,
+  RunCell,
+  Step,
+} from '../src/lib/api/types.ts';
 import { REPO } from './data.ts';
-import { STR_REPO } from './history.ts';
+import { ME, STR_REPO } from './history.ts';
 import { DEFAULT_BRANCHES, FAILED, iso, seconds, time, type View } from './pulls.ts';
 
 /** What the heads tell: how each row stands is told by its name. */
@@ -157,6 +166,12 @@ export function headList(
   );
   return { items: headsMode === 'whole' ? items : inMode(items, headsMode, now), event_id: eventId };
 }
+
+/** With how many are the user's to repair. */
+export const withMoves = (list: Omit<HeadList, 'moves'>): HeadList => ({
+  ...list,
+  moves: list.items.filter((h) => h.break?.owner === ME).length,
+});
 
 /** GET /api/v2/repos/state, of the heads and the pull requests of the fixture. */
 export function repoStates(heads: HeadView[], pulls: PullView[]): { items: RepoState[] } {

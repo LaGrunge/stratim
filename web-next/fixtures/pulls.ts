@@ -30,7 +30,7 @@ import type {
 } from '../src/lib/api/types.ts';
 import { REPO, ticketsOf } from './data.ts';
 import { STR_REPO } from './history.ts';
-import { withTurn } from './team.ts';
+import { movesIn, withTurn } from './team.ts';
 
 /** What the forge says of an open pull request; the rest comes from its newest pipeline. */
 interface ForgePull {
@@ -357,7 +357,7 @@ export function pullList(
   const items = every
     .filter((p) => (!author || p.author === author) && (!numbers.length || numbers.includes(p.number)))
     .sort((a, b) => ORDER.indexOf(a.bucket) - ORDER.indexOf(b.bucket) || time(a.since) - time(b.since));
-  return { items, counts, event_id: eventId };
+  return { items, counts, moves: movesIn(every), event_id: eventId };
 }
 
 export function seconds(from: string | undefined, to: string | undefined): number | undefined {

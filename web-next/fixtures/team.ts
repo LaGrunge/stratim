@@ -83,6 +83,13 @@ export function withTurn(p: PullView): PullView {
   return { ...q, ...turn(q, group, p.since) };
 }
 
+/** In how many the user owes a review or has the move, as the server counts them (server/pulls/moves.go). */
+export const movesIn = (pulls: readonly PullView[]): number =>
+  pulls.filter(
+    (p) =>
+      p.reviewers?.some((r) => r.task && r.login === ME) || (p.mover_role !== 'main_owner' && p.movers?.includes(ME)),
+  ).length;
+
 /** Who takes part in the pull requests of the other fixtures. */
 const PEOPLE = ['anna', 'denis', 'drrtuy', 'kchen', ME, 'roman', 'rsergeev', 'susil'];
 
@@ -647,6 +654,7 @@ export function teamPulls(
   return {
     items: every.filter((p) => (!author || p.author === author) && (!numbers.length || numbers.includes(p.number))),
     counts,
+    moves: movesIn(every),
     event_id: eventId,
     reviewers_silent_after_s: 2 * 86_400,
   };

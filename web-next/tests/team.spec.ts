@@ -74,7 +74,7 @@ test.beforeEach(async ({ page }) => {
 
 test('the user first, the others by name, with both sides of their waits', async ({ page }) => {
   await open(page);
-  await expect(page.locator('.phd p')).toHaveText('14 people · 20 open PRs · 7 long waits');
+  await expect(page.locator('.phd p')).toHaveText('14 people · 20 open PRs · 5 long waits');
   const all = await order(page, '.team .it');
   expect(all[0]).toBe('lagrunge');
   expect(all.slice(-2)).toEqual(['*bots', '*nobody']);
@@ -87,8 +87,8 @@ test('the user first, the others by name, with both sides of their waits', async
   // the longest first, two of a team are asked for one
   await expect(page.locator('.lc').first()).toContainText('#5102');
   await expect(page.locator('.lc')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Show all 7' }).click();
-  await expect(page.locator('.lc')).toHaveCount(7);
+  await page.getByRole('button', { name: 'Show all 5' }).click();
+  await expect(page.locator('.lc')).toHaveCount(5);
   await expect(page.locator('.free')).toContainText('Nothing open');
   await expect(page.locator('.free .nmi')).toHaveCount(3);
 });
@@ -136,6 +136,11 @@ test('one that waits for reviews and for its base tells who is to do which', asy
   await long.getByRole('button', { name: /^Show all/ }).click();
   await expect(long).toContainText('#5120');
   await expect(long).not.toContainText('#5155');
+  // the longer the more: framed from three days, filled from seven
+  const age = long.locator('.lc', { hasText: '#5120' }).getByRole('img', { name: /^waits 40 days, since \d+ \w{3}$/ });
+  await expect(age).toHaveText('40d');
+  await expect(age).toHaveClass('age over');
+  await expect(long.locator('.lc', { hasText: '#5102' }).locator('.age')).toHaveClass('age long');
 });
 
 test('the view is kept in the address, and the one chosen last on the device', async ({ page }) => {
@@ -161,7 +166,7 @@ test('a thread from each who waits to each who can move it', async ({ page }) =>
   const waiting = await order(page, '.map .nd.l');
   expect(waiting).toEqual(['astrid-vale', 'dagny', 'ines-corte', 'jonas-wilde', 'kavya-rn', 'yuki-arai']);
   await expect(page.locator('.map path')).toHaveCount(8);
-  await expect(page.locator('.map path.long')).toHaveCount(4);
+  await expect(page.locator('.map path.long')).toHaveCount(3);
   expect(await astray(page)).toBe(0);
   await person(page, 'dagny').first().hover();
   await expect(page.locator('.map path.mine')).toHaveCount(2);
@@ -412,7 +417,7 @@ test('people that cannot be read do not take the page with them', async ({ page 
   );
   await open(page);
   await expect(page.getByText('Who else is on the team could not be read.')).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('.phd p')).toHaveText('20 open PRs · 7 long waits');
+  await expect(page.locator('.phd p')).toHaveText('20 open PRs · 5 long waits');
   await page.unroute(/\/api\/v2\/people/);
   await page.locator('.note').getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.phd p')).toContainText('14 people');
@@ -486,6 +491,10 @@ for (const theme of ['graphite', 'espresso', 'porcelain', 'linen'])
     ]);
     await open(page, '/team?view=waits');
     await check(['.mv', '.nd .w', '.mh h2 span', '.own h2 span', '.age']);
+    await team(page, 'mode=edge');
+    await open(page);
+    await check(['.age.long', '.age.over']);
+    await open(page, '/team?view=waits');
     // a thread is no text: 3 to 1
     const thread = page.locator('.map path.long').first();
     await thread.evaluate((e) => ((e as SVGElement).style.color = getComputedStyle(e).stroke));
