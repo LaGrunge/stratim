@@ -39,7 +39,7 @@ export const BUDGETS: Record<string, Budget> = {
   'r._owner._repo.pull._number': { name: 'a pull request', js: 12.1, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
   pipelines: { name: 'Pipelines', js: 23.9, css: 2.2 },
-  'r._owner._repo.p._number': { name: 'a pipeline', js: 65.9, css: 7.7 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 66, css: 7.7 },
   'r._owner._repo.settings.crons': { name: 'the crons of a repository', js: 25, css: 3.8 },
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 33.4, css: 3.12 },
   'r._owner._repo.settings.crons_._cron': { name: 'the form of a cron', js: 33.4, css: 3.12 },

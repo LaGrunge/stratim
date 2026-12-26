@@ -37,7 +37,7 @@ import { filesText, isKept, totals, type PipelineOutputs } from '../../lib/model
 import { clock, spanSeconds } from '../../lib/model/words';
 import { useLayout } from '../../lib/layout';
 import { beforeText, creditedOf } from '../../lib/model/credited';
-import { afterOf } from '../../lib/model/after';
+import { afterOf, BESIDE } from '../../lib/model/after';
 import { Glyph, Icon } from '../glyphs';
 import './Navigator.css';
 
@@ -424,6 +424,11 @@ const StepNode = memo(function StepNode({
         {step.name}
         {step.ran_in && step.ignored && <span className="i3"> · failed, ignored</span>}
       </span>
+      {step.background && (
+        <span className="aft" title={BESIDE}>
+          background
+        </span>
+      )}
       {after?.runs && (
         <span className="aft">
           <code>after:</code> running

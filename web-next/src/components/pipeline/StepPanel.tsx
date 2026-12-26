@@ -33,7 +33,7 @@ import { groupsOf, isFinal, logQ, readLog } from '../../lib/api/logs';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
 import { stepKind, stepSeconds, waitsWhy, type AttentionGroup } from '../../lib/model/pipeline';
 import { human, num, spanSeconds, statusWord } from '../../lib/model/words';
-import { afterOf } from '../../lib/model/after';
+import { afterOf, BESIDE } from '../../lib/model/after';
 import { removedBefore, removedLog } from '../../lib/model/removedLog';
 import { kindOf, TERMINAL, type Kind } from '../../lib/model/kind';
 import { formatLines, parseLines, type LineRange } from '../../lib/model/pipelineSearch';
@@ -1039,6 +1039,7 @@ function Details({ step, kind, cause, now }: { step: Step; kind: Kind; cause?: C
     ['Workflow', step.workflow],
     ['Status', statusWord(step.status, kind) + (step.ignored ? ' (its failure is ignored)' : '')],
   ];
+  if (step.background) rows.push(['In the background', BESIDE]);
   if (step.exit_code !== undefined) rows.push(['Exit code', <span className="mono">{step.exit_code}</span>]);
   const after = afterOf(step);
   if (after)

@@ -137,6 +137,10 @@ test('what can be done is at the thumb, in one line, and nothing of the page is 
   await expect(more.getByRole('menuitem').first()).toHaveText('Run again…');
   await expect(more.getByRole('menuitem', { name: /^Pull request #3312/ })).toBeVisible();
   await expect(more.getByRole('menuitem', { name: /^Commit/ })).toHaveAttribute('href', /\/commit\//);
+  await expect(more.getByRole('menuitem', { name: /^Repository on GitHub/ })).toHaveAttribute(
+    'href',
+    /^https:\/\/github\.com\/[^/]+\/[^/]+$/,
+  );
 });
 
 test('the question before a cancel is in the bar, with who waits, and both answers are in reach', async ({ page }) => {

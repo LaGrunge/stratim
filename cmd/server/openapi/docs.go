@@ -18826,6 +18826,10 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "background": {
+                    "description": "Background marks a service or a detached step: it runs beside the others,\nand is stopped once they ended.",
+                    "type": "boolean"
+                },
                 "cause": {
                     "description": "Cause is the first cause found in the log of a step that failed, once\nthe server found it in the background: none before, nor for a step\nit found none of, nor in the result of a wait, which is small.\n/api/v2/steps/{id}/explain tells all, with the lines of the log.",
                     "allOf": [

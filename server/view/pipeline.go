@@ -230,7 +230,10 @@ type StepView struct {
 	// ExitCode is set once a step that started ended.
 	ExitCode *int `json:"exit_code,omitempty"`
 	// Ignored marks a failed step whose failure does not fail its workflow.
-	Ignored    bool   `json:"ignored,omitempty"`
+	Ignored bool `json:"ignored,omitempty"`
+	// Background marks a service or a detached step: it runs beside the others,
+	// and is stopped once they ended.
+	Background bool   `json:"background,omitempty"`
 	StartedAt  string `json:"started_at,omitempty"`
 	FinishedAt string `json:"finished_at,omitempty"`
 	// DurationS is how long it ran, once it ended.
@@ -753,8 +756,9 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 	v := StepView{
 		ID: s.ID, PID: s.PID, Name: s.Name, WorkflowID: w.ID, Workflow: w.Name, Status: string(s.State),
-		Ignored:   summary.Failed(s.State) && s.Failure == model.FailureIgnore,
-		StartedAt: TimeAt(s.Started), FinishedAt: TimeAt(s.Finished), Error: cut(s.Error),
+		Ignored:    summary.Failed(s.State) && s.Failure == model.FailureIgnore,
+		Background: s.Daemon(),
+		StartedAt:  TimeAt(s.Started), FinishedAt: TimeAt(s.Finished), Error: cut(s.Error),
 		Cause: causes.of(s),
 	}
 	if s.State.IsDone() && s.Started > 0 {
