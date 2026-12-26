@@ -161,4 +161,19 @@
       display: none;
     }
   }
+  /* a phone: how often, without its bar */
+  @container (max-width: 500px) {
+    .fk .rk .r {
+      grid-template-columns: minmax(0, 1fr) 118px 28px;
+      column-gap: 10px;
+      padding-inline: 16px;
+    }
+    .fk .rk .rate {
+      grid-template-columns: 22px 1fr;
+      gap: 8px;
+    }
+    .fk .rk .mt {
+      display: none;
+    }
+  }
 }

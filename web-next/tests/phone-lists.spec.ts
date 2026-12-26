@@ -370,3 +370,24 @@ test.describe('a tablet', () => {
     expect(cut).toBe(0);
   });
 });
+
+for (const size of [...PHONES, { width: 520, height: 844 }])
+  test(`Flakes: nothing is cut at the edge of a card in a window of ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/flakes');
+    await page.locator('.fk .rk button.r').first().waitFor();
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll('.fk .card :is(.rate *, .num, text)')]
+        .filter((e) => e.getClientRects().length)
+        .filter((e) => e.getBoundingClientRect().right > e.closest('.card')!.getBoundingClientRect().right - 8)
+        .map((e) => e.textContent),
+    );
+    expect(cut).toEqual([]);
+  });
+
+test('the glass of a search is beside its words, in Crons too', async ({ page }) => {
+  await page.goto('/r/mariadb-corporation/mariadb-columnstore-engine/settings/crons');
+  const find = page.locator('.crons .find');
+  const [glass, words] = [await find.locator('svg').boundingBox(), await find.locator('input').boundingBox()];
+  expect(words!.x).toBeGreaterThan(glass!.x + glass!.width);
+});
