@@ -40,7 +40,7 @@
     },
     {
       "matchManagers": ["npm"],
-      "matchFileNames": ["web/package.json"],
+      "matchFileNames": ["web-next/package.json"],
       "addLabels": ["ui"]
     },
     {
@@ -49,10 +49,10 @@
       "addLabels": ["documentation"]
     },
     {
-      "groupName": "web npm deps non-major",
+      "groupName": "web-next npm deps non-major",
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch"],
-      "matchFileNames": ["web/package.json"]
+      "matchFileNames": ["web-next/package.json"]
     },
     {
       "groupName": "docs npm deps non-major",

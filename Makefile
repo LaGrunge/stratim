@@ -130,7 +130,7 @@ clean: ## Clean build artifacts
 
 .PHONY: clean-all
 clean-all: clean ## Clean all artifacts
-	rm -rf ${DIST_DIR} web/dist docs/build docs/node_modules web/node_modules web-next/dist web-next/node_modules
+	rm -rf ${DIST_DIR} docs/build docs/node_modules web-next/dist web-next/node_modules
 	# delete generated
 	rm -rf docs/docs/40-cli/90-reference.md docs/openapi.json
 
@@ -181,7 +181,7 @@ install-protoc-gen-go:
 install-tools: install-golangci-lint install-gofumpt install-addlicense install-mockery install-protoc-gen-go ## Install development tools
 
 ui-dependencies: ## Install UI dependencies
-	(cd web/; pnpm install --frozen-lockfile)
+	(cd web-next/; pnpm install --frozen-lockfile)
 
 ##@ Test
 
@@ -197,7 +197,8 @@ lint: ## Lint code
 	go vet -tags 'test perf' $(PERF_PACKAGES)
 
 lint-ui: ui-dependencies ## Lint UI code
-	(cd web/; pnpm lint --quiet)
+	(cd web-next/; pnpm run format:check)
+	(cd web-next/; pnpm run typecheck)
 
 # What the tests cover, a file of each target. CI reports all of the directory.
 COVERAGE_DIR ?= coverage
@@ -223,11 +224,8 @@ test-server-datastore-coverage: | $(COVERAGE_DIR) ## Test server datastore with 
 	# -p 1: the packages share one database, and the migration tests recreate it
 	go test -p 1 -race -cover -coverpkg=./... -coverprofile $(COVERAGE_DIR)/datastore.out -timeout 300s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/server/store/...
 
-test-ui: ui-dependencies ## Test UI code
-	(cd web/; pnpm run lint)
-	(cd web/; pnpm run format:check)
-	(cd web/; pnpm run typecheck)
-	(cd web/; pnpm run test)
+test-ui: lint-ui ## Test UI code
+	(cd web-next/; pnpm run test)
 
 test-lib: | $(COVERAGE_DIR) ## Test lib code
 	go test -race -cover -coverpkg=./... -coverprofile $(COVERAGE_DIR)/lib.out -timeout 60s -tags 'test $(TAGS)' $(shell go list ./... | grep -v '/cmd\|/agent\|/cli\|/server\|/autoscaler\|/plugins\|/e2e')
@@ -268,8 +266,7 @@ fuzz: ## Run all fuzz targets for FUZZ_TIME (default 30s) each
 
 ##@ Build
 
-build-ui: ## Build UI: the old one, served under /legacy/, and web-next, at the root
-	(cd web/; pnpm install --frozen-lockfile; pnpm build)
+build-ui: ## Build UI
 	(cd web-next/; pnpm install --frozen-lockfile; pnpm build)
 
 build-server: build-ui generate-openapi ## Build server

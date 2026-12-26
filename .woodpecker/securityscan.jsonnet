@@ -9,9 +9,9 @@ local scan(settings) = { depends_on: [], image: ci.images.trivy, settings: { ser
   when: [s.when.event(['pull_request']), s.when.push(['${CI_REPO_DEFAULT_BRANCH}'])],
 
   steps: [
-    scan({ 'skip-dirs': 'web/,docs/' }) { name: 'backend' },
+    scan({ 'skip-dirs': 'web-next/,docs/' }) { name: 'backend' },
     scan({ 'skip-dirs': 'node_modules/,plugins/woodpecker-plugins/node_modules/', dir: 'docs/' }) { name: 'docs' },
-    scan({ 'skip-dirs': 'node_modules/', dir: 'web/' }) { name: 'web' },
+    scan({ 'skip-dirs': 'node_modules/', dir: 'web-next/' }) { name: 'web' },
   ],
 
   services: [{

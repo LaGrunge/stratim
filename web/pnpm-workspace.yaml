@@ -1,9 +1,0 @@
-allowBuilds:
-  esbuild: false
-
-minimumReleaseAge: 1440
-minimumReleaseAgeStrict: true
-
-overrides:
-  # CVE-2026-133245
-  parse5: '^8.1.1'

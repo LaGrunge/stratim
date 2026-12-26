@@ -14,10 +14,9 @@
 
 //go:build !external_web
 
-// Package webnext holds the build of the new UI, web-next/dist, which the
-// server serves at {root}/ (the old UI is at {root}/legacy/). Its
-// dist/.gitkeep is committed, so that it compiles before pnpm build; without
-// dist/index.html the server answers {root}/ with 404.
+// Package webnext holds the build of the web UI, web-next/dist, which the
+// server serves at {root}/. Its dist/.gitkeep is committed, so that it
+// compiles before pnpm build; without dist/index.html the server has no pages.
 package webnext
 
 import (

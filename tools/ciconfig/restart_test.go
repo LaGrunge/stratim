@@ -86,7 +86,7 @@ func TestPrepareArchive(t *testing.T) {
 		require.NoError(t, err)
 		return data
 	}
-	files := strings.Fields("vendor/a/a.go vendor/b/b.go vendor/modules.txt web/dist/index.html web-next/dist/index.html")
-	reversed := strings.Fields("web-next/dist/index.html web/dist/index.html vendor/modules.txt vendor/b/b.go vendor/a/a.go")
+	files := strings.Fields("vendor/a/a.go vendor/b/b.go vendor/modules.txt web-next/dist/index.html")
+	reversed := strings.Fields("web-next/dist/index.html vendor/modules.txt vendor/b/b.go vendor/a/a.go")
 	assert.Equal(t, archive(files, time.Unix(1, 0)), archive(reversed, time.Now()))
 }

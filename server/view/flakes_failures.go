@@ -156,13 +156,10 @@ func (s *Service) flakeRunRef(repo *model.Repo, stepID, pipelineID, number int64
 	if ref.Deleted {
 		return ref
 	}
-	l := repoLinks{host: s.Host, old: s.OldUI != nil && s.OldUI()} // its links to the forge are not told
-	ref.URL = pipelineURL(l, repo, number)
-	if !l.old {
-		ref.URL += fmt.Sprintf("?step=%d", stepID)
-		if line > 0 {
-			ref.URL += fmt.Sprintf("&L=%d", line)
-		}
+	// its links to the forge are not told
+	ref.URL = pipelineURL(repoLinks{host: s.Host}, repo, number) + fmt.Sprintf("?step=%d", stepID)
+	if line > 0 {
+		ref.URL += fmt.Sprintf("&L=%d", line)
 	}
 	return ref
 }

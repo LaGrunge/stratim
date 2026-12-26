@@ -990,15 +990,6 @@ The maximum time in minutes you can set in the repo settings before a pipeline t
 
 ---
 
-### MAX_PIPELINE_LOG_LINE_COUNT
-
-- Name: `WOODPECKER_MAX_PIPELINE_LOG_LINE_COUNT`
-- Default: `5000`
-
-Maximum number of lines to show in a pipeline log.
-
----
-
 ### WEBHOOK_RECONCILE_INTERVAL
 
 - Name: `WOODPECKER_WEBHOOK_RECONCILE_INTERVAL`
@@ -1397,15 +1388,6 @@ The most commit statuses sent again on start, see [`FORGE_STATUS_RESEND_SINCE`](
 - Default: true
 
 Enable the Swagger UI for API documentation.
-
----
-
-### DISABLE_VERSION_CHECK
-
-- Name: `WOODPECKER_DISABLE_VERSION_CHECK`
-- Default: false
-
-Disable version check in admin web UI.
 
 ---
 

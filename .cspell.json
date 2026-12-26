@@ -408,8 +408,6 @@
     "Makefile",
     "package.json",
     "server/store/datastore/migration/**/*",
-    "web/components.d.ts",
-    "web/src/assets/locales/**/*",
     // generated
     "**/mocks/**",
     "**/node_modules/**/*",

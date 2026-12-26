@@ -112,9 +112,7 @@ var Config = struct {
 		DisableUserRegisteredAgentRegistration bool
 	}
 	WebUI struct {
-		EnableSwagger           bool
-		SkipVersionCheck        bool
-		MaxPipelineLogLineCount uint
+		EnableSwagger bool
 	}
 	Prometheus struct {
 		AuthToken string

@@ -22,7 +22,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/common"
-	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
@@ -123,14 +122,6 @@ func TestGetPipelineStatusURL(t *testing.T) {
 			assert.Equal(t, tt.want, common.GetPipelineStatusURL(repo, pipeline, tt.workflow))
 		})
 	}
-
-	t.Run("the new UI is not served", func(t *testing.T) {
-		links.SetNextServed(false)
-		defer links.SetNextServed(true)
-		server.Config.Server.Host = "https://ci.example.com"
-		assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42/3", common.GetPipelineStatusURL(repo, pipeline, wf))
-		assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42", common.GetPipelineStatusURL(repo, pipeline, nil))
-	})
 }
 
 func TestUserToken(t *testing.T) {

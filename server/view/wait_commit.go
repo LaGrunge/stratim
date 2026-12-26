@@ -539,7 +539,7 @@ func (cw *commitWaiter) stopping(snapshots []*model.Pipeline) (*CommitWaitOutcom
 		return nil, Errorf(Stopping, "the server stops")
 	}
 	// without the links of the forge: finding the forge may read the store
-	l := repoLinks{host: cw.s.Host, old: cw.s.OldUI != nil && cw.s.OldUI()}
+	l := repoLinks{host: cw.s.Host}
 	result := cw.result(snapshots, events.Outcome{Reason: WaitStopping}, nil, func(w *waiter, p *model.Pipeline, o events.Outcome) *WaitResult {
 		typical, _ := cw.s.Durations.Cached(cw.repo, p)
 		return w.result(p, o, typical, l)

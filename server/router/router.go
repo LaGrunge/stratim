@@ -33,7 +33,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/header"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/token"
-	"go.woodpecker-ci.org/woodpecker/v3/server/web"
 )
 
 // Load loads the router.
@@ -82,8 +81,6 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 
 	base := e.Group(server.Config.Server.RootPath)
 	{
-		login.Handle(base, http.MethodGet, "/web-config.js", web.Config)
-
 		login.Handle(base, http.MethodGet, "/logout", api.GetLogout)
 		login.Handle(base, http.MethodGet, "/authorize", api.HandleAuth)
 		login.Handle(base, http.MethodPost, "/authorize", api.HandleAuth)

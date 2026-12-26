@@ -25,7 +25,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/debug"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
-	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -302,7 +301,6 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			ForgeOf:   forgeOf,
 			Host:      server.Config.Server.Host,
 			Board:     server.Config.Services.Board,
-			OldUI:     func() bool { return !links.NextServed() },
 			Memberships: func(user *model.User, org string) (*model.OrgPerm, time.Time, bool) {
 				return server.Config.Services.Membership.Known(user, org)
 			},

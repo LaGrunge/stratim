@@ -238,9 +238,6 @@ func TestWithoutTheForge(t *testing.T) {
 		assert.Contains(t, out.Header().Get("Set-Cookie"), "user_sess=deleted;", name)
 		// it goes on to where a wrong forge is told
 		assert.Equal(t, http.StatusSeeOther, env.do(http.MethodGet, "/authorize?forge_id=x", who).Code, name)
-		config := env.do(http.MethodGet, "/web-config.js", who)
-		assert.Equal(t, http.StatusOK, config.Code, name)
-		assert.Contains(t, config.Body.String(), "WOODPECKER_USER = null", name)
 		assert.JSONEq(t, fmt.Sprintf(`[{"id":%d,"type":"gitea","url":"https://git.example.com"}]`, model.ForgeOfEnv),
 			env.do(http.MethodGet, "/api/forges", who).Body.String(), name)
 		assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, "/login", who).Code, "%s: the page is no route", name)

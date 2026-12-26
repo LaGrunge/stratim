@@ -67,7 +67,7 @@ linters:
             - pkg: go.woodpecker-ci.org/woodpecker/v3/cmd/cli
             - pkg: go.woodpecker-ci.org/woodpecker/v3/cmd/server
             - pkg: go.woodpecker-ci.org/woodpecker/v3/server
-            - pkg: go.woodpecker-ci.org/woodpecker/v3/web
+            - pkg: go.woodpecker-ci.org/woodpecker/v3/web-next
             - pkg: go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker
         cli:
           list-mode: lax
@@ -82,7 +82,7 @@ linters:
             - pkg: go.woodpecker-ci.org/woodpecker/v3/cmd/server
             - pkg: go.woodpecker-ci.org/woodpecker/v3/rpc
             - pkg: go.woodpecker-ci.org/woodpecker/v3/server
-            - pkg: go.woodpecker-ci.org/woodpecker/v3/web
+            - pkg: go.woodpecker-ci.org/woodpecker/v3/web-next
         pipeline:
           list-mode: lax
           files:
@@ -98,7 +98,7 @@ linters:
             - pkg: go.woodpecker-ci.org/woodpecker/v3/cmd
             - pkg: go.woodpecker-ci.org/woodpecker/v3/rpc
             - pkg: go.woodpecker-ci.org/woodpecker/v3/server
-            - pkg: go.woodpecker-ci.org/woodpecker/v3/web
+            - pkg: go.woodpecker-ci.org/woodpecker/v3/web-next
         server:
           list-mode: lax
           files:
@@ -106,8 +106,7 @@ linters:
             - '**/cmd/server/**/*.go'
             - '**/server/*.go'
             - '**/server/**/*.go'
-            - '**/web/*.go'
-            - '**/web/**/*.go'
+            - '**/web-next/*.go'
             # autoscaler/server is a client of the server API, not the server
             - '!**/autoscaler/**'
           deny:
@@ -131,7 +130,7 @@ linters:
             - pkg: go.woodpecker-ci.org/woodpecker/v3/cli
             - pkg: go.woodpecker-ci.org/woodpecker/v3/cmd
             - pkg: go.woodpecker-ci.org/woodpecker/v3/server
-            - pkg: go.woodpecker-ci.org/woodpecker/v3/web
+            - pkg: go.woodpecker-ci.org/woodpecker/v3/web-next
         shared:
           list-mode: lax
           files:
@@ -146,7 +145,7 @@ linters:
             - pkg: go.woodpecker-ci.org/woodpecker/v3/pipeline
             - pkg: go.woodpecker-ci.org/woodpecker/v3/rpc
             - pkg: go.woodpecker-ci.org/woodpecker/v3/server
-            - pkg: go.woodpecker-ci.org/woodpecker/v3/web
+            - pkg: go.woodpecker-ci.org/woodpecker/v3/web-next
         woodpecker-go:
           list-mode: lax
           files:
@@ -160,7 +159,7 @@ linters:
             - pkg: go.woodpecker-ci.org/woodpecker/v3/rpc
             - pkg: go.woodpecker-ci.org/woodpecker/v3/server
             - pkg: go.woodpecker-ci.org/woodpecker/v3/shared
-            - pkg: go.woodpecker-ci.org/woodpecker/v3/web
+            - pkg: go.woodpecker-ci.org/woodpecker/v3/web-next
     errorlint:
       errorf-multi: true
     forbidigo:

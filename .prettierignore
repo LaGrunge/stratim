@@ -7,9 +7,8 @@ CHANGELOG.md
 # written by TestAPIV2Contract, compared byte for byte
 cmd/server/testdata/api-v2.contract.json
 
-# web/ and docs/ must be directly formatted from there
+# docs/ must be directly formatted from there
 # to prevent conflicts with different prettier version
-web/
 docs/
 
 # written by pnpm

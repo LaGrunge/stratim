@@ -180,13 +180,12 @@ func GetPipelineStatusDescription(status model.StatusValue) string {
 }
 
 // GetPipelineStatusURL is the link of a commit status: the pipeline's page in
-// the web UI, opened on the workflow if one is given; in the old UI when the
-// new one (web-next) is not served. The host of the server includes its root
-// path.
+// the web UI, opened on the workflow if one is given. The host of the server
+// includes its root path.
 func GetPipelineStatusURL(repo *model.Repo, pipeline *model.Pipeline, workflow *model.Workflow) string {
 	pid := 0
 	if workflow != nil {
 		pid = workflow.PID
 	}
-	return links.PipelinePageURL(server.Config.Server.Host, repo.ID, repo.Owner, repo.Name, pipeline.Number, pid)
+	return links.PipelineURL(server.Config.Server.Host, repo.Owner, repo.Name, pipeline.Number, pid)
 }

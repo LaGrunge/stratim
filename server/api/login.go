@@ -273,7 +273,7 @@ func HandleAuth(c *gin.Context) {
 		return
 	case errors.Is(err, errOwnerUnanswered):
 		log.Error().Err(err).Msgf("cannot tell whose the organization %s is", told.Login)
-		refuseSignIn(c, next, "forge_unanswered", told.Login, "The forge did not tell whether the organization "+told.Login+" here is yours. Try again later.")
+		refuseSignIn(c, next, "forge_unanswered", told.Login)
 		return
 	case err != nil:
 		log.Error().Err(err).Msgf("cannot get org for user %s", told.Login)
@@ -314,7 +314,7 @@ func HandleAuth(c *gin.Context) {
 		return
 	} else if errors.Is(err, types.ErrForgeTokensOver) {
 		log.Error().Err(err).Msgf("cannot sign in %s: the forge was changed meanwhile", user.Login)
-		refuseSignIn(c, next, "forge_changed", user.Login, "An administrator has changed the settings of the forge meanwhile. Sign in again.")
+		refuseSignIn(c, next, "forge_changed", user.Login)
 		return
 	} else if err != nil {
 		log.Error().Err(err).Msgf("cannot update user %s", user.Login)
@@ -399,12 +399,12 @@ func failSignIn(c *gin.Context, next, code string) {
 // refuseName tells who signs in that their name is of another here. Nothing was changed.
 func refuseName(c *gin.Context, next, login string) {
 	log.Error().Msgf("cannot sign in %s: the name is of another user or organization here", login)
-	refuseSignIn(c, next, "name_taken", login, "The name "+login+" is of another user or organization here, who had it on the forge before. An administrator of the server is to settle whose it is.")
+	refuseSignIn(c, next, "name_taken", login)
 }
 
-// refuseSignIn tells it in words too, for the old UI, which does not know the codes.
-func refuseSignIn(c *gin.Context, next, code, login, why string) {
-	toLogin(c, next, url.Values{"error": {code}, "login": {login}, "error_description": {why}})
+// refuseSignIn tells the login page why the user with the login is refused.
+func refuseSignIn(c *gin.Context, next, code, login string) {
+	toLogin(c, next, url.Values{"error": {code}, "login": {login}})
 }
 
 // errOwnerUnanswered is that the forge gave no answer to whose an organization is.

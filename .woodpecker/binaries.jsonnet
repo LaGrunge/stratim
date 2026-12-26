@@ -7,9 +7,9 @@ local s = import 'stratim.libsonnet';
 // failed, and takes what the others built.
 local goStep(name, commands, extra) = ci.prepared(ci.goStep(name, commands, extra));
 
-// the UI of a directory, built: what the server embeds
-local ui(name, dir) = ci.pnpmStep(name, dir + '/', ['pnpm install --frozen-lockfile', 'pnpm build'], ci.alone { outputs: { dist: ci.kept(dir + '/dist') } });
-local uis = { inputs: ['build-web/dist', 'build-web-next/dist'] };
+// the UI, built: what the server embeds
+local buildUI = ci.pnpmStep('build-web-next', 'web-next/', ['pnpm install --frozen-lockfile', 'pnpm build'], ci.alone { outputs: { dist: ci.kept('web-next/dist') } });
+local ui = { inputs: ['build-web-next/dist'] };
 
 // built(what): the packages of a program, and the binary build-deb-rpm packs
 local packages = { packages: ci.kept('dist/*.{tar.gz,zip,deb,rpm}') };
@@ -18,13 +18,11 @@ local built(what) = { outputs: packages { binary: ci.kept('dist/%s/linux_amd64' 
 {
   when: [
     s.when.tag(),
-    s.when.pull_request() + { branch: '${CI_REPO_DEFAULT_BRANCH}', path: ['Makefile', 'web/**', 'web-next/**', ci.retryScript] + ci.config(std.thisFile) },
+    s.when.pull_request() + { branch: '${CI_REPO_DEFAULT_BRANCH}', path: ['Makefile', 'web-next/**', ci.retryScript] + ci.config(std.thisFile) },
   ],
 
   steps: [
-    ui('build-web', 'web'),
-    // the new UI, embedded beside the old one and served at the root
-    ui('build-web-next', 'web-next'),
+    buildUI,
     ci.prepare(),
     ci.prepared({
       name: 'cross-compile-server',
@@ -36,8 +34,8 @@ local built(what) = { outputs: packages { binary: ci.kept('dist/%s/linux_amd64' 
         TAGS: 'bindata sqlite sqlite_unlock_notify netgo',
         ARCHIVE_IT: '1',
       },
-    } + uis + built('server')),
-    goStep('build-tarball', ['make build-tarball'], uis { outputs: packages }),
+    } + ui + built('server')),
+    goStep('build-tarball', ['make build-tarball'], ui { outputs: packages }),
     goStep('build-agent', ['apt update', 'apt install -y zip', 'make release-agent'], built('agent')),
     goStep('build-cli', ['apt update', 'apt install -y zip', 'make release-cli'], built('cli')),
     ci.goStep('build-deb-rpm', ['make bundle'], {

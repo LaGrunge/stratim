@@ -103,7 +103,6 @@ when:
   - cli/**
   - cmd/cli/**
   - server/api/**
-  - web/**
   - web-next/**
   - server/api/**
   - '**/*.go'

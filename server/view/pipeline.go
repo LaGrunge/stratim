@@ -636,9 +636,7 @@ type PipelinePage struct {
 
 // links are the links of a pipeline: the server's own, and the forge's.
 type repoLinks struct {
-	host string
-	// old leads to the pages of the old UI: the new one is not served
-	old       bool
+	host      string
 	commitURL func(repo *model.Repo, sha string) string // nil when the forge tells none
 	// compareURL is of what changed between two commits, nil too
 	compareURL func(repo *model.Repo, from, to string) string
@@ -1020,7 +1018,7 @@ func pipelineURL(l repoLinks, repo *model.Repo, number int64) string {
 			owner, name = repo.FullName[:i], repo.FullName[i+1:]
 		}
 	}
-	return links.PageURL(l.old, l.host, repo.ID, owner, name, number, 0)
+	return links.PipelineURL(l.host, owner, name, number, 0)
 }
 
 // StepPartOf is the part of a step a query names, if any.
