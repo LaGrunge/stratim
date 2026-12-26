@@ -17,6 +17,7 @@
 // its branches where there is room, and its checks. Opened, its details follow
 // under it. The moves are told here and made on Actions.
 import { memo } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { Pipeline, PullCheck } from '../../lib/api/types';
 import { human, KIND_WORD } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
@@ -31,7 +32,7 @@ import { FailingRun } from '../FailingRun';
 import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { pullLink } from '../../lib/links';
-import { openRow, PullTitle } from '../PullTitle';
+import { openRow, PullTitle, RowTickets, Title } from '../PullTitle';
 import { PullDetails } from './PullDetails';
 import { Reviewers, ThreadsMark } from './ReviewMarks';
 import { WaitsFor } from './WaitsFor';
@@ -73,7 +74,12 @@ export const PullsRow = memo(function PullsRow({
   const { time, column } = SORT_META[sort];
   const age = sort === 'ci' ? '' : shortAge(p[time], now);
   const waits = waitOf(p, me, mayApprove);
-  const also = <Also w={waits} me={me} />;
+  const says = alsoSays(waits, me);
+  const also = says ? (
+    <span className="also" title={says}>
+      {says}
+    </span>
+  ) : undefined;
   return (
     <div
       className={'it' + (selected ? ' sel' : '') + (open ? ' open' : '')}
@@ -104,14 +110,23 @@ export const PullsRow = memo(function PullsRow({
         </span>
         <div className="m">
           <div className="a">
-            <PullTitle p={p} to={pullLink(p.repo, p.number)} />
+            {base && it.target && it.target !== base ? (
+              <>
+                <RowTickets of={p.tickets ?? []} />
+                <span className="tw">
+                  <Link {...pullLink(p.repo, p.number)} className="tt ph-clamp" title={p.title}>
+                    <Title p={p} />
+                  </Link>
+                  <span className="df into" title={'into ' + it.target}>
+                    → {it.target}
+                  </span>
+                </span>
+              </>
+            ) : (
+              <PullTitle p={p} to={pullLink(p.repo, p.number)} />
+            )}
             {p.draft && <span className="df">draft</span>}
             <ThreadsMark n={p.threads_open} />
-            {base && it.target && it.target !== base && (
-              <span className="df into" title={'into ' + it.target}>
-                → {it.target}
-              </span>
-            )}
           </div>
           {it.line.t === 'failing' && p.head ? (
             <FailingRun line={it.line} head={p.head} eta={etaLeft(p.head.eta_s, readAt, now)} also={also}>
@@ -157,22 +172,15 @@ export const PullsRow = memo(function PullsRow({
           <Icon name="chev-d" />
         </button>
       </div>
-      {open && <PullDetails it={it} now={now} />}
+      {open && <PullDetails it={it} w={waits} me={me} now={now} />}
     </div>
   );
 });
 
-/** What else stands in its way, and whose the reminder is. */
-function Also({ w, me }: { w: PullWait; me: string | undefined }) {
+/** What else stands in its way, and whose the reminder is; empty when nothing does. */
+function alsoSays(w: PullWait, me: string | undefined): string {
   const words = elseOf(w, me);
-  const says = [words.length ? 'also ' + words.join(', ') : '', reminderOf(w.p, me)].filter(Boolean).join(' · ');
-  return (
-    says && (
-      <span className="also" title={says}>
-        {says}
-      </span>
-    )
-  );
+  return [words.length ? 'also ' + words.join(', ') : '', reminderOf(w.p, me)].filter(Boolean).join(' · ');
 }
 
 function Checks({ checks }: { checks: readonly PullCheck[] }) {

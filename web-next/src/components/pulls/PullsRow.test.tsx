@@ -194,6 +194,17 @@ describe('what it waits for', () => {
   });
 });
 
+it('a failing run ends with what it says: no dot after it when nothing else stands in the way', () => {
+  const failing = (extra: Partial<PullView>) =>
+    text(
+      html(
+        pull('fix_ci', run(7, 'running', { eta_s: 48, steps_failed: 1, failed_steps: [step(1, 'failure')] }), extra),
+      ),
+    );
+  expect(failing({})).toMatch(/still running, \d+ of \d+ ok · ETA 48s (?!·)/);
+  expect(failing({ also: ['behind'] })).toMatch(/ETA 48s · also behind /);
+});
+
 describe('what a row says', () => {
   it('the first cause of a red one, and how many more', () => {
     const failed_steps = [step(1, 'arm'), step(2, 'amd', 'mismatch'), step(3, 'deb', 'mismatch')];
@@ -322,6 +333,19 @@ describe('what a row opens into', () => {
     const h = html(p, { open: true, detail: more });
     expect(text(h)).toMatch(/arm mtr \+2 ?, unit, size failed/);
     expect(h).toContain('title="mtr\nunit\nsize"');
+  });
+
+  it('tells a check as failed as soon as a step of it did, though it still runs', () => {
+    const now = structuredClone(detail);
+    const attempt = now.commits[1]!.attempts[1]!;
+    attempt.workflows = [cell('arm', 'running', { failed_step: { id: 1, name: 'mtr' } }), cell('pkg', 'running')];
+    const h = html(p, { open: true, detail: now });
+    expect(text(h)).toContain('Checks 1 failed · 1 running arm mtr 2:05 pkg running 2:05');
+    const checks = h.slice(h.indexOf('pull-checks'));
+    expect(checks.match(/aria-label="(failed|running)"/g)?.slice(0, 2)).toEqual([
+      'aria-label="failed"',
+      'aria-label="running"',
+    ]);
   });
 
   it('keeps the checks of the list while the details are of an older run', () => {

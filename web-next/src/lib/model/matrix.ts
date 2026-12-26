@@ -15,7 +15,7 @@
 // The checks of a pull request × its commits, with a verdict per check, and
 // what they come to in one line.
 import type { PullCommit, PullDetail, PullView, WorkflowCell } from '../api/types';
-import { kindOf, runsStill, type Kind } from './kind';
+import { kindOf, kindOfCell, runsStill } from './kind';
 
 export interface MatrixColumn {
   commit: PullCommit;
@@ -53,12 +53,6 @@ export interface Matrix {
 }
 
 const sha7 = (sha: string) => sha.slice(0, 7);
-
-/** What a check is by now: failed as soon as a step of it did, though the others still run. */
-export function kindOfCell(cell: WorkflowCell): Kind {
-  const kind = kindOf(cell.status);
-  return kind === 'run' && cell.failed_step ? 'fail' : kind;
-}
 
 /** The columns (attempts by commit, oldest left) and the verdict of each check. */
 export function buildMatrix(d: PullDetail): Matrix {

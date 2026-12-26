@@ -15,7 +15,7 @@
 // The cell of a row that tells what its pull request waits for, whom, and for
 // how long. In the row what else stands in the way is beside its CI.
 import { markOf } from '../../lib/model/team';
-import type { PullWait } from '../../lib/model/pullWaits';
+import { whyWait, type PullWait } from '../../lib/model/pullWaits';
 import { shortAge } from '../../lib/time';
 import { Names, useName } from '../Names';
 import { Waited } from '../Waited';
@@ -29,7 +29,7 @@ export function WaitsFor({ w, now }: { w: PullWait; now: number }) {
     <div className="tn" role="group" aria-label="Waits for" data-testid="waits-for">
       <div className={'vb mv-' + w.tone}>
         <i className="sq" aria-hidden="true" />
-        <span>{w.verb}</span>
+        <span title={whyWait(w)}>{w.verb}</span>
         {w.since && <Waited since={w.since} mark={markOf(w, now)} now={now} />}
       </div>
       <div className={'wh' + (first && name(first.login) === 'you' ? ' self' : '')}>

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // What the filter bars of the lists share: their look and the button of a filter.
-import type { RefObject } from 'react';
+import type { MouseEvent, RefObject } from 'react';
 import { Glyph, Icon, type IconName } from '../glyphs';
 import './filters.css';
 
@@ -35,7 +35,7 @@ export function Trigger({
   shown: string;
   isSet: boolean;
   open: boolean;
-  onClick: () => void;
+  onClick: (e: MouseEvent) => void;
   btnRef?: RefObject<HTMLButtonElement | null>;
   opens?: 'dialog' | 'menu';
 }) {

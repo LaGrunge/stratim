@@ -63,6 +63,18 @@
     grid-template-columns: 64px 18px 84px minmax(0, 1fr) 160px 114px 46px 44px;
   }
 
+  @media (width < 1000px) {
+    /* no room for both on a line: under it */
+    .pulls .it .tw {
+      flex-wrap: wrap;
+    }
+    .pulls .it .into {
+      max-width: 100%;
+    }
+    .pulls .fp {
+      flex-grow: 1;
+    }
+  }
   @media (700px <= width < 1000px) {
     .pulls .rw,
     .pulls .by-time .rw {

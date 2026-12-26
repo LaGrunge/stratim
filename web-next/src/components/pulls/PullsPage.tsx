@@ -36,6 +36,7 @@ import {
   SORT_META,
   STATE_META,
   stateCounts,
+  unreadBeside,
   type PullItem,
 } from '../../lib/model/pullList';
 import { isOutside, PULL_STATES, type PullSort, type PullsSearch, type PullState } from '../../lib/model/pullsSearch';
@@ -138,11 +139,16 @@ export function PullsPage() {
   const names = useSameTagged(list?.items ?? []);
   const scopeItems = useMemo(() => pullItems(inScope?.items ?? []), [inScope]);
   const matched = useMemo(() => matchPulls(items, { ...search, repo: only, q: typed }), [items, search, only, typed]);
+  const unread = useMemo(
+    () => unreadBeside(items, { ...search, repo: only, q: typed }, matched),
+    [items, search, only, typed, matched],
+  );
   const counts = useMemo(() => stateCounts(matched), [matched]);
   const shown = useMemo(() => orderPulls(matched, search.state, sort), [matched, search.state, sort]);
-  // the menu at the side reads both for its counts: nothing more is asked for here
-  const held = useQuery({ ...q.approvals(repo), enabled: false }).data;
-  const heads = useQuery({ ...q.heads(repo), enabled: false }).data;
+  // the menu at the side reads both of the scope for its counts: only of a repository out of it they are asked for
+  const of = outside ? [search.repo ?? ''] : repo;
+  const held = useQuery({ ...q.approvals(of), enabled: outside }).data;
+  const heads = useQuery({ ...q.heads(of), enabled: outside }).data;
   const mine = useMemo(() => new Set(held?.items.map((p) => p.id)), [held]);
   const bases = useMemo(
     () => new Map(heads?.items.filter((h) => h.kind === 'branch').map((h) => [h.repo, h.name])),
@@ -212,7 +218,21 @@ export function PullsPage() {
           bases={bases}
           now={now}
           sort={sort}
-          notes={list && <ListNotes list={list} auto={!repo.length && !outside} />}
+          notes={
+            list && (
+              <>
+                <ListNotes list={list} auto={!repo.length && !outside} />
+                {unread > 0 && (
+                  <div className="note" role="status" data-testid="pulls-reviews-unread">
+                    <Glyph kind="unknown" size={14} />
+                    <span>
+                      Reviews of {unread} more pull request{unread > 1 ? 's' : ''} are still being read.
+                    </span>
+                  </div>
+                )}
+              </>
+            )
+          }
           head={
             <div className="tabs">
               <div className="tabs-l ph-side" ref={tabs} role="radiogroup" aria-label="State of CI">

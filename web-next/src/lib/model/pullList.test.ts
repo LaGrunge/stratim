@@ -16,8 +16,19 @@ import { describe, expect, it } from 'vitest';
 import type { Pipeline, PullView, Step } from '../api/types';
 import { parseSearch, stringifySearch } from '../search';
 import { forgeOf, isWhole, listNames, listTroubles } from './listTroubles';
-import { etaLeft, isFiltered, matchPulls, optionsOf, orderPulls, pullItems, stateCounts, stateOf } from './pullList';
-import { isOutside, validatePullsSearch } from './pullsSearch';
+import {
+  authorsOf,
+  unreadBeside,
+  etaLeft,
+  isFiltered,
+  matchPulls,
+  optionsOf,
+  orderPulls,
+  pullItems,
+  stateCounts,
+  stateOf,
+} from './pullList';
+import { isOutside, validatePullsSearch, type PullsSearch } from './pullsSearch';
 
 function head(status: string, extra: Partial<Pipeline> = {}): Pipeline {
   return {
@@ -157,8 +168,24 @@ describe('the search and the menus', () => {
     expect(numbers(matchPulls(l, { waits: 'rebase', reviewer: 'carl' }))).toEqual([1]);
     expect(numbers(matchPulls(l, { reviewer: 'carl' }))).toEqual([1, 3]);
     expect(numbers(matchPulls(l, { q: 'carl' }))).toEqual([1, 3]);
+    // the search offers a login in the case it found first
+    expect(numbers(matchPulls(l, { author: 'ANNA' }))).toEqual([1, 2, 3]);
+    expect(authorsOf(l)('ANNA')).toBe('anna');
     // one of a later client
     expect(numbers(matchPulls(l, { waits: 'tomorrow' }))).toEqual([1, 2, 3]);
+  });
+
+  it('tell of how many more the reviews are not read, only where that matters', () => {
+    const l = pullItems([
+      pull(1, 'green', { group: 'conflicts', mover_role: 'author', movers: ['anna'], reviews: 'read' }),
+      pull(2, 'green', { group: 'reviews_unread', mover_role: 'none', reviews: 'unread' }),
+      pull(3, 'fix_ci', { group: 'ready_red', mover_role: 'author', reviews: 'unread' }),
+    ]);
+    const more = (s: PullsSearch) => unreadBeside(l, s, matchPulls(l, s));
+    expect([more({}), more({ author: 'anna' }), more({ waits: 'tomorrow' })]).toEqual([0, 0, 0]);
+    expect(more({ reviewer: 'carl' })).toBe(2);
+    expect(more({ waits: 'fix_ci' })).toBe(1);
+    expect(more({ reviewer: 'carl', state: 'failing' })).toBe(1);
   });
 
   it('take from the head what the forge does not tell', () => {

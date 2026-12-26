@@ -14,7 +14,7 @@
 
 // The search of the pull requests. Once what is typed begins somebody's login,
 // they are offered under it, as a reviewer and as an author: the arrows go over
-// them, Enter takes one, which is a filter then in place of the text.
+// them, Enter takes the chosen one, which is a filter then in place of the text.
 import { useId, useState, type KeyboardEvent, type RefObject } from 'react';
 import { withModifier } from '../../lib/focus';
 import { findPeople, type Found } from '../../lib/model/pullWaits';
@@ -48,7 +48,8 @@ export function FindPeople({
   const [here, setHere] = useState(false);
   /** the text for which they were sent away */
   const [closed, setClosed] = useState<string>();
-  const [at, setAt] = useState(0);
+  /** the one an arrow has chosen: Enter in a text is not of a person before */
+  const [at, setAt] = useState<number>();
   const all =
     here && closed !== text
       ? findPeople(
@@ -60,17 +61,19 @@ export function FindPeople({
         ])
       : [];
   const open = all.length > 0;
-  const chosen = Math.min(at, all.length - 1);
+  const chosen = at === undefined || !open ? undefined : Math.min(at, all.length - 1);
   const take = ({ who, as }: { who: Found; as: As }) => {
     onPick({ [as]: who.login, q: undefined });
     inputRef.current?.blur();
   };
   const keys = (e: KeyboardEvent) => {
     if (!open || withModifier(e) || e.nativeEvent.isComposing) return;
-    if (e.key === 'ArrowDown') setAt((chosen + 1) % all.length);
-    else if (e.key === 'ArrowUp') setAt((chosen + all.length - 1) % all.length);
-    else if (e.key === 'Enter') take(all[chosen]!);
-    else if (e.key === 'Escape') setClosed(text);
+    if (e.key === 'ArrowDown') setAt(chosen === undefined ? 0 : (chosen + 1) % all.length);
+    else if (e.key === 'ArrowUp') setAt(((chosen ?? 0) + all.length - 1) % all.length);
+    else if (e.key === 'Enter') {
+      if (chosen === undefined) inputRef.current?.blur();
+      else take(all[chosen]!);
+    } else if (e.key === 'Escape') setClosed(text);
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -88,10 +91,10 @@ export function FindPeople({
           'aria-autocomplete': 'list',
           'aria-expanded': open,
           'aria-controls': open ? id : undefined,
-          'aria-activedescendant': open ? `${id}-${chosen}` : undefined,
+          'aria-activedescendant': chosen === undefined ? undefined : `${id}-${chosen}`,
         }}
         onText={(t) => {
-          setAt(0);
+          setAt(undefined);
           setClosed(undefined);
           onText(t);
         }}

@@ -17,7 +17,7 @@
 import { useMemo, type RefObject } from 'react';
 import { MARK_KINDS, kindsOf, WAIT_KINDS, waitKind } from '../../lib/model/pullWaits';
 import { personKey } from '../../lib/model/team';
-import { optionsOf, SORT_META, type PullItem } from '../../lib/model/pullList';
+import { authorsOf, optionsOf, SORT_META, type PullItem } from '../../lib/model/pullList';
 import { PULL_SORTS, type PullSort, type PullsSearch } from '../../lib/model/pullsSearch';
 import { Avatar } from '../avatar';
 import { Address } from '../filters/Address';
@@ -47,6 +47,8 @@ export function PullsFilters({
   onEscape: () => void;
 }) {
   const avatars = new Map(items.map((it) => [it.author, it.avatar]));
+  const named = useMemo(() => authorsOf(items), [items]);
+  const author = search.author && named(search.author);
   return (
     <div className="filter-bar" role="toolbar" aria-label="Filters">
       <FindPeople
@@ -67,10 +69,10 @@ export function PullsFilters({
       <Pick
         label="Author"
         icon="team"
-        value={search.author}
+        value={author}
         any="anyone"
         total={items.length}
-        options={optionsOf(items, (it) => it.author, search.author)}
+        options={optionsOf(items, (it) => named(it.author), author)}
         mark={(login) => <Avatar login={login} me={me} size={20} src={avatars.get(login)} />}
         onPick={(author) => onChange({ author })}
       />

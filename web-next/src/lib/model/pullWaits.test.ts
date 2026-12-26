@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PullReviewer, PullView } from '../api/types';
 import { pipe, pull } from '../testing';
-import { elseOf, findPeople, hasReviewer, kindsOf, reminderOf, waitOf } from './pullWaits';
+import { elseOf, findPeople, hasReviewer, kindsOf, reminderOf, waitOf, whyWait } from './pullWaits';
 import { markOf } from './team';
 
 const NOW = Date.parse('2026-12-20T12:00:00Z');
@@ -71,6 +71,11 @@ describe('what a pull request waits for', () => {
     const parked = of('dnm', 'none', { orphan: 'parked', waiting_since: ago(30) });
     expect(said(parked)).toBe('Do not merge · nobody’s move');
     expect(said({ ...parked, reviewers: [asked('carl', 9)] })).toBe('Review · carl');
+    // it is somebody's again when its title changes: Team does not count it either
+    expect(said({ ...parked, orphan: undefined })).toBe('Do not merge · its title says so');
+    const unread = { ...parked, orphan: undefined, reviews: 'unread' as const };
+    expect(said(unread)).toBe('Do not merge · its reviews are being read');
+    expect([...kindsOf(unread)]).toEqual(['unread', 'dnm']);
     expect(said(of('main_red', 'main_owner', { orphan: 'no_main_owner' }))).toBe('Fix the base · nobody’s move');
     expect(said(of('no_reviewer', 'author', { orphan: 'bot_author' }))).toBe('Ask a reviewer · opened by a bot');
   });
@@ -88,6 +93,26 @@ describe('what a pull request waits for', () => {
     expect(ci('success')).toBe('CI · checking if it merges');
     expect(said(of('reviews_unread', 'none'))).toBe('Not known yet · its reviews are being read');
     expect(said(of('ci_only', 'none'))).toBe('Nothing · its forge tells no reviews');
+  });
+
+  it('why, and all that stands in its way, for the opened row', () => {
+    const why = (p: PullView) => whyWait(waitOf(p, 'ann'));
+    const team = { login: 'crew', team: true, requested: true };
+    const p = of('no_reviewer', 'author', { movers: ['ann'], reviewers: [team] });
+    expect(why(p)).toBe('only a team was asked to review it (crew), and no person');
+    expect(why({ ...p, reviewers: [] })).toBe('nobody was asked to review it');
+    expect(why(of('conflicts', 'author', { orphan: 'bot_author' }))).toBe('conflicts with its base · opened by a bot');
+    const red = of('ready_red', 'author', {
+      movers: ['ann'],
+      also: ['open_threads', 'behind'],
+      reviewers: [asked('carl', 1), asked('dora', 2)],
+    });
+    expect(elseOf(waitOf(red, 'carl'), 'carl', true)).toEqual([
+      'open threads',
+      'behind',
+      'your review',
+      'review of dora',
+    ]);
   });
 
   it('a build of its commit as the second thing', () => {

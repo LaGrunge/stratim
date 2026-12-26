@@ -156,19 +156,22 @@ for (const [what, keys] of [
       await expect(page.locator('.tks').first()).toBeVisible();
       for (const width of [1600, 1440, 1366, 1280, 1180, 1100, 1000, 900, 768, 700, 600, 430, 390, 360]) {
         await page.setViewportSize({ width, height: 1000 });
-        const rows = await page.locator('.tks + .tt').evaluateAll((titles) =>
+        const rows = await page.locator('.tks + .tt, .tks + .tw > .tt').evaluateAll((titles) =>
           titles
             .filter((t) => t.checkVisibility())
             .map((t) => {
-              const [line, tickets] = [t.parentElement!, t.previousElementSibling!];
+              const item = t.parentElement!.matches('.tw') ? t.parentElement! : t;
+              const [line, tickets] = [item.parentElement!, item.previousElementSibling!];
               const [a, k, b] = [line, tickets, t].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
               const range = document.createRange();
               range.selectNodeContents(t);
               const row = t.closest('[role=listitem]')!;
-              const later = t.nextElementSibling?.getBoundingClientRect();
+              const later = item.nextElementSibling?.getBoundingClientRect();
               return {
                 title: t.textContent,
-                width: Math.round(b.width),
+                // the place is of the title and what it is into together
+                width: Math.round(item.getBoundingClientRect().width),
+                own: Math.round(b.width),
                 // one that is short needs less
                 least: Math.min(200, Math.floor(a.width), Math.floor(range.getBoundingClientRect().width)),
                 keys: [...tickets.children].filter((e) => e.checkVisibility()).length,
@@ -186,6 +189,7 @@ for (const [what, keys] of [
           const tell = `${at} ${width}: ${JSON.stringify(r)}`;
           expect(r.width, tell).toBeGreaterThanOrEqual(r.least);
           expect(r.least, tell).toBeGreaterThan(40);
+          expect(r.own, tell).toBeGreaterThanOrEqual(Math.min(r.least, 100));
           expect(r.keys, tell).toBeGreaterThan(1);
           expect(r.out || r.over || r.alone, tell).toBe(false);
         }

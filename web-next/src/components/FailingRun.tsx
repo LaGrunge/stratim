@@ -32,7 +32,7 @@ export function FailingRun({
   head: Pipeline;
   /** the seconds left; 0: not told */
   eta?: number;
-  /** what else stands in the way, after it */
+  /** what else stands in the way, after it: undefined when nothing does */
   also?: ReactNode;
   /** what the row tells before it: its repository and author */
   children?: ReactNode;

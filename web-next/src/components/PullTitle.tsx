@@ -58,7 +58,7 @@ const Rest = ({ of, cls }: { of: Ticket[]; cls: string }) =>
   );
 
 /** Two tickets of a row, one where it is narrow, and how many more: the page of its pull request tells them all. */
-function RowTickets({ of }: { of: Ticket[] }) {
+export function RowTickets({ of }: { of: Ticket[] }) {
   const [first, second] = of;
   if (!first) return null;
   return (

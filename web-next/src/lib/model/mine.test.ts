@@ -261,7 +261,20 @@ describe('the list of all pull requests', () => {
     return by;
   };
   const now = Date.parse(TIME) + 5 * 86_400_000;
-  const told = judged.pulls as unknown as PullView[];
+  // and those marked not to be merged whose reviews are still being read
+  const told = [
+    ...(judged.pulls as unknown as PullView[]),
+    pull(901, 'green', { author: 'me', group: 'dnm', mover_role: 'none', reviews: 'unread' }),
+    pull(903, 'green', { author: 'me', group: 'dnm', mover_role: 'none', reviews: 'read' }),
+    pull(902, 'green', {
+      author: 'x[bot]',
+      author_bot: true,
+      group: 'dnm',
+      mover_role: 'none',
+      reviews: 'unread',
+      orphan: 'bot_author',
+    }),
+  ];
 
   it('tells of each what Actions and Team tell, to whoever looks', () => {
     const wrong: string[] = [];
@@ -305,6 +318,20 @@ describe('the list of all pull requests', () => {
           // nobody's is so in Team, and the other way round but for a review that goes on
           if (w.text === 'nobody’s move' && p.movers?.length && p.group !== 'dnm')
             fault('nobody’s, and somebody has it');
+          // as many are nobody's as Actions and Team count
+          if (
+            of === told &&
+            /^(nobody’s move|opened by a bot)$/.test(w.text ?? '') !== (nobodys.has(p) && !w.who.length)
+          )
+            fault('nobody’s here and not there');
+          // what is not read yet, or not known, is so on Team and in the Actions of its author
+          const its = of === told && !w.who.length && team.people.find((x) => x.key === personKey(p.author ?? ''));
+          const passes = its && its.waits.find((x) => x.p === p)?.kind;
+          if (passes) {
+            if ((w.text === 'its reviews are being read') !== (passes === 'unread')) fault('not as unread there');
+            if (p.group === 'dnm' && (w.text === 'its title says so') !== (passes === 'rest'))
+              fault('not as unknown there');
+          }
           if (
             nobodys.has(p) &&
             !w.who.length &&
@@ -338,7 +365,8 @@ describe('the list of all pull requests', () => {
       const verb = w.verb === 'CI' ? 'CI to finish' : w.verb.replace(/ again$/, '');
       const of = kindsOf(p);
       for (const [code, word] of label) {
-        const seen = word === verb || says.some((x) => beside[code]?.test(x));
+        const unread = code === 'unread' && w.text === 'its reviews are being read';
+        const seen = unread || word === verb || says.some((x) => beside[code]?.test(x));
         // the open threads have a mark of their own
         if (code === 'answer' && p.also?.includes('open_threads')) continue;
         if (seen !== of.has(code)) wrong.push(`${code} ${seen}: ${p.group} ${p.mover_role} ${p.also} ${verb} ${says}`);

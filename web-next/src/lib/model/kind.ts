@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // What every page tells of a status and of a repository: small, as it loads with the first of them.
-import type { HeadView, Status } from '../api/types';
+import type { HeadView, Status, WorkflowCell } from '../api/types';
 
 /** The look of a status: each has its own glyph shape, not only a color. */
 export type Kind = 'ok' | 'fail' | 'run' | 'pend' | 'skip' | 'killed' | 'flaky' | 'unknown';
@@ -71,3 +71,9 @@ export const repoName = (full: string) => full.slice(full.lastIndexOf('/') + 1);
 
 /** Whether the rail counts a branch or a cron: it is red, or did not start. */
 export const isTrouble = (h: HeadView) => !h.disabled && (!!h.missed || !!h.red_since || h.state === 'red');
+
+/** What a check is by now: failed as soon as a step of it did, though the others still run. */
+export function kindOfCell(cell: Pick<WorkflowCell, 'status' | 'failed_step'>): Kind {
+  const kind = kindOf(cell.status);
+  return kind === 'run' && cell.failed_step ? 'fail' : kind;
+}

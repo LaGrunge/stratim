@@ -20,7 +20,7 @@ import type { PullView } from '../api/types';
 import { kindOf, type Kind } from './kind';
 import { headLine, type HeadLine } from './pulls';
 import { hasReviewer, kindsOf, waitKind } from './pullWaits';
-import { notToMerge } from './team';
+import { notToMerge, personKey } from './team';
 import { type PullSort, type PullsSearch, type PullState } from './pullsSearch';
 
 export const STATE_META: Record<PullState, { label: string; kind: Kind }> = {
@@ -142,12 +142,28 @@ export function matchPulls(items: readonly PullItem[], s: PullsSearch): PullItem
   return items.filter(
     (it) =>
       (!s.repo || it.p.repo === s.repo) &&
-      (!s.author || it.author === s.author) &&
+      (!s.author || personKey(it.author) === personKey(s.author)) &&
       (!s.into || it.target === s.into) &&
       (!waits || kindsOf(it.p).has(waits)) &&
       (!s.reviewer || hasReviewer(it.p, s.reviewer)) &&
       words.every((w) => it.text.includes(w)),
   );
+}
+
+/** How many more may be among those found, once their reviews are read: only what they wait for and who reviews tells. */
+export function unreadBeside(items: readonly PullItem[], s: PullsSearch, found: readonly PullItem[]): number {
+  if (!waitKind(s.waits) && !s.reviewer) return 0;
+  const has = new Set(found);
+  return matchPulls(items, { ...s, waits: undefined, reviewer: undefined }).filter(
+    (it) => it.p.reviews === 'unread' && (!s.state || it.state === s.state) && !has.has(it),
+  ).length;
+}
+
+/** The author as the first of theirs has them, by a login in any case. */
+export function authorsOf(items: readonly PullItem[]): (login: string) => string {
+  const by = new Map<string, string>();
+  for (const { author } of items) if (author && !by.has(personKey(author))) by.set(personKey(author), author);
+  return (login) => by.get(personKey(login)) ?? login;
 }
 
 /** How many of the items are in each state, and in all. */

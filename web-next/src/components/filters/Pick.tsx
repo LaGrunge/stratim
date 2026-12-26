@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
 import type { IconName } from '../glyphs';
@@ -60,6 +60,12 @@ export function Pick({
 }) {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const button = useFocusBack(open);
+  const byKey = useRef(false);
+  // opened by a key, it is gone on with by the keys: from what is set
+  useLayoutEffect(() => {
+    if (open && byKey.current)
+      ref.current?.querySelector<HTMLElement>('[role^="menuitem"][aria-checked="true"]')?.focus();
+  }, [open, ref]);
   const all: readonly (Omit<Option, 'value'> & { value: string | undefined })[] =
     any === undefined ? options : [{ value: undefined, count: total }, ...options];
   return (
@@ -70,7 +76,10 @@ export function Pick({
         shown={value ? show(value) : (any ?? '')}
         isSet={isSet}
         open={open}
-        onClick={() => setOpen(!open)}
+        onClick={(e) => {
+          byKey.current = e.detail === 0;
+          setOpen(!open);
+        }}
         btnRef={button}
         opens="menu"
       />

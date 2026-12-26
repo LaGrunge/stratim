@@ -62,16 +62,19 @@ export function ownArrows(e: KeyboardEvent<HTMLElement>): void {
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
 }
 
-/** The arrow keys of an anchor with an open menu: from its button into the menu, and over its items. */
+/** The keys of an anchor with an open menu: the arrows from its button into the menu and over its items, Home and End. */
 export function menuKeys(e: KeyboardEvent<HTMLElement>): void {
   const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+  // in a field they are of its text
+  const end = (e.target as HTMLElement).tagName === 'INPUT' ? undefined : { Home: 0, End: -1 }[e.key];
   const items = [
     ...e.currentTarget.querySelectorAll<HTMLElement>(
       ':is([role="dialog"] :is(button, a), [role="menu"] [role^="menuitem"]):not(:disabled, .sh-h *)',
     ),
   ];
-  if (!delta || withModifier(e) || !items.length) return;
+  if ((!delta && end === undefined) || withModifier(e) || !items.length) return;
   e.preventDefault();
+  if (end !== undefined) return items.at(end)!.focus();
   const at = items.indexOf(document.activeElement as HTMLElement);
   items[at < 0 && delta < 0 ? items.length - 1 : (at + delta + items.length) % items.length]!.focus();
 }

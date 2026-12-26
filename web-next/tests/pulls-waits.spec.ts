@@ -73,6 +73,37 @@ test('the branch is in the details, below 1700 px only there', async ({ page }) 
   await expect(row(page, 5121).locator('.tn')).toBeVisible();
 });
 
+test('the opened row tells why, all that stands in the way, and whose it is', async ({ page }) => {
+  await open(page);
+  const say = async (n: number) => {
+    await row(page, n).locator('.xp').click();
+    return row(page, n);
+  };
+  const silent = await say(5109);
+  await expect(silent.getByTestId('pull-why')).toHaveText(
+    'Waits for Review · oskar-lind 8d · no reviewer has answered · reminder is yours',
+  );
+  await expect((await say(223)).getByTestId('pull-also')).toHaveText('Also behind');
+  await expect(row(page, 223).locator('.vb > span').first()).toHaveAttribute('title', 'a reviewer waits for an answer');
+});
+
+test('the target is after the title, and moves no row', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 1600 });
+  await open(page);
+  const heights = () =>
+    page.locator('.pulls .rw:not(.cols)').evaluateAll((all) => all.map((e) => (e as HTMLElement).offsetHeight));
+  const into = page.locator('.pulls .it .into');
+  await expect(into.first()).toBeVisible();
+  const before = await heights();
+  for (const e of await into.all()) {
+    const [title, at] = [await e.locator('xpath=../a').boundingBox(), await e.boundingBox()];
+    expect(at!.x).toBeGreaterThan(title!.x + title!.width);
+    expect(Math.abs(at!.y + at!.height / 2 - title!.y - title!.height / 2)).toBeLessThan(3);
+  }
+  await page.addStyleTag({ content: '.into { display: none !important }' });
+  expect(await heights()).toEqual(before);
+});
+
 test('the filter by what it waits for: in the address, with the tabs and the other filters', async ({ page }) => {
   await open(page);
   await filter(page).click();
@@ -106,18 +137,53 @@ test('the keys of the menu: down, Home, End, Enter, Escape', async ({ page }) =>
   await filter(page).focus();
   await page.keyboard.press('Enter');
   const items = menu(page).getByRole('menuitemradio');
-  await page.keyboard.press('ArrowDown');
+  // opened by a key: on what is set
   await expect(items.first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(items.last()).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(items.first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu(page)).toHaveCount(0);
   await expect(filter(page)).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/waits=fix_ci$/);
+  await expect(filter(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(items.nth(1)).toBeFocused();
+});
+
+test('the run that the user may approve is theirs, also in a repository out of the scope', async ({ page }) => {
+  await page.request.post('/__fixture/reset');
+  await open(page);
+  const cell = row(page, 3318).locator('.tn');
+  await expect(cell).toHaveText(/^Approve the run.*you$/);
+  // another scope, whose runs to approve do not tell of this one
+  await page.evaluate(() => {
+    localStorage.setItem('stratim.scope', 'LaGrunge/stratim');
+    sessionStorage.clear();
+  });
+  await open(page, '/pulls?repo=mariadb-corporation/mariadb-columnstore-engine');
+  await expect(cell).toHaveText(/^Approve the run.*you$/);
+  const none = { items: [], total: 0, asking: [], event_id: 1 };
+  await page.route(/\/api\/v2\/approvals/, (r) => r.fulfill({ json: none }));
+  await page.evaluate(() => sessionStorage.clear());
+  await open(page, '/pulls?repo=mariadb-corporation/mariadb-columnstore-engine');
+  await expect(cell).toHaveText(/^Approve the run.*an admin$/);
+});
+
+test('while reviews are being read a filter by them says that there may be more', async ({ page }) => {
+  await page.request.post('/__fixture/team?mode=unread');
+  await open(page);
+  const note = page.getByTestId('pulls-reviews-unread');
+  await expect(note).toHaveCount(0);
+  await page.goto('/pulls?reviewer=nobody-yet');
+  await expect(page.getByTestId('pulls-none')).toBeVisible();
+  await expect(note).toHaveText(/^Reviews of \d+ more pull requests are still being read\.$/);
 });
 
 test('the search offers a person as a reviewer and as an author, by the keys', async ({ page }) => {
@@ -130,6 +196,14 @@ test('the search offers a person as a reviewer and as an author, by the keys', a
   await expect(people(page).getByRole('option')).toHaveText(['oskar-lind as reviewer5', 'oskar-lind as author1']);
   await expect(search(page)).toHaveAttribute('aria-expanded', 'true');
   const chosen = async () => page.locator(`[id="${await search(page).getAttribute('aria-activedescendant')}"]`);
+  // none before an arrow: Enter is of the text
+  await expect(search(page)).not.toHaveAttribute('aria-activedescendant');
+  await page.keyboard.press('Enter');
+  await expect(search(page)).not.toBeFocused();
+  await expect(search(page)).toHaveValue('oskar');
+  await expect(page).toHaveURL(/\/pulls\?q=oskar$/);
+  await search(page).focus();
+  await page.keyboard.press('ArrowDown');
   await expect(await chosen()).toContainText('as reviewer');
   await page.keyboard.press('ArrowDown');
   await expect(await chosen()).toContainText('as author');
@@ -139,6 +213,7 @@ test('the search offers a person as a reviewer and as an author, by the keys', a
   await expect(people(page)).toHaveCount(0);
   await expect(search(page)).toHaveValue('oskar');
   await page.keyboard.type('-');
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/pulls\?reviewer=oskar-lind$/);
   await expect(search(page)).toHaveValue('');

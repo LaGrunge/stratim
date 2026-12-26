@@ -18,7 +18,7 @@
 import type { PullReviewer, PullView } from '../api/types';
 import { kindOf } from './kind';
 import type { MoveTone } from './moves';
-import { alsoOf, moveOf, nobodyWhy, notToMerge, personKey, type Stand } from './team';
+import { alsoOf, moveOf, nobodyWhy, notToMerge, personKey, whyOf, type Stand } from './team';
 
 export interface PullWait extends Stand {
   tone: MoveTone;
@@ -41,7 +41,9 @@ const isRemind = (p: PullView) => p.group === 'reviewers_silent' && p.mover_role
 const isIdle = (p: PullView) => !p.mover_role || p.mover_role === 'none';
 /** Not to be merged, and that is all there is to say of it. */
 const isParked = (p: PullView) => p.group === 'dnm' && isIdle(p);
-const isUnread = (p: PullView) => isIdle(p) && (!p.group || p.group === 'reviews_unread');
+/** Not to be merged, and whether a review is owed of it is not read yet: it is not nobody's till then. */
+const isParkedUnread = (p: PullView) => isParked(p) && p.reviews === 'unread' && !p.orphan;
+const isUnread = (p: PullView) => (isIdle(p) && (!p.group || p.group === 'reviews_unread')) || isParkedUnread(p);
 
 /** The reviews it waits for: those that are owed, and of who has the move with no task told. */
 function reviewsOf(p: PullView, me: string | undefined): (Who & { again: boolean })[] {
@@ -68,7 +70,11 @@ export function waitOf(p: PullView, me: string | undefined, mayApprove = false):
     if (first)
       return { p, of: 'review', tone: 'acc', verb: first.again ? 'Review again' : 'Review', since: first.since, who };
   }
-  if (isParked(p)) return { ...it, since: undefined, text: 'nobody’s move', why: 'Its title says not to merge it' };
+  if (isParked(p)) {
+    // one that is nobody's is so in Team, and counted on Actions
+    const text = isParkedUnread(p) ? 'its reviews are being read' : p.orphan ? 'nobody’s move' : 'its title says so';
+    return { ...it, since: undefined, text, why: nobodyWhy(p) || nobodyWhy({ ...p, orphan: 'parked' }) };
+  }
   if (isUnread(p)) return { ...it, verb: 'Not known yet', since: undefined, text: 'its reviews are being read' };
   if (p.orphan) return { ...it, text: p.orphan === 'bot_author' ? nobodyWhy(p) : 'nobody’s move', why: nobodyWhy(p) };
   if (p.movers?.length) {
@@ -94,19 +100,33 @@ const isBehind = (p: PullView) => !!p.also?.includes('behind') || (!!p.behind_si
 /**
  * What else it waits for, in words: the open threads have a mark of their own.
  * That it conflicts or is behind stays told while the forge works it out anew.
+ * all: nothing is cut short, as the opened row tells it.
  */
-export function elseOf(w: PullWait, me: string | undefined): string[] {
+export function elseOf(w: PullWait, me: string | undefined, all = false): string[] {
   const { p } = w;
-  const words = alsoOf(p).filter((x) => x !== 'open threads');
+  const words = alsoOf(p).filter((x) => all || x !== 'open threads');
   if (isConflict(p) && w.verb !== 'Rebase' && !words.includes('conflict')) words.push('conflict');
   if (isBehind(p) && w.verb !== 'Update' && !words.includes('behind')) words.push('behind');
   if (w.of === 'review') return p.group === 'dnm' ? [...words, 'do not merge'] : words;
-  const [first, ...rest] = reviewsOf(p, me);
-  if (first)
+  const owes = reviewsOf(p, me);
+  const [first, ...rest] = owes;
+  if (all) words.push(...owes.map((r) => (same(r.login, me) ? 'your review' : `review of ${r.login}`)));
+  else if (first)
     words.push(
       (same(first.login, me) ? 'your review' : `review of ${first.login}`) + (rest.length ? ` +${rest.length}` : ''),
     );
   return words;
+}
+
+/** Why it waits for that, in words: as Team tells it, and more where a row cannot. */
+export function whyWait(w: PullWait): string {
+  const { p } = w;
+  if (w.of === 'review')
+    return isRemind(p) ? whyOf(p) : 'asked for a review' + (w.verb === 'Review' ? '' : ' again') + ', not given yet';
+  if (p.mover_role === 'admin') return 'its run does not start before that';
+  const teams = p.group === 'no_reviewer' && p.reviewers?.filter((r) => r.team && r.requested).map((r) => r.login);
+  const why = whyOf(p) + (teams && teams.length ? ` (${teams.join(', ')}), and no person` : '');
+  return [why, w.why].filter(Boolean).join(' · ');
 }
 
 /** Whose it is to remind the reviewers: that is their move in Actions. */
