@@ -117,3 +117,10 @@ test('a pipeline that is followed has one stream, of its own events too', async 
   expect(streams).toHaveLength(1);
   expect(streams[0]).toContain('focus_pipeline=9119');
 });
+
+test('the times of what runs go on while nothing happens', async ({ page }) => {
+  await page.goto('/r/mariadb-corporation/mariadb-columnstore-engine/p/4519');
+  const time = page.getByTestId('running-now').locator('.d').first();
+  const was = await time.innerText();
+  await expect(time).not.toHaveText(was, { timeout: 4000 });
+});

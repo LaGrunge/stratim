@@ -141,7 +141,8 @@
   .ppl .wf .wt.none {
     color: var(--fail-ink);
   }
-  .ppl .wf .wt ~ :is(.st, .d) {
+  .ppl .wf .wt ~ .st,
+  .ppl .wf .wt ~ .d {
     display: none;
   }
   .ppl .wf .st {

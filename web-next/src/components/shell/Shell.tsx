@@ -52,8 +52,7 @@ export function Shell({ children }: { children: ReactNode }) {
   // turned on its side it has the rail: the menu does not come back by itself
   if (menu && !phone) setMenu(false);
   const lost = useLost() && phone;
-  const path = useRouterState({ select: (s) => s.location.pathname });
-  const current = currentScreen(path, ROUTER_BASE);
+  const current = useRouterState({ select: (s) => currentScreen(s.location.pathname, ROUTER_BASE) });
   const counts = useRailCounts();
   // a finger does not reach a button before it presses it
   useEffect(() => {
