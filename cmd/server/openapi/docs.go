@@ -17686,6 +17686,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/SettingOption"
                     }
                 },
+                "placeholder": {
+                    "description": "Placeholder is an example of a text, shown in its field when it is empty.",
+                    "type": "string"
+                },
                 "section": {
                     "type": "string"
                 },

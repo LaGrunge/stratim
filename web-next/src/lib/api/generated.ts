@@ -1663,6 +1663,7 @@ export interface SettingSpec {
   levels?: SettingsAt[];
   max?: number;
   options?: SettingOption[];
+  placeholder?: string;
   section?: string;
   title?: string;
   token?: boolean;

@@ -9524,6 +9524,9 @@
             "$ref": "#/definitions/SettingOption"
           }
         },
+        "placeholder": {
+          "type": "string"
+        },
         "section": {
           "type": "string"
         },

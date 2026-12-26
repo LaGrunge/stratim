@@ -231,9 +231,10 @@
       "key": "config_file",
       "section": "builds",
       "title": "Configuration file",
-      "about": "The file, or with a slash at its end the folder, of the workflows. Empty: .woodpecker/, then .woodpecker.yaml and .woodpecker.yml.",
+      "about": "The file, or with a slash at its end the folder, of the workflows. Empty: .woodpecker/, then .woodpecker.yaml, .woodpecker.yml and .woodpecker.jsonnet.",
       "words": ["path", "yaml", "woodpecker", "folder", "config"],
       "type": "text",
+      "placeholder": ".woodpecker/",
       "levels": [
         {
           "level": "repo",

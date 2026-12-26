@@ -27,6 +27,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/shared/constant"
 )
 
 var updateSchema = flag.Bool("update-schema", false, "write the schema of the settings for the fixtures of the web UI")
@@ -34,7 +36,7 @@ var updateSchema = flag.Bool("update-schema", false, "write the schema of the se
 // TestSettingsSchemaOfFixtures: the web UI is tried with the settings there are.
 func TestSettingsSchemaOfFixtures(t *testing.T) {
 	const file = "../../web-next/fixtures/settings-schema.json"
-	server := &ServerSettings{MaxTimeoutMinutes: 480}
+	server := &ServerSettings{MaxTimeoutMinutes: 480, ConfigPaths: constant.DefaultConfigOrder}
 	TimeoutMinutes.Set(&server.Defaults, 60)
 	ApprovalRequiredFor.Set(&server.Defaults, RequireApprovalForks)
 	is, err := json.MarshalIndent(NewSettingsSchema(server, true), "", "  ")
@@ -45,6 +47,25 @@ func TestSettingsSchemaOfFixtures(t *testing.T) {
 	was, err := os.ReadFile(file)
 	require.NoError(t, err)
 	assert.JSONEq(t, string(is), string(was), "run the test with -update-schema, then prettier, and commit "+file)
+}
+
+// TestSettingsSchemaConfigPaths: where the config is looked for is as the server is set to.
+func TestSettingsSchemaConfigPaths(t *testing.T) {
+	const about = "The file, or with a slash at its end the folder, of the workflows."
+	for _, test := range []struct {
+		paths              []string
+		about, placeholder string
+	}{
+		{nil, about, ""},
+		{[]string{"ci/"}, about + " Empty: ci/.", "ci/"},
+		{[]string{"ci/", "ci.yaml"}, about + " Empty: ci/, then ci.yaml.", "ci/"},
+		{[]string{"a/", "b", "c", "d"}, about + " Empty: a/, then b, c and d.", "a/"},
+	} {
+		schema := NewSettingsSchema(&ServerSettings{ConfigPaths: test.paths}, true)
+		i := slices.IndexFunc(schema.Settings, func(s SettingSpec) bool { return s.Key == ConfigFile.Key() })
+		assert.Equal(t, test.about, schema.Settings[i].About)
+		assert.Equal(t, test.placeholder, schema.Settings[i].Placeholder)
+	}
 }
 
 // TestSettingsSchema: no setting is without words, a section or somebody who may

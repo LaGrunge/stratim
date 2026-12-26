@@ -33,6 +33,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/textfile"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/constant"
 )
 
 // now is the clock of the tests.
@@ -368,7 +369,7 @@ func (b *fakeBackend) Settings(repo string) (*view.SettingsView, error) {
 }
 
 func (b *fakeBackend) SettingsSchema() *model.SettingsSchema {
-	return model.NewSettingsSchema(new(model.ServerSettings), true)
+	return model.NewSettingsSchema(&model.ServerSettings{ConfigPaths: constant.DefaultConfigOrder}, true)
 }
 
 func (b *fakeBackend) SettingsHistory(_ string, q view.SettingsHistoryQuery) (*view.SettingsHistory, error) {

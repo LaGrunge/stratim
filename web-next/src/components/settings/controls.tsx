@@ -210,7 +210,7 @@ export function Typed({ spec, is, drafts }: { spec: Spec; is: SettingValue; draf
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          placeholder={url ? 'https://' : is.value === '' ? '.woodpecker/' : undefined}
+          placeholder={url ? 'https://' : is.value === '' ? spec.placeholder : undefined}
           value={drafts.text(key)}
           onChange={(e) => drafts.type(key, e.target.value)}
           onKeyDown={(e) => {
