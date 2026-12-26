@@ -12959,6 +12959,68 @@ func (_c *MockStore_PipelinesLeftUnstarted_Call) RunAndReturn(run func() ([]int6
 	return _c
 }
 
+// PipelinesOfCommit provides a mock function for the type MockStore
+func (_mock *MockStore) PipelinesOfCommit(pipeline *model.Pipeline) ([]*model.Pipeline, error) {
+	ret := _mock.Called(pipeline)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelinesOfCommit")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) ([]*model.Pipeline, error)); ok {
+		return returnFunc(pipeline)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) []*model.Pipeline); ok {
+		r0 = returnFunc(pipeline)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Pipeline) error); ok {
+		r1 = returnFunc(pipeline)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelinesOfCommit_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinesOfCommit'
+type MockStore_PipelinesOfCommit_Call struct {
+	*mock.Call
+}
+
+// PipelinesOfCommit is a helper method to define mock.On call
+//   - pipeline *model.Pipeline
+func (_e *MockStore_Expecter) PipelinesOfCommit(pipeline any) *MockStore_PipelinesOfCommit_Call {
+	return &MockStore_PipelinesOfCommit_Call{Call: _e.mock.On("PipelinesOfCommit", pipeline)}
+}
+
+func (_c *MockStore_PipelinesOfCommit_Call) Run(run func(pipeline *model.Pipeline)) *MockStore_PipelinesOfCommit_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelinesOfCommit_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_PipelinesOfCommit_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_PipelinesOfCommit_Call) RunAndReturn(run func(pipeline *model.Pipeline) ([]*model.Pipeline, error)) *MockStore_PipelinesOfCommit_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelinesRunning provides a mock function for the type MockStore
 func (_mock *MockStore) PipelinesRunning(afterID int64, limit int) ([]*model.Pipeline, error) {
 	ret := _mock.Called(afterID, limit)

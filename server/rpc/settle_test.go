@@ -345,6 +345,8 @@ func (r *recordedStatuses) Pipeline(pipelineID int64) {
 	r.pipelines = append(r.pipelines, pipelineID)
 }
 
+func (r *recordedStatuses) Ended(int64) {}
+
 func (r *recordedStatuses) Workflow(_, workflowID int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

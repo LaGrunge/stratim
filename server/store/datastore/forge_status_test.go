@@ -147,3 +147,94 @@ func TestForgeStatusCandidatesNote(t *testing.T) {
 	require.NoError(t, store.WorkflowUpdate(w))
 	assert.True(t, unsent(), "the note dropped: sent again")
 }
+
+func TestPipelinesOfCommit(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step))
+	defer closer()
+	add := func(p model.Pipeline, names ...string) *model.Pipeline {
+		_, err := store.engine.Insert(&p)
+		require.NoError(t, err)
+		var workflows []*model.Workflow
+		for i, name := range names {
+			workflows = append(workflows, &model.Workflow{PipelineID: p.ID, PID: i + 1, AxisID: i, Name: name, State: model.StatusSkipped})
+		}
+		require.NoError(t, store.WorkflowsCreate(workflows))
+		return &p
+	}
+	push := func(repo, number int64, commit string) model.Pipeline {
+		return model.Pipeline{RepoID: repo, Number: number, Event: model.EventPush, Commit: commit}
+	}
+	older := add(push(1, 1, "a"), "test")
+	p := add(push(1, 2, "a"), "test")
+	add(push(1, 3, "b"), "test")
+	add(push(2, 1, "a"), "test")
+	add(model.Pipeline{RepoID: 1, Number: 4, Event: model.EventManual, Commit: "a"}, "test")
+	bare := add(push(1, 5, "a"))
+	full := push(1, 6, "a")
+	full.Status, full.Branch, full.Ref, full.Refspec = model.StatusFailure, "main", "refs/heads/main", "x:y"
+	full.Cron, full.SelectedWorkflow, full.ForgeURL = "nightly", "w", "https://forge/1"
+	full.CancelInfo, full.ReusedWorkflows = &model.CancelInfo{CanceledByUser: "ann"}, []*model.ReusedWorkflow{{Name: "slow", WorkflowID: 7}}
+	newest := add(full, "test", "build")
+
+	got, err := store.PipelinesOfCommit(p)
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	assert.Equal(t, []int64{newest.ID, bare.ID, older.ID}, []int64{got[0].ID, got[1].ID, got[2].ID})
+	n := got[0]
+	assert.Equal(t, []any{full.Status, full.Branch, full.Ref, full.Refspec, full.Cron, full.SelectedWorkflow, full.ForgeURL, full.Event, full.CancelInfo, full.ReusedWorkflows},
+		[]any{n.Status, n.Branch, n.Ref, n.Refspec, n.Cron, n.SelectedWorkflow, n.ForgeURL, n.Event, n.CancelInfo, n.ReusedWorkflows})
+	require.Len(t, n.Workflows, 2)
+	assert.Equal(t, []any{"build", 1}, []any{n.Workflows[1].Name, n.Workflows[1].AxisID})
+	assert.Empty(t, got[1].Workflows)
+
+	for i := range int64(maxOfCommit) {
+		add(push(1, 10+i, "a"))
+	}
+	got, err = store.PipelinesOfCommit(p)
+	require.NoError(t, err)
+	assert.Len(t, got, maxOfCommit)
+	assert.Greater(t, got[maxOfCommit-1].ID, newest.ID, "the newest")
+}
+
+// A skipped workflow that restarts took over is unsent by how the last of them ended.
+func TestForgeStatusOfTheTakenOver(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus))
+	defer closer()
+	add := func(number int64, status model.StatusValue, change func(*model.Pipeline)) *model.Pipeline {
+		p := &model.Pipeline{RepoID: 1, Number: number, Status: status, Event: model.EventPush, Commit: "a"}
+		change(p)
+		_, err := store.engine.Insert(p)
+		require.NoError(t, err)
+		return p
+	}
+	original := add(1, model.StatusFailure, func(*model.Pipeline) {})
+	workflows := []*model.Workflow{
+		{PipelineID: original.ID, PID: 1, Name: "alarm", State: model.StatusSkipped},
+		{PipelineID: original.ID, PID: 2, Name: "slow", State: model.StatusFailure},
+		{PipelineID: original.ID, PID: 3, Name: "left", State: model.StatusSkipped},
+	}
+	require.NoError(t, store.WorkflowsCreate(workflows))
+	takes := func(p *model.Pipeline) {
+		p.PartialRestart, p.CancelInfo = true, &model.CancelInfo{CanceledByUser: "ann"}
+		p.ReusedWorkflows = []*model.ReusedWorkflow{{WorkflowID: workflows[0].ID}, {WorkflowID: workflows[1].ID}}
+	}
+	add(2, model.StatusFailure, takes)
+	third := add(3, model.StatusSuccess, takes)
+	add(4, model.StatusSuccess, func(p *model.Pipeline) { p.PartialRestart, p.Commit = true, "b" })
+	add(5, model.StatusSuccess, func(*model.Pipeline) {})
+
+	restarts, err := store.PipelinesOfCommit(original)
+	require.NoError(t, err)
+	assert.Equal(t, third.ID, model.TookOver(restarts, workflows[0].ID).ID)
+	assert.Nil(t, model.TookOver(restarts, workflows[2].ID))
+
+	candidates, err := store.ForgeStatusCandidates(0, 0, 100)
+	require.NoError(t, err)
+	by := make(map[int64]model.StatusValue)
+	for _, c := range candidates {
+		by[c.WorkflowID] = c.PipelineStatus
+	}
+	assert.Equal(t, map[int64]model.StatusValue{
+		workflows[0].ID: model.StatusSuccess, workflows[1].ID: model.StatusFailure, workflows[2].ID: model.StatusFailure,
+	}, by)
+}

@@ -19,6 +19,7 @@ package scenarios
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +75,13 @@ var flakyPasses = map[string]string{"FLAKY_EXIT": "0"}
 // slow runs, on a server where a push cancels the previous pipelines.
 func failedWhileRunning(t *testing.T, vars map[string]string, extra ...*forge_types.FileMeta) (*setup.ServerEnv, *model.Pipeline) {
 	t.Helper()
-	env := setup.StartServer(t.Context(), t, append(append([]*forge_types.FileMeta{}, restartRunningFiles...), extra...))
+	files := append([]*forge_types.FileMeta{}, extra...)
+	for _, f := range restartRunningFiles {
+		if !slices.ContainsFunc(extra, func(e *forge_types.FileMeta) bool { return e.Name == f.Name }) {
+			files = append(files, f)
+		}
+	}
+	env := setup.StartServer(t.Context(), t, files)
 	agent := setup.StartAgent(t, env.GRPCAddr, setup.WithCapacity(4))
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 	storetest.SetSettings(t, env.Store, env.Fixtures.Repo, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush}))
@@ -238,4 +245,36 @@ func TestRestartFailedWhileRunningCanceled(t *testing.T) {
 			assert.NotNil(t, killed.CancelInfo)
 		}
 	})
+}
+
+// alarmFile waits for slow, and runs only if that fails.
+var alarmFile = &forge_types.FileMeta{Name: ".woodpecker/alarm.yaml", Data: []byte(`
+skip_clone: true
+depends_on: [slow]
+when:
+  - status: [failure]
+steps:
+  - name: alarm
+    image: dummy
+    commands: [echo alarm]
+`)}
+
+// TestRestartFailedWhileRunningSkipped: a workflow that the restart took over waiting,
+// and that is skipped, is told to the forge by how the restart ended, in either order.
+func TestRestartFailedWhileRunningSkipped(t *testing.T) {
+	for name, flaky := range map[string]string{"the original ends first": "13s", "about at once": "0s"} {
+		t.Run(name, func(t *testing.T) {
+			yaml := strings.Replace(string(restartRunningFiles[0].Data), "STEP_EXIT_CODE", "SLEEP: '${FLAKY_SLEEP:-0s}'\n      STEP_EXIT_CODE", 1)
+			slept := &forge_types.FileMeta{Name: restartRunningFiles[0].Name, Data: []byte(yaml)}
+			env, original := failedWhileRunning(t, nil, slept, alarmFile)
+			alarm := workflowNamed(t, env, original, "alarm")
+			restarted, err := restartFailed(t, env, original, map[string]string{"FLAKY_EXIT": "0", "FLAKY_SLEEP": flaky})
+			require.NoError(t, err)
+
+			ended := setup.WaitForPipelineStatus(t, env.Store, original.ID, model.StatusFailure, 20*time.Second)
+			require.Equal(t, model.StatusSkipped, workflowNamed(t, env, ended, "alarm").State)
+			setup.WaitForPipelineStatus(t, env.Store, restarted.ID, model.StatusSuccess, 20*time.Second)
+			assertTold(t, env, alarm, "Skipped: the pipeline passed without it", model.StatusPending, model.StatusSuccess)
+		})
+	}
 }

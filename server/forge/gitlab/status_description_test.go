@@ -55,3 +55,42 @@ func TestStatusDescription(t *testing.T) {
 		&model.Workflow{Name: "test", State: model.StatusFailure, StatusNote: "3 tests failed since abc123"}))
 	assert.Equal(t, "Pipeline failed", sent.Description)
 }
+
+// What the forge is sent of a workflow that did not run, by how its pipeline ended.
+func TestStatusOfOneThatDidNotRun(t *testing.T) {
+	var sent struct {
+		State string `json:"state"`
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/7", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":7}`))
+	})
+	mux.HandleFunc("/api/v4/projects/7/statuses/abc123", func(w http.ResponseWriter, r *http.Request) {
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	g := load(server.URL)
+	for _, tt := range []struct {
+		workflow, pipeline model.StatusValue
+		want               string
+	}{
+		{model.StatusSkipped, model.StatusRunning, "pending"},
+		{model.StatusSkipped, model.StatusSuccess, "success"},
+		{model.StatusSkipped, model.StatusFailure, "failed"},
+		{model.StatusSkipped, model.StatusKilled, "canceled"},
+		{model.StatusBlocked, model.StatusError, "failed"},
+		{model.StatusDeclined, model.StatusDeclined, "failed"},
+	} {
+		require.NoError(t, g.Status(t.Context(), &model.User{AccessToken: "token"},
+			&model.Repo{ForgeRemoteID: "7", Owner: "octocat", Name: "hello"},
+			&model.Pipeline{Number: 9, Event: model.EventPush, Commit: "abc123", Status: tt.pipeline},
+			&model.Workflow{Name: "test", State: tt.workflow}))
+		assert.Equal(t, tt.want, sent.State, "%s in a pipeline %s", tt.workflow, tt.pipeline)
+	}
+}

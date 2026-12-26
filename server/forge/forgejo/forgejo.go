@@ -322,7 +322,7 @@ func (c *Forgejo) Status(ctx context.Context, user *model.User, repo *model.Repo
 		repo.Name,
 		pipeline.Commit,
 		forgejo.CreateStatusOption{
-			State:       getStatus(workflow.State),
+			State:       getStatus(model.ToldState(workflow.State, pipeline.Status)),
 			TargetURL:   common.GetPipelineStatusURL(repo, pipeline, workflow),
 			Description: common.StatusDescription(pipeline, workflow, forge.CapabilitiesOf(c).StatusDescriptionMax),
 			Context:     common.GetPipelineStatusContext(repo, pipeline, workflow),

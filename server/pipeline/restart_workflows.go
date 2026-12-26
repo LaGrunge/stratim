@@ -362,6 +362,7 @@ func selectWorkflows(old []ranWorkflow, items []*builder.Item) (*workflowSelecti
 			Name:        wf.Name,
 			Environ:     wf.Environ,
 			AwaitsRerun: awaits,
+			TakenLive:   wf.Live,
 			// the position in this config's matrix, like the forge status
 			// of the variant in this pipeline
 			AxisID:         item.Workflow.AxisID,

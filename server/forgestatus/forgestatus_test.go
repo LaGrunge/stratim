@@ -21,6 +21,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -92,9 +94,13 @@ func (s *fakeStore) ForgeStatusCandidates(since, before int64, limit int) ([]*mo
 			continue
 		}
 		for _, w := range s.workflows[id] {
+			status := p.Status
+			if by := model.TookOver(s.others(p), w.ID); by != nil && w.State == model.StatusSkipped {
+				status = by.Status
+			}
 			if before == 0 || w.ID < before {
 				out = append(out, &model.ForgeStatusCandidate{
-					WorkflowID: w.ID, PipelineID: id, State: w.State, StatusNote: w.StatusNote, PipelineEvent: p.Event, PipelineStatus: p.Status, Value: s.taken[w.ID],
+					WorkflowID: w.ID, PipelineID: id, State: w.State, StatusNote: w.StatusNote, PipelineEvent: p.Event, PipelineStatus: status, Value: s.taken[w.ID],
 				})
 			}
 		}
@@ -161,11 +167,29 @@ func (s *fakeStore) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, erro
 	return byID, nil
 }
 
+func (s *fakeStore) PipelinesOfCommit(p *model.Pipeline) ([]*model.Pipeline, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.others(p), nil
+}
+
+func (s *fakeStore) others(p *model.Pipeline) (others []*model.Pipeline) {
+	for id, o := range s.pipelines {
+		if id != p.ID && o.Commit == p.Commit && o.Event == p.Event {
+			c := *o
+			c.Workflows = s.workflows[id]
+			others = append(others, &c)
+		}
+	}
+	slices.SortFunc(others, func(a, b *model.Pipeline) int { return cmp.Compare(b.ID, a.ID) })
+	return others
+}
+
 // set puts the pipeline in the store with the workflows in the states given.
 func (s *fakeStore) set(pipelineID int64, status model.StatusValue, states ...model.StatusValue) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pipelines[pipelineID] = &model.Pipeline{ID: pipelineID, RepoID: 1, Number: pipelineID, Status: status, Created: time.Now().Unix()}
+	s.pipelines[pipelineID] = &model.Pipeline{ID: pipelineID, RepoID: 1, Number: pipelineID, Commit: strconv.FormatInt(pipelineID, 10), Status: status, Created: time.Now().Unix()}
 	s.workflows[pipelineID] = nil
 	for i, state := range states {
 		s.workflows[pipelineID] = append(s.workflows[pipelineID], &model.Workflow{
@@ -192,10 +216,11 @@ type fakeForge struct {
 	errs    []error
 	block   chan struct{} // when set, every request waits for it to close
 	reqTime []time.Time
+	onTaken func(*model.Pipeline, *model.Workflow)
 	order   []int64
 }
 
-func (f *fakeForge) status(ctx context.Context, _ *model.User, _ *model.Repo, _ *model.Pipeline, w *model.Workflow) error {
+func (f *fakeForge) status(ctx context.Context, _ *model.User, _ *model.Repo, p *model.Pipeline, w *model.Workflow) error {
 	f.mu.Lock()
 	block := f.block
 	f.mu.Unlock()
@@ -220,8 +245,11 @@ func (f *fakeForge) status(ctx context.Context, _ *model.User, _ *model.Repo, _ 
 	if f.taken == nil {
 		f.taken = make(map[int64][]model.StatusValue)
 	}
-	f.taken[w.ID] = append(f.taken[w.ID], w.State)
+	f.taken[w.ID] = append(f.taken[w.ID], model.ToldState(w.State, p.Status))
 	f.order = append(f.order, w.ID)
+	if f.onTaken != nil {
+		f.onTaken(p, w)
+	}
 	return nil
 }
 
@@ -1117,11 +1145,11 @@ func TestSupersededNow(t *testing.T) {
 	s, st, _ := newTestSender(t, fastPolicy)
 	st.set(1, model.StatusRunning, model.StatusSuccess)
 	read := *st.workflows[1][0]
-	assert.False(t, s.supersededNow(&read))
+	assert.False(t, s.supersededNow(st.pipelines[1], &read))
 	st.mu.Lock()
 	st.workflows[1][0].SupersededBy = 2
 	st.mu.Unlock()
-	assert.True(t, s.supersededNow(&read), "restarted since it was read, though it passed")
+	assert.True(t, s.supersededNow(st.pipelines[1], &read), "restarted since it was read, though it passed")
 }
 
 // A workflow restarted in another pipeline has its status from there: this
@@ -1136,4 +1164,401 @@ func TestSupersededNotSent(t *testing.T) {
 	idle(t, s)
 	assert.Empty(t, ff.Taken(100))
 	assert.Equal(t, []model.StatusValue{model.StatusSuccess}, ff.Taken(101))
+}
+
+// A workflow that did not run stays pending at the forge until its pipeline ends, with
+// no request for it; then it is told once, by how that ended, the start after it included.
+func TestDidNotRun(t *testing.T) {
+	const pending, skipped, blocked = model.StatusPending, model.StatusSkipped, model.StatusBlocked
+	for _, tt := range []struct {
+		name  string
+		first model.StatusValue // of the workflow, as the pipeline is made
+		then  model.StatusValue // while the pipeline runs on
+		end   model.StatusValue // of the pipeline
+		want  []model.StatusValue
+	}{
+		{"the pipeline passed", pending, skipped, model.StatusSuccess, []model.StatusValue{pending, model.StatusSuccess}},
+		{"it failed", pending, skipped, model.StatusFailure, []model.StatusValue{pending, model.StatusError}},
+		{"it timed out", pending, skipped, model.StatusTimeout, []model.StatusValue{pending, model.StatusError}},
+		{"all of it was skipped", pending, skipped, skipped, []model.StatusValue{pending, model.StatusError}},
+		{"it was canceled", pending, skipped, model.StatusKilled, []model.StatusValue{pending, model.StatusCanceled}},
+		{"it was canceled before it started", pending, skipped, model.StatusCanceled, []model.StatusValue{pending, model.StatusCanceled}},
+		{"it was canceled while it waited for an approval", blocked, blocked, model.StatusKilled, []model.StatusValue{blocked, model.StatusCanceled}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, st, ff := newTestSender(t, fastPolicy)
+			running := model.StatusRunning
+			if tt.first == blocked {
+				running = blocked
+			}
+			st.set(1, running, tt.first)
+			s.Pipeline(1)
+			idle(t, s)
+			st.set(1, running, tt.then)
+			s.Pipeline(1)
+			idle(t, s)
+			assert.Equal(t, 1, ff.Calls(), "it has that state already")
+
+			st.set(1, tt.end, tt.then)
+			for range 2 {
+				s.Pipeline(1)
+				idle(t, s)
+			}
+			assert.Equal(t, tt.want, ff.Taken(100))
+			assert.Equal(t, 2, ff.Calls())
+
+			again := &fakeForge{}
+			s = startSender(t, st, again, fastPolicy)
+			s.Resend(t.Context())
+			idle(t, s)
+			assert.Zero(t, again.Calls())
+		})
+	}
+}
+
+// The server stopped between the skip and the end of the pipeline, or right after that
+// was written: the start tells it.
+func TestDidNotRunAfterRestart(t *testing.T) {
+	s, st, _ := newTestSender(t, fastPolicy)
+	st.set(1, model.StatusRunning, model.StatusSkipped)
+	s.Pipeline(1)
+	idle(t, s)
+
+	quiet := &fakeForge{}
+	s = startSender(t, st, quiet, fastPolicy)
+	s.Resend(t.Context())
+	idle(t, s)
+	assert.Zero(t, quiet.Calls(), "the pipeline did not end")
+
+	st.set(1, model.StatusFailure, model.StatusSkipped)
+	ff := &fakeForge{}
+	s = startSender(t, st, ff, fastPolicy)
+	s.Resend(t.Context())
+	idle(t, s)
+	assert.Equal(t, []model.StatusValue{model.StatusError}, ff.Taken(100))
+}
+
+// of puts the pipeline in the store with one workflow, of commit "c".
+func (s *fakeStore) of(id int64, status, state model.StatusValue, more ...func(*model.Pipeline, *model.Workflow)) {
+	s.set(id, status, state)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pipelines[id].Commit = "c"
+	for _, change := range more {
+		change(s.pipelines[id], s.workflows[id][0])
+	}
+}
+
+// Only a newer one of its line keeps a pipeline from telling: #1 is older than #2, one of them runs or ended
+// and was told, then the other goes on as last says.
+func TestWhoTellsTheCheck(t *testing.T) {
+	const success, failure, pending, blocked = model.StatusSuccess, model.StatusFailure, model.StatusPending, model.StatusBlocked
+	for _, tt := range []struct {
+		last               string
+		pipeline, workflow model.StatusValue
+		told               model.StatusValue
+	}{
+		{"failed", failure, failure, failure},
+		{"killed", model.StatusKilled, model.StatusKilled, model.StatusKilled},
+		{"canceled before it started", model.StatusKilled, model.StatusSkipped, model.StatusCanceled},
+		{"skipped, and the pipeline failed", failure, model.StatusSkipped, model.StatusError},
+		{"passed", success, success, success},
+		{"skipped, and the pipeline passed", success, model.StatusSkipped, success},
+		{"pending", pending, pending, pending},
+		{"running", model.StatusRunning, model.StatusRunning, model.StatusRunning},
+	} {
+		for _, first := range []model.StatusValue{success, model.StatusRunning, failure} {
+			for place, sent := range map[string]bool{
+				"older, same line": false, "newer, same line": true, "older, another line": true, "newer, another line": true,
+			} {
+				t.Run(tt.last+", "+place+", over "+string(first), func(t *testing.T) {
+					s, st, ff := newTestSender(t, fastPolicy)
+					last, other := int64(1), int64(2)
+					if strings.HasPrefix(place, "newer") {
+						last, other = 2, 1
+					}
+					branch := func(p *model.Pipeline, _ *model.Workflow) {
+						p.Event, p.Branch = model.EventPush, "main"
+						if p.ID == 2 && strings.HasSuffix(place, "another line") {
+							p.Branch = "topic"
+						}
+					}
+					put := func(id int64, pipeline, workflow model.StatusValue) {
+						st.of(id, pipeline, workflow, branch)
+						s.Pipeline(id)
+						idle(t, s)
+					}
+					put(1, blocked, blocked)
+					put(2, blocked, blocked)
+					before := len(ff.Taken(last*100)) + 1
+					put(other, first, first)
+					put(last, tt.pipeline, tt.workflow)
+
+					want := last * 100
+					if !sent {
+						want = other * 100
+					}
+					if last == 1 || strings.HasSuffix(place, "another line") {
+						order := ff.Order()
+						assert.Equal(t, want, order[len(order)-1], "who told it last")
+					}
+					if taken := ff.Taken(last * 100); sent {
+						assert.Equal(t, tt.told, taken[len(taken)-1])
+					} else {
+						assert.Less(t, len(taken), before)
+					}
+
+					again := &fakeForge{}
+					s = startSender(t, st, again, fastPolicy)
+					s.Resend(t.Context())
+					idle(t, s)
+					assert.Zero(t, again.Calls(), "a start sends no more")
+				})
+			}
+		}
+	}
+}
+
+// What is another line: the forge has one check of the commit for them all.
+func TestAnotherLine(t *testing.T) {
+	for name, tt := range map[string]struct {
+		event model.WebhookEvent
+		set   func(p *model.Pipeline, n string)
+	}{
+		"branches":      {model.EventPush, func(p *model.Pipeline, n string) { p.Branch, p.Ref = n, "refs/heads/"+n }},
+		"pull requests": {model.EventPull, func(p *model.Pipeline, n string) { p.Ref = "refs/pull/" + n + "/head" }},
+		"crons":         {model.EventCron, func(p *model.Pipeline, n string) { p.Branch, p.Cron = "main", n }},
+		"tags":          {model.EventTag, func(p *model.Pipeline, n string) { p.Ref = "refs/tags/" + n }},
+		"releases":      {model.EventRelease, func(p *model.Pipeline, n string) { p.Ref = "refs/tags/" + n }},
+		"by hand":       {model.EventManual, func(p *model.Pipeline, n string) { p.Branch, p.SelectedWorkflow = "main", n }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for second, want := range map[string][]model.StatusValue{"1": {model.StatusRunning}, "2": {model.StatusRunning, model.StatusFailure}} {
+				s, st, ff := newTestSender(t, fastPolicy)
+				put := func(id int64, status model.StatusValue, n string) {
+					st.of(id, status, status, func(p *model.Pipeline, _ *model.Workflow) { p.Event = tt.event; tt.set(p, n) })
+					s.Pipeline(id)
+					idle(t, s)
+				}
+				put(1, model.StatusRunning, "1")
+				put(2, model.StatusSuccess, second)
+				put(1, model.StatusFailure, "1")
+				assert.Equal(t, want, ff.Taken(100), "the other is %s", second)
+			}
+		})
+	}
+}
+
+// The check of a commit does not stay red or pending for a line that is dead, or a pipeline
+// that a newer one replaced: another line that passes later tells.
+func TestDeadLineHoldsNothing(t *testing.T) {
+	const running, pending, success, failure = model.StatusRunning, model.StatusPending, model.StatusSuccess, model.StatusFailure
+	const skipped, killed, blocked, deleted = model.StatusSkipped, model.StatusKilled, model.StatusBlocked, model.StatusValue("deleted")
+	type event struct {
+		id               int64
+		line             string
+		status, workflow model.StatusValue
+	}
+	for name, events := range map[string][]event{
+		"a pull request is closed after a failure": {
+			{1, "refs/pull/10/head", failure, failure},
+			{2, "refs/pull/11/head", running, running},
+			{2, "refs/pull/11/head", success, success},
+		},
+		"a pull request is closed while it waits for approval": {
+			{1, "refs/pull/10/head", blocked, blocked},
+			{2, "refs/pull/11/head", running, running},
+			{2, "refs/pull/11/head", success, success},
+		},
+		"the pipeline of another branch is deleted": {
+			{1, "topic", failure, failure},
+			{2, "main", success, success},
+			{1, "topic", deleted, deleted},
+		},
+		"both canceled, then run again": {
+			{1, "main", running, pending},
+			{2, "topic", running, pending},
+			{1, "main", killed, skipped},
+			{2, "topic", killed, skipped},
+			{3, "main", running, pending},
+			{4, "topic", running, pending},
+			{3, "main", success, skipped},
+			{4, "topic", success, skipped},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, st, ff := newTestSender(t, fastPolicy)
+			var last model.StatusValue
+			for _, e := range events {
+				if e.status == deleted {
+					st.mu.Lock()
+					delete(st.pipelines, e.id)
+					delete(st.workflows, e.id)
+					st.mu.Unlock()
+				} else {
+					st.of(e.id, e.status, e.workflow, func(p *model.Pipeline, _ *model.Workflow) {
+						p.Event, p.Branch = model.EventPush, e.line
+						if strings.HasPrefix(e.line, "refs/pull/") {
+							p.Event, p.Branch, p.Ref = model.EventPull, "main", e.line
+						}
+					})
+				}
+				before := ff.Calls()
+				s.Pipeline(e.id)
+				idle(t, s)
+				if ff.Calls() > before {
+					taken := ff.Taken(e.id * 100)
+					last = taken[len(taken)-1]
+				}
+			}
+			assert.Equal(t, success, last)
+			s = startSender(t, st, ff, fastPolicy)
+			before := ff.Calls()
+			s.Resend(t.Context())
+			idle(t, s)
+			assert.Equal(t, before, ff.Calls(), "a start sends no more")
+		})
+	}
+}
+
+// Two skipped workflows of two lines do not withhold for each other, and a deployment for
+// none; an approval that comes late tells nothing over a newer one of the line.
+func TestNothingIsLeftPending(t *testing.T) {
+	const running, pending, success, skipped, blocked = model.StatusRunning, model.StatusPending, model.StatusSuccess, model.StatusSkipped, model.StatusBlocked
+	s, st, ff := newTestSender(t, fastPolicy)
+	put := func(id int64, pipeline, workflow model.StatusValue, change func(*model.Pipeline)) {
+		st.of(id, pipeline, workflow, func(p *model.Pipeline, _ *model.Workflow) { change(p) })
+		s.Pipeline(id)
+		idle(t, s)
+	}
+	of := func(branch string) func(*model.Pipeline) {
+		return func(p *model.Pipeline) { p.Event, p.Branch = model.EventPush, branch }
+	}
+	put(1, running, pending, of("main"))
+	put(2, running, pending, of("topic"))
+	st.of(1, success, skipped, func(p *model.Pipeline, _ *model.Workflow) { of("main")(p) })
+	st.of(2, success, skipped, func(p *model.Pipeline, _ *model.Workflow) { of("topic")(p) })
+	s.Pipeline(1)
+	s.Pipeline(2)
+	idle(t, s)
+	assert.Equal(t, []model.StatusValue{pending, success}, ff.Taken(100))
+	assert.Equal(t, []model.StatusValue{pending, success}, ff.Taken(200))
+
+	cron := func(p *model.Pipeline) { p.Event = model.EventCron }
+	put(3, blocked, blocked, cron)
+	put(4, success, success, cron)
+	put(3, running, pending, cron)
+	put(3, success, skipped, cron)
+	assert.Equal(t, []model.StatusValue{blocked}, ff.Taken(300), "approved late")
+
+	deploy := func(p *model.Pipeline) { p.Event = model.EventDeploy }
+	put(5, running, running, deploy)
+	put(6, success, success, deploy)
+	put(5, model.StatusKilled, model.StatusKilled, deploy)
+	assert.Equal(t, []model.StatusValue{running, model.StatusKilled}, ff.Taken(500))
+}
+
+// #1 waits, #2 is a whole one, #3 a restart of #1 that took its workflow over: from
+// then on #3 tells it.
+func TestTakenOverByNewer(t *testing.T) {
+	const running, success, failure = model.StatusRunning, model.StatusSuccess, model.StatusFailure
+	for _, ended := range []model.StatusValue{failure, success} {
+		s, st, ff := newTestSender(t, fastPolicy)
+		put := func(id int64, status model.StatusValue, change func(*model.Pipeline, *model.Workflow)) {
+			st.of(id, status, status, change)
+			s.Pipeline(id)
+			idle(t, s)
+		}
+		none := func(*model.Pipeline, *model.Workflow) {}
+		took := func(state model.StatusValue) func(*model.Pipeline, *model.Workflow) {
+			return func(p *model.Pipeline, w *model.Workflow) {
+				p.PartialRestart, w.Name = true, "flaky"
+				p.ReusedWorkflows = []*model.ReusedWorkflow{{Name: "w", WorkflowID: 100, State: state, TakenLive: true}}
+			}
+		}
+		put(1, running, none)
+		put(2, running, none)
+		put(3, running, took(running))
+		put(1, ended, none)
+		put(3, ended, took(ended))
+		put(2, success, none)
+		assert.Equal(t, []model.StatusValue{running, ended}, ff.Taken(100))
+		assert.Equal(t, []model.StatusValue{running}, ff.Taken(200), "#3 %s", ended)
+	}
+}
+
+// A skipped workflow that restarts took over is told by how the last of them ended,
+// whichever of the pipelines ends first; a start tells what a stop kept back.
+func TestSkippedTakenOver(t *testing.T) {
+	const running, success, failure, skipped = model.StatusRunning, model.StatusSuccess, model.StatusFailure, model.StatusSkipped
+	restart := func(p *model.Pipeline, w *model.Workflow) {
+		p.PartialRestart, w.Name = true, "flaky"
+		p.ReusedWorkflows = []*model.ReusedWorkflow{{WorkflowID: 100, State: model.StatusSkipped, TakenLive: true}}
+	}
+	broken := func(p *model.Pipeline, _ *model.Workflow) {
+		p.Errors = []*pipeline_errors.PipelineError{{Message: "cannot start"}}
+	}
+	type step struct {
+		id     int64
+		status model.StatusValue
+		more   []func(*model.Pipeline, *model.Workflow)
+	}
+	first := func(status model.StatusValue) step { return step{id: 1, status: status} }
+	then := func(id int64, status model.StatusValue, more ...func(*model.Pipeline, *model.Workflow)) step {
+		return step{id, status, append([]func(*model.Pipeline, *model.Workflow){restart}, more...)}
+	}
+	for _, tt := range []struct {
+		name  string
+		steps []step
+		want  model.StatusValue
+	}{
+		{"it ends first", []step{then(2, running), first(failure), then(2, success)}, success},
+		{"the restart ends first", []step{then(2, running), then(2, success), first(failure)}, success},
+		{"the restart fails", []step{then(2, running), first(failure), then(2, failure)}, model.StatusError},
+		{"the restart is canceled", []step{then(2, running), first(failure), then(2, model.StatusKilled)}, model.StatusCanceled},
+		{"the restart cannot start", []step{then(2, running), first(failure), then(2, model.StatusError, broken)}, model.StatusError},
+		{"restarted twice", []step{then(2, running), first(failure), then(3, running), then(2, failure), then(3, success)}, success},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, st, ff := newTestSender(t, fastPolicy)
+			st.of(1, running, model.StatusPending)
+			s.Pipeline(1)
+			idle(t, s)
+			st.of(1, running, skipped)
+			for i, step := range tt.steps {
+				state := skipped
+				if step.id != 1 {
+					state = success
+				}
+				if i == len(tt.steps)-1 {
+					before := &fakeForge{}
+					starts := startSender(t, st, before, fastPolicy)
+					starts.Resend(t.Context())
+					idle(t, starts)
+					if step.id != 1 { // else the restart ended already
+						assert.Empty(t, before.Taken(100), "not before the last ended")
+					}
+				}
+				st.of(step.id, step.status, state, step.more...)
+				if step.status.IsDone() {
+					s.Ended(step.id)
+				} else {
+					s.Pipeline(step.id)
+				}
+				idle(t, s)
+			}
+			assert.Equal(t, []model.StatusValue{model.StatusPending, tt.want}, ff.Taken(100))
+
+			st.mu.Lock()
+			st.taken[100] = "pending"
+			st.mu.Unlock()
+			late := &fakeForge{}
+			for range 2 {
+				s = startSender(t, st, late, fastPolicy)
+				s.Resend(t.Context())
+				idle(t, s)
+			}
+			assert.Equal(t, []model.StatusValue{tt.want}, late.Taken(100), "once, by a start")
+		})
+	}
 }

@@ -123,6 +123,7 @@ type Store interface {
 	GetRepo(id int64) (*model.Repo, error)
 	GetUser(id int64) (*model.User, error)
 	WorkflowList(pipeline *model.Pipeline) ([]*model.Workflow, error)
+	PipelinesOfCommit(pipeline *model.Pipeline) ([]*model.Pipeline, error)
 	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
 	StepListFromWorkflowFind(workflow *model.Workflow) ([]*model.Step, error)
 	ForgeStatusSet(status *model.ForgeStatus) error
@@ -163,16 +164,17 @@ type Sender struct {
 // marks are the workflows of one pipeline to sync.
 type marks struct {
 	all       bool
+	ended     bool // the pipeline ended: the skipped ones
 	workflows map[int64]bool
 	resend    bool // all of them are resent
 	// at is when each workflow was first marked on its own, and since when
-	// all were, live: a status is timed from it. None for one resent.
+	// all or the skipped were, live: a status is timed from it. None for one resent.
 	at    map[int64]time.Time
 	since time.Time
 }
 
 func (m *marks) add(o *marks) {
-	if o.all {
+	if o.all || o.ended {
 		m.since = earliest(m.since, o.since)
 	}
 	for id, t := range o.at {
@@ -180,12 +182,13 @@ func (m *marks) add(o *marks) {
 	}
 	m.resend = (m.empty() || m.resend) && o.resend
 	m.all = m.all || o.all
+	m.ended = m.ended || o.ended
 	for id := range o.workflows {
 		m.workflows[id] = true
 	}
 }
 
-func (m *marks) empty() bool { return !m.all && len(m.workflows) == 0 }
+func (m *marks) empty() bool { return !m.all && !m.ended && len(m.workflows) == 0 }
 
 func newMarks() *marks {
 	return &marks{workflows: make(map[int64]bool), at: make(map[int64]time.Time)}
@@ -194,7 +197,7 @@ func newMarks() *marks {
 // markedAt is when the workflow was first marked live; zero if it was not.
 func (m *marks) markedAt(workflowID int64) time.Time {
 	t := m.at[workflowID]
-	if m.all {
+	if m.all || m.ended {
 		t = earliest(t, m.since)
 	}
 	return t
@@ -245,6 +248,18 @@ func (s *Sender) Pipeline(pipelineID int64) {
 	}
 	m := newMarks()
 	m.all = true
+	m.since = s.clock()
+	s.mark(pipelineID, m)
+}
+
+// Ended marks the workflows whose status the end of the pipeline decides: the skipped
+// ones, its own and those it took over. A nil sender does nothing.
+func (s *Sender) Ended(pipelineID int64) {
+	if s == nil {
+		return
+	}
+	m := newMarks()
+	m.ended = true
 	m.since = s.clock()
 	s.mark(pipelineID, m)
 }
@@ -471,12 +486,39 @@ func refusedForAuth(err error) bool {
 // supersededNow tells whether a workflow that ended was restarted in
 // another pipeline since it was read: the requests before it may have taken
 // long. One that cannot be read is sent.
-func (s *Sender) supersededNow(w *model.Workflow) bool {
-	if !w.State.IsDone() {
+func (s *Sender) supersededNow(p *model.Pipeline, w *model.Workflow) bool {
+	if !model.ToldState(w.State, p.Status).IsDone() {
 		return false
 	}
 	rows, err := s.store.WorkflowsByID(w.ID)
 	return err == nil && rows[w.ID] != nil && rows[w.ID].SupersededBy != 0
+}
+
+// markTakenOver marks the skipped workflows that the pipeline took over, once it ended:
+// they are told by how it did.
+func (s *Sender) markTakenOver(p *model.Pipeline) error {
+	if !p.Status.IsDone() || len(p.ReusedWorkflows) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(p.ReusedWorkflows))
+	for _, r := range p.ReusedWorkflows {
+		if r.State != model.StatusSuccess && r.WorkflowID != 0 {
+			ids = append(ids, r.WorkflowID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := s.store.WorkflowsByID(ids...)
+	if err != nil {
+		return err
+	}
+	for _, w := range rows {
+		if w.State == model.StatusSkipped {
+			s.Workflow(w.PipelineID, w.ID)
+		}
+	}
+	return nil
 }
 
 // sync sends the statuses of the marked workflows of the pipeline. It
@@ -485,7 +527,7 @@ func (s *Sender) supersededNow(w *model.Workflow) bool {
 func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, time.Duration) {
 	retry := newMarks()
 	retry.resend = todo.resend
-	l, err := s.load(p.id)
+	l, err := s.load(p.id, todo)
 	if errors.Is(err, errGone) {
 		// recorded so that a start does not send them again
 		for _, w := range l.marked(todo) {
@@ -522,8 +564,15 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 			s.done(w.ID, taken)
 			continue
 		}
-		value := model.ForgeStatusValue(l.pipeline.Event, w.State, l.pipeline.Status, w.StatusNote)
+		by, withheld := s.teller(l, w)
+		value := model.ForgeStatusValue(by.Event, w.State, by.Status, w.StatusNote)
 		if s.sentValue(w.ID) == value {
+			s.done(w.ID, taken)
+			continue
+		}
+		if withheld {
+			delete(p.failing, w.ID)
+			s.storeValue(by, w) // for a start not to look again
 			s.done(w.ID, taken)
 			continue
 		}
@@ -543,14 +592,14 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 		if todo.resend && s.paced != nil {
 			s.paced(turn)
 		}
-		if s.supersededNow(w) {
+		if s.supersededNow(by, w) {
 			delete(p.failing, w.ID)
 			s.done(w.ID, taken)
 			continue
 		}
 		s.tellWhereItFailed(w)
 		ctx, cancel := context.WithTimeout(s.ctx, s.policy.Attempt)
-		err := l.forge.Status(ctx, l.user, l.repo, l.pipeline, w)
+		err := l.forge.Status(ctx, l.user, l.repo, by, w)
 		cancel()
 		what := fmt.Sprintf("status %s of %s#%d %s", w.State, l.repo.FullName, l.pipeline.Number, w.Name)
 
@@ -564,7 +613,7 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 				sli.Since(sli.EventToForgeStatus, at, s.clock())
 			}
 			s.setSent(w.ID, value)
-			s.storeValue(l.pipeline, w)
+			s.storeValue(by, w)
 			if fl := p.failing[w.ID]; fl != nil && fl.value == value {
 				log.Info().Msgf("%s: sent after %d failed attempts in %s", what, fl.attempts, time.Since(fl.since).Round(time.Second))
 			}
@@ -572,7 +621,7 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 		case refused:
 			s.setSent(w.ID, "")
 			if !refusedForAuth(err) {
-				s.storeValue(l.pipeline, w) // not sent again on start
+				s.storeValue(by, w) // not sent again on start
 			}
 			delete(p.failing, w.ID)
 			log.Error().Err(err).Msgf("%s: refused by the forge", what)
@@ -623,6 +672,7 @@ var errGone = errors.New("gone")
 type loaded struct {
 	pipeline  *model.Pipeline
 	workflows []*model.Workflow
+	others    []*model.Pipeline // of the commit and event, see Store
 	repo      *model.Repo
 	user      *model.User
 	forge     forge.Forge
@@ -635,7 +685,7 @@ func (l *loaded) marked(todo *marks) []*model.Workflow {
 	}
 	var out []*model.Workflow
 	for _, w := range l.workflows {
-		if todo.all || todo.workflows[w.ID] {
+		if todo.all || todo.ended && w.State == model.StatusSkipped || todo.workflows[w.ID] {
 			out = append(out, w)
 		}
 	}
@@ -658,7 +708,7 @@ func (s *Sender) tellWhereItFailed(w *model.Workflow) {
 
 // load reads what the statuses of the pipeline need. With errGone it
 // returns the pipeline and its workflows if they are there.
-func (s *Sender) load(pipelineID int64) (*loaded, error) {
+func (s *Sender) load(pipelineID int64, todo *marks) (*loaded, error) {
 	pipeline, err := s.store.GetPipeline(pipelineID)
 	if errors.Is(err, store_types.ErrRecordNotExist) {
 		log.Debug().Msgf("statuses of pipeline %d: the pipeline was deleted", pipelineID)
@@ -672,6 +722,16 @@ func (s *Sender) load(pipelineID int64) (*loaded, error) {
 		return nil, err
 	}
 	l := &loaded{pipeline: pipeline, workflows: workflows}
+	if pipeline.Event != model.EventDeploy {
+		if l.others, err = s.store.PipelinesOfCommit(pipeline); err != nil {
+			return nil, err
+		}
+	}
+	if (todo.all || todo.ended) && !todo.resend {
+		if err := s.markTakenOver(pipeline); err != nil {
+			return nil, err
+		}
+	}
 	l.repo, err = s.store.GetRepo(pipeline.RepoID)
 	if errors.Is(err, store_types.ErrRecordNotExist) {
 		log.Error().Msgf("statuses of pipeline %d: its repository %d is not in the store", pipelineID, pipeline.RepoID)
