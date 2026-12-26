@@ -15,7 +15,7 @@
 // A section whose settings are drawn by the registry of the server: Builds,
 // Access and Extensions. What is picked holds at once and can be undone; what
 // is typed waits for one button.
-import { useEffect, useState, type ReactNode, type Ref } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { settingsQ, type SetsAt } from '../../lib/api/settings';
 import type { SettingOverrides, SettingsSection } from '../../lib/api/generated';
@@ -44,6 +44,7 @@ import { Overrides } from './Overrides';
 import { PublicKey } from './PublicKey';
 import { ReadOnly } from './ReadOnly';
 import { Foot, useSaving } from './saving';
+import { useLanding } from './useLanding';
 import './Fields.css';
 
 export interface FieldsProps {
@@ -57,6 +58,7 @@ export default function Fields({ at, name, section }: FieldsProps) {
   const { settings: s, error, retry } = useLevel(at, name);
   const schemaQ = useQuery(settingsQ.schema());
   const schema = schemaQ.data;
+  useLanding(!!s && !!schema);
   if (!s || !schema) {
     const failed = error ?? (schemaQ.isFetching ? undefined : schemaQ.error);
     return failed ? (
@@ -88,13 +90,6 @@ function Card({ at, s, of, fields }: { at: SetsAt; s: LevelSettings; of?: Settin
   const section = of?.key ?? '';
   const ownQ = useQuery({ ...settingsQ.overrides(s.id), enabled: at === 'org' });
   const overrides = ownQ.data?.settings;
-  // the one the address names: it is here only now
-  useEffect(() => {
-    const aim = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
-    if (!aim) return;
-    aim.classList.add('aim');
-    aim.scrollIntoView({ block: 'center' });
-  }, []);
   return (
     <div className="card flds" data-testid="fields" ref={drafts.saves.card}>
       {fields.map((spec) => {
@@ -215,7 +210,15 @@ function Row({
   const above = spec.levels?.find((l) => l.level === at)?.change === 'server_admin';
   return (
     <>
-      <div className={isSmall(spec) || !is.can_change ? 'op' : 'op w'} id={spec.key} ref={of} data-testid="field">
+      <div
+        className={isSmall(spec) || !is.can_change ? 'op' : 'op w'}
+        id={spec.key}
+        role="group"
+        aria-labelledby={spec.key + '-t'}
+        ref={of}
+        data-setting={spec.key}
+        data-testid="field"
+      >
         <div>
           <h3 id={spec.key + '-t'}>{spec.title}</h3>
           <p id={spec.key + '-a'}>

@@ -25,10 +25,12 @@ import { UNREAD, useLevel } from './level';
 import { ReadOnly } from './ReadOnly';
 import { Foot, useSaving } from './saving';
 import { TaskLinks } from './TaskLinks';
+import { useLanding } from './useLanding';
 
 export function Pulls({ at, name }: { at: SetsAt; name: string }) {
   const { settings: s, error, retry } = useLevel(at, name);
   const is = s && reviewOf(s);
+  useLanding(!!s);
   return (
     <>
       <section>
@@ -68,10 +70,17 @@ function Review({ at, s, is }: { at: SetsAt; s: LevelSettings; is: SettingValue<
   const value = (pending ? (pending[REVIEW_KEY] as string | null) : is.value) ?? inheritedValue;
   const inherited = `inherited is ${reviewWord(inheritedValue)}`;
   return (
-    <div className="card" ref={saves.card} data-testid="review-rule">
+    <div
+      className="card"
+      role="group"
+      aria-labelledby={REVIEW_KEY + '-t'}
+      ref={saves.card}
+      data-setting={REVIEW_KEY}
+      data-testid="review-rule"
+    >
       <div className="one">
         <div>
-          <h3>Review before merge</h3>
+          <h3 id={REVIEW_KEY + '-t'}>Review before merge</h3>
           <p>{reviewSays(value)}</p>
         </div>
         {is.can_change ? (

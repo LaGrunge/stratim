@@ -92,6 +92,7 @@ export type IconName =
   | 'pr'
   | 'main'
   | 'pipes'
+  | 'list'
   | 'grid'
   | 'flakes'
   | 'stats'

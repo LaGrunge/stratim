@@ -21,7 +21,7 @@ import { runRepoQ } from '../../lib/api/runRepo';
 import { agentsQ, registriesQ, secretsQ, type Place } from '../../lib/api/held';
 import { settingsQ, type SetsAt } from '../../lib/api/settings';
 import type { LevelSettings } from '../../lib/api/types';
-import type { Level } from '../../lib/model/settings';
+import { isRefused, type Level } from '../../lib/model/settings';
 
 export const UNREAD = 'The settings could not be read.';
 
@@ -73,7 +73,7 @@ export function useLevel(at: SetsAt, name: string, on = true): LevelRead {
 }
 
 /** Not for the reader to see. */
-const isRefused = (e: unknown) => e instanceof HttpError && [403, 404].includes(e.status);
+const isDenied = (e: unknown) => e instanceof HttpError && [403, 404].includes(e.status);
 
 export interface Lists {
   /** whose they are; none until that is known */
@@ -88,11 +88,10 @@ export function useLists(level: Level, name: string): Lists {
   const you = useQuery({ ...q.whoami(), enabled: level === 'you' }).data?.user;
   const org = useOrg(name, level === 'org').id;
   const ofOrg = useQuery({ ...settingsQ.of('org', org ?? 0), enabled: org !== undefined }).data;
-  const { push, state } = repo?.rights ?? {};
   const refused =
     level === 'repo'
-      ? push === false && state === 'fresh'
-      : level === 'org' && ofOrg?.can_change === false && ofOrg.rights_state === 'fresh';
+      ? isRefused('push', repo?.rights)
+      : level === 'org' && !!ofOrg && isRefused('admin', { admin: ofOrg.can_change, state: ofOrg.rights_state });
   const id = { repo: repo?.id, org: ofOrg?.can_change ? org : undefined, you: you?.org_id, server: 0 }[level];
   return { place: refused || id === undefined ? undefined : { level, id }, refused };
 }
@@ -102,14 +101,14 @@ export function useSecrets(level: Level, name: string) {
   const { place, refused } = useLists(level, name);
   const read = useQuery({ ...secretsQ(place ?? { level, id: 0 }), enabled: !!place });
   // one that is there stays, with what is typed in it: the next change tells why it is refused
-  return { place, read, refused: refused || (!read.data && isRefused(read.error)) };
+  return { place, read, refused: refused || (!read.data && isDenied(read.error)) };
 }
 
 /** Its registries, as its secrets. */
 export function useRegistries(level: Level, name: string) {
   const { place, refused } = useLists(level, name);
   const read = useQuery({ ...registriesQ(place ?? { level, id: 0 }), enabled: !!place });
-  return { place, read, refused: refused || (!read.data && isRefused(read.error)) };
+  return { place, read, refused: refused || (!read.data && isDenied(read.error)) };
 }
 
 /** Its agents, as its secrets; none at a repository, and where nobody may have their own. live: read again and again. */
@@ -118,7 +117,7 @@ export function useAgents(level: Level, name: string, live = false) {
   const own = useOwnAgents(level === 'org' || level === 'you');
   const may = level === 'server' || own;
   const read = useQuery({ ...agentsQ(place ?? { level, id: 0 }, live), enabled: !!place && !!may && level !== 'repo' });
-  return { place, read, may, refused: refused || (!read.data && isRefused(read.error)) };
+  return { place, read, may, refused: refused || (!read.data && isDenied(read.error)) };
 }
 
 /** Whether organizations and users may have agents of their own; not told until it is known. */

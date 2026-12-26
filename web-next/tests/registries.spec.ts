@@ -213,12 +213,14 @@ test('each has its address, and so has each field; one never used is not made ag
   await expect(form(page)).toContainText('No image is of this address.');
 });
 
-test('who may not push does not see them; unread and none are told', async ({ page }) => {
+test('who may not push does not see them', async ({ page }) => {
   await page.request.post('/__fixture/settings?mode=reader');
   await page.goto(AT);
   await expect(page.locator('.stg')).toContainText('Only who may push to the repository sees its registries.');
   await expect(sections(page)).not.toContainText('Registries');
-  await page.request.post('/__fixture/settings?mode=admin');
+});
+
+test('unread and none are told', async ({ page }) => {
   await fixture(page, 'mode=down');
   await page.goto(AT);
   await expect(page.getByRole('alert')).toContainText('The registries could not be read.');

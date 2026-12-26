@@ -45,5 +45,11 @@ export function forgetPlace(at: SettingsPlace) {
 export const wasLed = (at: SettingsPlace) => samePlace(led, at);
 export const isGone = (repo: string) => gone.has(repo);
 
-export const placeLink = ({ level, name, forge }: SettingsPlace, section?: string) =>
-  level === 'org' ? orgSettingsLink(name, section, undefined, forge) : settingsLink(level, name, section);
+/** The sections a place does not show to the reader, as its page told last: the search leaves them out too. */
+const hidden = new Map<string, readonly string[]>();
+const keyOf = ({ level, name }: SettingsPlace) => level + ':' + name;
+export const tellHidden = (at: SettingsPlace, sections: readonly string[]) => void hidden.set(keyOf(at), sections);
+export const hiddenIn = (at: SettingsPlace | undefined) => (at && hidden.get(keyOf(at))) ?? [];
+
+export const placeLink = ({ level, name, forge }: SettingsPlace, section?: string, setting?: string) =>
+  level === 'org' ? orgSettingsLink(name, section, setting, forge) : settingsLink(level, name, section, setting);

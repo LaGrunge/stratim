@@ -782,17 +782,13 @@ function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
         forge_url: 'https://github.com/' + full_name,
         active: !isOff(id),
         org_id: orgOf(is)?.id ?? 99,
-        ...(named.length
-          ? {
-              ...standsOf(id, push),
-              rights: {
-                pull: true,
-                push,
-                admin: push && mode !== 'asking' && mode !== 'writer',
-                state: mode === 'asking' ? 'stale' : 'fresh',
-              },
-            }
-          : { private: false }),
+        rights: {
+          pull: true,
+          push,
+          admin: push && mode !== 'asking' && mode !== 'writer',
+          state: mode === 'asking' ? 'stale' : 'fresh',
+        },
+        ...(named.length ? standsOf(id, push) : { private: false }),
       };
     });
   return send(req, res, 200, { items });

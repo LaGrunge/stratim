@@ -16,7 +16,7 @@
 // open, the repositories under their organizations, and the one opened last.
 import type { Org, Repo } from '../api/types';
 import { repoParams } from './pipelines';
-import { CRONS, REPOSITORY, SECTIONS, type Level } from './settings';
+import { CRONS, REPOSITORY, SECTIONS, type Level } from './settingsSections';
 
 /** One of them; name: of the repository or of the organization, else none. */
 export interface SettingsPlace {

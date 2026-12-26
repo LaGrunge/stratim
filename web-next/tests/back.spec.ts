@@ -178,7 +178,7 @@ test('Jump to closes by Back and by its button, and gives the focus back', async
   for (const close of [() => back(page), () => press(page, 'Close'), () => page.keyboard.press('Escape')]) {
     await more(page).click();
     await sheets(page).getByRole('button', { name: 'Jump to…' }).click();
-    await expect(jump.getByRole('textbox')).toBeFocused();
+    await expect(jump.getByRole('combobox')).toBeFocused();
     await close();
     await expect(jump).toHaveCount(0);
     await at(page, 'Pipelines');
@@ -188,6 +188,44 @@ test('Jump to closes by Back and by its button, and gives the focus back', async
   await sheets(page).getByRole('button', { name: 'Jump to…' }).click();
   await jump.getByRole('option', { name: /Flakes/ }).click();
   await at(page, 'Flakes');
+  await back(page);
+  await at(page, 'Pipelines');
+  await back(page);
+  await at(page, 'Main');
+});
+
+test('Back in the second step of Jump to leads to the first, then closes it', async ({ page }) => {
+  const jump = page.getByRole('dialog', { name: 'Jump to' });
+  const field = jump.getByRole('combobox');
+  const open = async () => {
+    await more(page).click();
+    await sheets(page).getByRole('button', { name: 'Jump to…' }).click();
+    await field.fill('timeout');
+    await jump.getByRole('option', { name: /^Timeout/ }).click();
+    await expect(field).toHaveAccessibleName('Which repository?');
+  };
+  await open();
+  await back(page);
+  await expect(field).toHaveAccessibleName('Jump to');
+  await expect(field).toHaveValue('timeout');
+  // again, as often as one likes
+  await jump.getByRole('option', { name: /^Timeout/ }).click();
+  await expect(field).toHaveAccessibleName('Which repository?');
+  await back(page);
+  await expect(field).toHaveValue('timeout');
+  await back(page);
+  await expect(jump).toHaveCount(0);
+  await at(page, 'Pipelines');
+  // its button closes both at once, and leaves no entry
+  await open();
+  await press(page, 'Close');
+  await expect(jump).toHaveCount(0);
+  await at(page, 'Pipelines');
+  // a place picked there is one step from the page under it
+  await open();
+  await jump.getByRole('option', { name: /^stratim/ }).click();
+  await expect(page).toHaveURL('/r/LaGrunge/stratim/settings/builds#timeout_minutes');
+  await expect(page.locator('[data-setting="timeout_minutes"]')).toBeFocused();
   await back(page);
   await at(page, 'Pipelines');
   await back(page);
