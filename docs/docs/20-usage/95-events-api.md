@@ -538,6 +538,7 @@ The list is in the order of the buckets, then the longest waiting first: `since`
               "status": "failure",
               "duration_s": 840,
               "failed_step": { "id": 9911, "name": "build", "cause_title": "error: …" },
+              "failed_step_names": ["build", "package"],
               "flaky": false
             }
           ]
@@ -549,7 +550,7 @@ The list is in the order of the buckets, then the longest waiting first: `since`
 }
 ```
 
-The commits are those with pipelines, the oldest first, and the head commit last, also when no pipeline ran on it. In a commit the attempts are the oldest first. `superseded` marks a pipeline that was killed or canceled while a newer one of the pull request was made: replaced, not red. `flaky` marks a workflow that succeeded after it failed in an earlier attempt of the same commit. `rows` are the names of the workflows of all attempts, those that failed in the newest attempt on the head first. `state` is `open`, `closed` or `merged`, as the forge last told; `unknown` when only its pipelines tell of it (it ended before the server kept the pull requests of the repository, or was opened and ended between two reads and its webhook did not come; or its forge does not tell how one ended: GitHub does), or when it was open as its repository was deactivated; 404 when neither does.
+The commits are those with pipelines, the oldest first, and the head commit last, also when no pipeline ran on it. In a commit the attempts are the oldest first. `superseded` marks a pipeline that was killed or canceled while a newer one of the pull request was made: replaced, not red. `failed_step` is the first step of the workflow that failed, `failed_step_names` are the names of all that did. `flaky` marks a workflow that succeeded after it failed in an earlier attempt of the same commit. `rows` are the names of the workflows of all attempts, those that failed in the newest attempt on the head first. `state` is `open`, `closed` or `merged`, as the forge last told; `unknown` when only its pipelines tell of it (it ended before the server kept the pull requests of the repository, or was opened and ended between two reads and its webhook did not come; or its forge does not tell how one ended: GitHub does), or when it was open as its repository was deactivated; 404 when neither does.
 
 Of GitHub the server also reads the pull requests that ended in the last 90 days, once after a repository is activated, with who reviewed them, and once a day those that changed since: it then tells of one it never saw open as of any other. It takes a while: some 10 minutes for one repository with a thousand of them. The repositories of one owner, whose token is used, take turns: with many of them it takes hours or days. It asks the forge only while more than 60 % of the token's hourly limit are left, the rest is for the open ones, and no `pr.updated` tells of them. An administrator sees how many repositories are not read yet in the metric `woodpecker_pull_histories_behind`. What was read stays as long as the repository is kept.
 
@@ -955,6 +956,7 @@ When a step fails, its `step.failed` goes out at once. In the background the ser
 | `error`      | the step could not run, e.g. its image could not be pulled                                                                                            |
 | `mtr`        | a test of mysql-test-run that failed (`[ fail ]`, the `Failing test(s):` line) and did not pass on a retry, or an error of mysql-test-run itself      |
 | `gotest`     | a test of `go test` that failed, at its first assertion that failed, a panic, a timeout or a data race, or a package that did not build               |
+| `playwright` | a Playwright test that failed and did not pass on a retry, at its first error; the title leaves out the browser                                       |
 | `panic`      | a Go panic or fatal error with its goroutine trace                                                                                                    |
 | `gtest`      | a GoogleTest test that failed, at the assertion that failed                                                                                           |
 | `crash`      | a sanitizer report, a segmentation fault, an uncaught C++ exception, a failed assertion, a server that got a signal                                   |

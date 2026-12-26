@@ -2154,6 +2154,7 @@ export interface WhoamiUser {
 export interface WorkflowCell {
   duration_s?: number;
   failed_step?: FailedStepRef;
+  failed_step_names?: string[];
   flaky?: boolean;
   name?: string;
   pid?: number;

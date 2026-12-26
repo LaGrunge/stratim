@@ -1,0 +1,67 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "playwright",
+      "title": "menus.spec.ts:10 › on a phone › the button: locator.click: Test timeout of 4000ms exceeded.",
+      "line": 12,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 8,
+          "text": "  1) [chromium] › tests/menus.spec.ts:10:3 › on a phone › the button › press it ────────────────────"
+        },
+        {
+          "n": 10,
+          "text": "    Test timeout of 4000ms exceeded."
+        },
+        {
+          "n": 12,
+          "text": "    Error: locator.click: Test timeout of 4000ms exceeded."
+        },
+        {
+          "n": 13,
+          "text": "    Call log:"
+        },
+        {
+          "n": 14,
+          "text": "      - waiting for locator('button')"
+        },
+        {
+          "n": 17,
+          "text": "      10 |   test('the button', async ({ page }) =\u003e {"
+        },
+        {
+          "n": 18,
+          "text": "      11 |     await page.setContent('\u003cp\u003ex\u003c/p\u003e');"
+        },
+        {
+          "n": 19,
+          "text": "    \u003e 12 |     await test.step('press it', async () =\u003e { await page.locator('button').click(); });"
+        },
+        {
+          "n": 20,
+          "text": "         |                                                                            ^"
+        },
+        {
+          "n": 21,
+          "text": "      13 |   });"
+        },
+        {
+          "n": 22,
+          "text": "      14 | });"
+        },
+        {
+          "n": 23,
+          "text": "      15 |"
+        }
+      ]
+    }
+  ],
+  "line_count": 51,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

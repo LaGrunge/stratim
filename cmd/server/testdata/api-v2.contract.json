@@ -10965,6 +10965,12 @@
             }
           ]
         },
+        "failed_step_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "flaky": {
           "type": "boolean"
         },

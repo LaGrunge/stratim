@@ -57,6 +57,19 @@ func TestChipsOf(t *testing.T) {
 	assert.Equal(t, "ok0", chips[2].Name, "the rest in their order")
 }
 
+// Those whose failure is ignored are not among the failed steps of a cell.
+func TestCellsOfFailedSteps(t *testing.T) {
+	cells := cellsOf([]*model.Workflow{{Name: "web", State: model.StatusFailure, Children: []*model.Step{
+		{ID: 1, Name: "lint", State: model.StatusFailure, Failure: model.FailureIgnore},
+		{ID: 2, Name: "e2e-2", State: model.StatusFailure},
+		{ID: 3, Name: "build", State: model.StatusSuccess},
+		{ID: 4, Name: "e2e-3", State: model.StatusFailure},
+	}}}, nil)
+	require.Len(t, cells, 1)
+	assert.Equal(t, []string{"e2e-2", "e2e-3"}, cells[0].FailedStepNames)
+	assert.Equal(t, &FailedStepRef{ID: 2, Name: "e2e-2"}, cells[0].FailedStep)
+}
+
 func TestSortPulls(t *testing.T) {
 	items := []PullView{
 		{Repo: "a", Number: 1, Bucket: BucketGreen, Since: "2026-12-01T10:00:00Z"},

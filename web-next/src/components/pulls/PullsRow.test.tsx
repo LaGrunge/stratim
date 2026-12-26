@@ -268,6 +268,14 @@ describe('what a row opens into', () => {
     expect(h).toContain('href="/r/o/r/p/7?step=1"');
   });
 
+  it('counts the other failed steps of a check, and names them to a screen reader', () => {
+    const more = structuredClone(detail);
+    more.commits[1]!.attempts[1]!.workflows[1]!.failed_step_names = ['mtr', 'unit', 'size'];
+    const h = html(p, { open: true, detail: more });
+    expect(text(h)).toMatch(/arm mtr \+2 ?, unit, size failed/);
+    expect(h).toContain('title="mtr\nunit\nsize"');
+  });
+
   it('keeps the checks of the list while the details are of an older run', () => {
     const newer = pull('running', run(8, 'running'), { workflows: [{ name: 'arm', status: 'running' }] });
     expect(text(html(newer, { open: true, detail }))).toContain('Checks 1 running arm running');

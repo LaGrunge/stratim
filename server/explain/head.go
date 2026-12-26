@@ -55,7 +55,7 @@ var headMarks = containsAny(headMarkList...)
 // headHints are bytes one of which a line has if it may be a mark: what
 // headMark looks for, checked before the line is made a string.
 var headHints = func() [][]byte {
-	hints := [][]byte{[]byte("panic: "), []byte("fatal error: "), []byte(" Killed ")}
+	hints := [][]byte{[]byte("panic: "), []byte("fatal error: "), []byte(" Killed "), []byte(" › "), []byte(" failed"), []byte("Running "), []byte(" flaky"), []byte(" passed (")}
 	for _, m := range headMarkList {
 		hints = append(hints, []byte(m))
 	}
@@ -76,7 +76,7 @@ func mayBeHeadMark(text []byte) bool {
 func headMark(s string) bool {
 	s = stripTestPrefix(s)
 	t := strings.TrimLeft(s, " ")
-	return strings.HasPrefix(t, "panic: ") || strings.HasPrefix(t, "fatal error: ") || isOOM(s) || headMarks(s)
+	return strings.HasPrefix(t, "panic: ") || strings.HasPrefix(t, "fatal error: ") || isOOM(s) || headMarks(s) || playwrightMark(s)
 }
 
 // head keeps, of the lines before the end of a log, those that look like

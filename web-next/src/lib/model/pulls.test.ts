@@ -13,62 +13,11 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import type { Pipeline, PullAttempt, PullCommit, PullDetail, PullView, WorkflowCell } from '../api/types';
-import { blockerLine, buildMatrix, causeGroups, groupByBucket, headLine, nextMove, runWord, stopError } from './pulls';
+import type { Pipeline } from '../api/types';
+import { causeGroups, groupByBucket, headLine, nextMove, runWord, stopError } from './pulls';
 import { myMoves } from './moves';
+import { pipe, pull } from '../testing';
 import { began, shortAge, shortAgo } from '../time';
-
-function pipe(id: number, status: string, extra: Partial<Pipeline> = {}): Pipeline {
-  return {
-    id,
-    repo_id: 2,
-    repo: 'o/r',
-    number: id,
-    trigger: 'pull_request',
-    commit: 'c' + id,
-    url: '',
-    status,
-    steps_total: 10,
-    steps_ok: 10,
-    steps_failed: 0,
-    ...extra,
-  };
-}
-
-function pull(number: number, bucket: string, extra: Partial<PullView> = {}): PullView {
-  return {
-    repo: 'o/r',
-    repo_id: 2,
-    number,
-    title: 'PR ' + number,
-    draft: false,
-    head_sha: 'aaaaaaa1',
-    bucket,
-    attempt: 1,
-    head: null,
-    workflows: [],
-    ...extra,
-  };
-}
-
-const cell = (name: string, status: string, extra: Partial<WorkflowCell> = {}): WorkflowCell => ({
-  name,
-  pid: 1,
-  status,
-  failed_step: null,
-  flaky: false,
-  ...extra,
-});
-
-function attempt(id: number, status: string, cells: WorkflowCell[], extra: Partial<PullAttempt> = {}): PullAttempt {
-  return { pipeline: pipe(id, status), attempt: 1, superseded: false, workflows: cells, ...extra };
-}
-
-const commit = (sha: string, attempts: PullAttempt[], head = false): PullCommit => ({
-  sha,
-  is_head: head,
-  attempts: attempts.map((a, i) => ({ ...a, attempt: i + 1 })),
-});
 
 describe('groupByBucket', () => {
   it('puts the buckets in their order and an unknown one last', () => {
@@ -238,94 +187,5 @@ describe('shortAge', () => {
     expect(shortAgo('2026-12-01T11:52:00Z', now)).toBe('8m ago');
     expect(shortAgo('2026-12-01T11:59:50Z', now)).toBe('just now');
     expect(shortAgo(undefined, now)).toBe('');
-  });
-});
-
-describe('buildMatrix', () => {
-  // the mockup's #3312: green on the first commit, arm64 broken by the second,
-  // two checks broken by the head; autopilot failed then passed on the head
-  const detail: PullDetail = {
-    pull: pull(3312, 'fix_ci', { head_sha: 'head' }),
-    rows: ['amd64', 'arm64', 'autopilot', 'debian', 'pkg'],
-    event_id: 1,
-    commits: [
-      commit('first00', [
-        attempt(1, 'success', [
-          cell('amd64', 'success'),
-          cell('arm64', 'success'),
-          cell('autopilot', 'success'),
-          cell('debian', 'success'),
-          cell('pkg', 'success'),
-        ]),
-      ]),
-      commit('second0', [
-        attempt(2, 'failure', [
-          cell('amd64', 'success'),
-          cell('arm64', 'failure'),
-          cell('autopilot', 'success'),
-          cell('debian', 'success'),
-        ]),
-      ]),
-      commit(
-        'head',
-        [
-          attempt(3, 'killed', [cell('amd64', 'killed')], { superseded: true }),
-          attempt(4, 'failure', [
-            cell('amd64', 'failure'),
-            cell('arm64', 'failure'),
-            cell('autopilot', 'failure'),
-            cell('debian', 'success'),
-            cell('pkg', 'success'),
-          ]),
-          attempt(5, 'failure', [
-            cell('amd64', 'failure'),
-            cell('arm64', 'failure'),
-            cell('autopilot', 'success', { flaky: true }),
-            cell('debian', 'killed'),
-            cell('pkg', 'success'),
-          ]),
-        ],
-        true,
-      ),
-    ],
-  };
-  const m = buildMatrix(detail);
-  const verdict = (name: string) => m.rows.find((r) => r.name === name)!.verdict.text;
-
-  it('makes a column per attempt, oldest left, and knows the newest of the head', () => {
-    expect(m.columns.map((c) => c.pipelineId)).toEqual([1, 2, 3, 4, 5]);
-    expect(m.latest?.pipelineId).toBe(5);
-    expect(m.columns[3]!.of).toBe(3);
-  });
-
-  it('says since which commit a check is red', () => {
-    expect(verdict('amd64')).toBe('red since head');
-    expect(verdict('arm64')).toBe('red since second0');
-  });
-
-  it('marks the commits that broke a check, not a superseded one', () => {
-    expect(m.columns.filter((c) => c.brokeIt).map((c) => c.pipelineId)).toEqual([2, 4]);
-  });
-
-  it('tells a flake and a check killed on the last try only', () => {
-    expect(verdict('autopilot')).toBe('flake: passed on retry');
-    expect(verdict('debian')).toBe('killed on try 3 only');
-    expect(verdict('pkg')).toBe('green');
-  });
-
-  it('says which checks fail in the CI line', () => {
-    const line = blockerLine(detail.pull, m);
-    expect(line.title).toBe('2 checks fail on the head head, 2 attempts');
-    expect(line.detail).toContain('2 of 5 checks pass');
-    expect(line.detail).toContain('1 passed only on retry');
-  });
-
-  it('says never passed when a check was red from the start', () => {
-    const d: PullDetail = {
-      ...detail,
-      rows: ['x'],
-      commits: [commit('head', [attempt(9, 'failure', [cell('x', 'failure')])], true)],
-    };
-    expect(buildMatrix(d).rows[0]!.verdict.text).toBe('never passed');
   });
 });

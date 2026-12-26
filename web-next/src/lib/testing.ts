@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Builders of summaries and events for the unit tests.
-import type { PipelineEvent, PipelineSummary, Status, Step, Workflow } from './api/types';
+import type { Pipeline, PipelineEvent, PipelineSummary, PullView, Status, Step, Workflow } from './api/types';
 
 export function step(id: number, status: Status = 'success', extra: Partial<Step> = {}): Step {
   return { id, name: 'step-' + id, workflow_id: 1, workflow: 'wf', status, duration_s: 10, ...extra };
@@ -59,6 +59,39 @@ export function event(id: number, type: string, extra: Partial<PipelineEvent> = 
     pipeline_number: 70,
     status: 'success',
     summary: '',
+    ...extra,
+  };
+}
+
+export function pipe(id: number, status: string, extra: Partial<Pipeline> = {}): Pipeline {
+  return {
+    id,
+    repo_id: 2,
+    repo: 'o/r',
+    number: id,
+    trigger: 'pull_request',
+    commit: 'c' + id,
+    url: '',
+    status,
+    steps_total: 10,
+    steps_ok: 10,
+    steps_failed: 0,
+    ...extra,
+  };
+}
+
+export function pull(number: number, bucket: string, extra: Partial<PullView> = {}): PullView {
+  return {
+    repo: 'o/r',
+    repo_id: 2,
+    number,
+    title: 'PR ' + number,
+    draft: false,
+    head_sha: 'aaaaaaa1',
+    bucket,
+    attempt: 1,
+    head: null,
+    workflows: [],
     ...extra,
   };
 }

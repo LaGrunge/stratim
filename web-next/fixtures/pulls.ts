@@ -320,6 +320,7 @@ function crowdDetail(number: number, now: number, eventId: number): PullDetail |
     status: w.status,
     duration_s: 1800 + pid * 60,
     failed_step: w.status === 'failure' ? { id: pull.head!.failed_steps![pid]!.id, name: 'build' } : null,
+    failed_step_names: w.status === 'failure' ? ['build'] : undefined,
     flaky: false,
   }));
   return {
@@ -372,7 +373,8 @@ function workflowSpan(w: PipelineSummary['workflows'][number]): number | undefin
   return seconds(starts.sort()[0], ends.sort().at(-1));
 }
 
-const firstFailed = (steps: Step[]) => steps.find((s) => FAILED.has(s.status) && !s.ignored);
+const allFailed = (steps: Step[]) => steps.filter((s) => FAILED.has(s.status) && !s.ignored);
+const firstFailed = (steps: Step[]) => allFailed(steps)[0];
 
 export function pullDetail(
   all: readonly PipelineSummary[],
@@ -410,6 +412,7 @@ export function pullDetail(
             status: w.status,
             duration_s: workflowSpan(w),
             failed_step: failed ? { id: failed.id, name: failed.name, cause_title: failed.cause?.title } : null,
+            failed_step_names: failed ? allFailed(w.steps).map((s) => s.name) : undefined,
             flaky: w.status === 'success' && seen.get(w.name) === true,
           };
           if (FAILED.has(w.status)) seen.set(w.name, true);
