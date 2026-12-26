@@ -125,4 +125,13 @@
       display: none;
     }
   }
+  /* the days under the number, over the whole width */
+  @container (max-width: 480px) {
+    .fk .wk {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .fk .wk .ld {
+      max-width: none;
+    }
+  }
 }

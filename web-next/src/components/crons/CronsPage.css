@@ -28,6 +28,10 @@
     border-bottom: 1px solid var(--line);
   }
   .crons .cr-f .find {
+    /* not as the label of a field of the settings */
+    display: flex;
+    margin: 0;
+    font-weight: 450;
     flex: 0 1 220px;
     min-width: 0;
   }
