@@ -128,7 +128,8 @@ function redVerdict(name: string, cols: readonly MatrixColumn[]): string {
   const failed = cols.filter((c) => resultIn(c, name) === 'fail').length;
   if (failed === 1) return 'failed';
   const stopped = cols.some((c) => !c.superseded && kindOf(c.cells.get(name)?.status ?? '') === 'killed');
-  return stopped ? 'never passed' : `failed on all ${failed} runs`;
+  if (stopped) return 'never passed';
+  return failed === 2 ? 'failed on both runs' : `failed on all ${failed} runs`;
 }
 
 function verdictOf(name: string, cols: readonly MatrixColumn[], latest: MatrixColumn | undefined): Verdict {

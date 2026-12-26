@@ -142,6 +142,7 @@ describe('buildMatrix', () => {
   it.each([
     ['one run', [red], 'failed', []],
     ['red from the start', [red, ['failure', 'failure']], 'failed on all 3 runs', []],
+    ['red on both', [red, red], 'failed on both runs', []],
     ['stopped, then red: one result', [['killed'], red], 'failed', []],
     ['red, stopped, red, never green', [red, ['killed'], red], 'never passed', []],
     ['green, then red', [ok, red, red], 'red since commit1', [2]],
