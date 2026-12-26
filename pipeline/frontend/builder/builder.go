@@ -168,7 +168,8 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 
 func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workflow, axis matrix.Axis, file *YamlFile) (item *Item, errorsAndWarnings error) {
 	workflowMetadata := b.GetWorkflowMetadata(workflow)
-	config, err := b.parseWorkflow(state.source(file), axis, workflowMetadata)
+	src := state.source(file)
+	config, err := b.parseWorkflow(src, axis, workflowMetadata)
 	if err != nil {
 		return nil, multierr.Append(errorsAndWarnings, err)
 	}
@@ -218,7 +219,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 		log.Debug().Str("pipeline", workflow.Name).Msg(
 			"pipeline config could not be parsed",
 		)
-		return nil, multierr.Append(errorsAndWarnings, err)
+		return nil, multierr.Append(errorsAndWarnings, src.placed(err))
 	}
 
 	if b.ListOnly && b.ListSteps && !stepCouldRun(parsed, workflowMetadata, environ) {
@@ -251,7 +252,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 		var selected *compiler.Selection
 		ir, selected, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow)
 		if err != nil {
-			return nil, multierr.Append(errorsAndWarnings, err)
+			return nil, multierr.Append(errorsAndWarnings, src.placed(err))
 		}
 		unfed := warnUnfed(workflow.Name, selected.Unfed)
 		if len(ir.Stages) == 0 {

@@ -16,6 +16,7 @@ package builder
 
 import (
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -162,4 +163,16 @@ func TestBuildReadsEachFileOnce(t *testing.T) {
 		assert.Zero(t, state.lint.Entries(), "%s: nothing is kept of a file built", name)
 		assert.Empty(t, state.sources, "%s: nor its source", name)
 	}
+}
+
+// TestCausedError: it is one error to tell, whose cause can be asked for.
+func TestCausedError(t *testing.T) {
+	cause := io.ErrUnexpectedEOF
+	err := (&workflowSource{file: &YamlFile{Name: "a.yaml"}}).placed(cause)
+	require.ErrorIs(t, err, cause)
+	told := pipeline_errors.GetPipelineErrors(multierr.Append(nil, err))
+	require.Len(t, told, 1)
+	assert.Equal(t, &pipeline_errors.PipelineError{
+		Type: pipeline_errors.PipelineErrorTypeCompiler, Message: cause.Error(), Data: &pipeline_errors.CompilerErrorData{File: "a"},
+	}, told[0])
 }

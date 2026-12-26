@@ -26,6 +26,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/cli/common"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/linter"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/constant"
@@ -87,7 +88,7 @@ func lintDir(_ context.Context, c *cli.Command, dir string) error {
 	var errorStrings []string
 	for _, w := range workflows {
 		fmt.Println("#", path.Base(w.Name))
-		if err := lintWorkflow(c, w.Name, w.Data, notes); err != nil {
+		if err := lintWorkflow(c, w, notes); err != nil {
 			errorStrings = append(errorStrings, err.Error())
 		}
 		fmt.Println("")
@@ -116,7 +117,7 @@ func lintFile(_ context.Context, c *cli.Command, file string) error {
 		if len(workflows) > 1 {
 			fmt.Println("#", path.Base(w.Name))
 		}
-		if err := lintWorkflow(c, w.Name, w.Data, notes); err != nil {
+		if err := lintWorkflow(c, w, notes); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -124,21 +125,25 @@ func lintFile(_ context.Context, c *cli.Command, file string) error {
 }
 
 // lintWorkflow lints one workflow; a jsonnet config yields it as YAML.
-func lintWorkflow(c *cli.Command, file string, buf []byte, notes *restartNotes) error {
-	rawConfig := string(buf)
+func lintWorkflow(c *cli.Command, w *jsonnet.File, notes *restartNotes) error {
+	rawConfig, file := string(w.Data), path.Base(w.Name)
 
+	// the variables have no values here: what they would make is not linted
+	if _, err := metadata.SubstitutionFor(w.FromJsonnet()).Text(rawConfig, nil); err != nil {
+		return fmt.Errorf("%s: variable substitution: %w", file, err)
+	}
 	parsedConfig, err := yaml.ParseString(rawConfig)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", file, err)
 	}
 
 	config := &linter.WorkflowConfig{
-		File:      path.Base(file),
+		File:      file,
 		RawConfig: rawConfig,
 		Workflow:  parsedConfig,
 	}
 
-	notes.add(path.Base(file), linter.RestartNotes(parsedConfig))
+	notes.add(file, linter.RestartNotes(parsedConfig))
 
 	// TODO: lint multiple files at once to allow checks for sth like "depends_on" to work
 	err = linter.New(
