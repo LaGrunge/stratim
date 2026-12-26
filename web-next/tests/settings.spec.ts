@@ -858,10 +858,10 @@ test('what is done with a tracker goes under its address by the room of the page
       const [address, does] = ['.ad', '.dos'].map((of) => row.querySelector(of)!.getBoundingClientRect());
       return does!.top >= address!.bottom;
     });
-  // a tablet
+  // a tablet; not at the very edge, where a scrollbar that takes room would decide
   for (const [width, is] of [
-    [999, true],
-    [1000, false],
+    [980, true],
+    [1020, false],
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(PULLS);
