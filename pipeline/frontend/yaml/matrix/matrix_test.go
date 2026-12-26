@@ -157,11 +157,16 @@ func TestMatrixMaxAxes(t *testing.T) {
 		{
 			name:   "one above limit",
 			matrix: "matrix:\n  A: [1, 2, 3, 4, 5]\n  B: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]",
-			err:    ErrorMaxAxisVariablesReached,
+			err:    ErrorMaxWorkflowsReached,
 		},
 		{
-			name:   "to many vars",
-			matrix: "matrix:\n  A: [1, 2, 3, 4, 5]\n  B: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]",
+			name:   "one axis at limit",
+			matrix: axisMatrixHelper(64),
+			axes:   64,
+		},
+		{
+			name:   "one axis above limit",
+			matrix: axisMatrixHelper(65),
 			err:    ErrorMaxAxisVariablesReached,
 		},
 		{
@@ -223,6 +228,16 @@ func TestMatrixMaxAxes(t *testing.T) {
 			assert.Len(t, distinct, tt.axes)
 		})
 	}
+}
+
+// axisMatrixHelper is a matrix of one axis with n values.
+func axisMatrixHelper(n int) string {
+	var b strings.Builder
+	b.WriteString("matrix:\n  A:\n")
+	for i := range n {
+		fmt.Fprintf(&b, "    - %d\n", i)
+	}
+	return b.String()
 }
 
 func includeMatrixHelper(entries int) string {

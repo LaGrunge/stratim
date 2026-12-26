@@ -30,6 +30,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
@@ -153,6 +154,16 @@ func TestServerUnregisterAgent(t *testing.T) {
 		srv := newTestServer(t, store)
 		_, err := srv.UnregisterAgent(ctxWithAgentID(9), new(proto.Empty))
 		assert.ErrorIs(t, err, delErr)
+	})
+
+	t.Run("an agent that is not found is the error", func(t *testing.T) {
+		t.Parallel()
+		store := store_mocks.NewMockStore(t)
+		store.On("AgentFind", int64(9)).Return(nil, types.ErrRecordNotExist)
+
+		srv := newTestServer(t, store)
+		_, err := srv.UnregisterAgent(ctxWithAgentID(9), new(proto.Empty))
+		assert.ErrorIs(t, err, types.ErrRecordNotExist)
 	})
 }
 

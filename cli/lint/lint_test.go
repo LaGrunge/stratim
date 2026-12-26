@@ -79,6 +79,37 @@ func TestLintWalksAllYAMLWhenNoConfig(t *testing.T) {
 	})
 }
 
+// TestLintSubstitution: a variable has no value here, which is no error; that it cannot
+// be substituted is, and tells the file.
+func TestLintSubstitution(t *testing.T) {
+	repoRoot := t.TempDir()
+	good := filepath.Join(repoRoot, ".woodpecker", "good.yaml")
+	writeFile(t, good, `when:
+  - branch:
+      - ${CI_REPO_DEFAULT_BRANCH}
+      - release/*
+
+steps:
+  test:
+    image: alpine
+    commands:
+      - echo ${CI_COMMIT_SHA:0:8} $${HOME}
+`)
+	runLintCommand(t, repoRoot, func(c *cli.Command) {
+		require.NoError(t, lint(t.Context(), c))
+	})
+
+	writeFile(t, filepath.Join(repoRoot, ".woodpecker", "bad.yaml"), `steps:
+  test:
+    image: alpine
+    commands:
+      - echo ${CI_COMMIT_SHA
+`)
+	runLintCommand(t, repoRoot, func(c *cli.Command) {
+		require.ErrorContains(t, lint(t.Context(), c), "bad.yaml: variable substitution: missing closing brace")
+	})
+}
+
 func runLintCommand(t *testing.T, dir string, fn func(c *cli.Command)) {
 	t.Helper()
 

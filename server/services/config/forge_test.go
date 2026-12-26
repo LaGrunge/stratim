@@ -368,6 +368,54 @@ func TestFetchStopsWaitingWithContext(t *testing.T) {
 	assert.ErrorContains(t, err, "forge unavailable", "the last failure, not a wait of an hour")
 }
 
+// TestFetchFromASlowForge: that the forge took too long is told as such, not as a config
+// that is not there.
+func TestFetchFromASlowForge(t *testing.T) {
+	t.Parallel()
+
+	slow := func(args mock.Arguments) {
+		if ctx, ok := args.Get(0).(context.Context); ok {
+			<-ctx.Done()
+		}
+	}
+	// what an HTTP client gives then
+	late := fmt.Errorf("Get \"https://forge.example/api\": %w", context.DeadlineExceeded)
+	fetch := func(ctx context.Context, path string, timeout time.Duration, f *mocks.MockForge) error {
+		_, err := config.NewForgeRetryingAfter(time.Millisecond, timeout, 2, constant.DefaultConfigOrder, []string{".yaml", ".yml"}).
+			Fetch(ctx, f, &model.User{}, &model.Repo{}, path, &model.Pipeline{}, nil, false)
+		return err
+	}
+	slowForge := func() *mocks.MockForge {
+		f := new(mocks.MockForge)
+		f.On("File", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(slow).Return(nil, late)
+		f.On("Dir", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(slow).Return(nil, late)
+		return f
+	}
+
+	for path, looked := range map[string]string{
+		"":              "'.woodpecker/', '.woodpecker.yaml', '.woodpecker.yml', '.woodpecker.jsonnet'",
+		"ci/build.yaml": "'ci/build.yaml'",
+	} {
+		err := fetch(t.Context(), path, 20*time.Millisecond, slowForge())
+		require.EqualError(t, err, "the forge did not answer within 20ms, tried 2 times, when asked for "+looked+
+			"; it may be overloaded: try again later. An admin can give it more time with WOODPECKER_FORGE_TIMEOUT")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.NotErrorIs(t, err, &forge_types.ErrConfigNotFound{})
+	}
+
+	// who asked has no more time: that says nothing of the forge
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	err := fetch(ctx, "", time.Minute, slowForge())
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotErrorIs(t, err, &forge_types.ErrConfigTimeout{})
+
+	// it did answer, at the last moment: there is none
+	f := new(mocks.MockForge)
+	f.On("File", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(slow).Return(nil, &forge_types.ErrConfigNotFound{})
+	require.ErrorIs(t, fetch(t.Context(), "ci/build.yaml", 20*time.Millisecond, f), &forge_types.ErrConfigNotFound{})
+}
+
 func TestRetryDelay(t *testing.T) {
 	t.Parallel()
 

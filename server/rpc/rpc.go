@@ -763,18 +763,15 @@ func (s *RPC) RegisterAgent(ctx context.Context, info rpc.AgentInfo) (int64, err
 // UnregisterAgent removes the agent from the database.
 func (s *RPC) UnregisterAgent(ctx context.Context) error {
 	agent, err := s.getAgentFromContext(ctx)
+	if err != nil {
+		return err
+	}
 	if !agent.IsSystemAgent() {
 		// registered with individual agent token -> do not unregister
 		return nil
 	}
 	log.Debug().Msgf("un-registering agent with ID %d", agent.ID)
-	if err != nil {
-		return err
-	}
-
-	err = s.store.AgentDelete(agent)
-
-	return err
+	return s.store.AgentDelete(agent)
 }
 
 func (s *RPC) ReportHealth(ctx context.Context, status string, sending bool) error {

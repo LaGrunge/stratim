@@ -17,6 +17,7 @@ package builder
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"go.uber.org/multierr"
 
@@ -63,20 +64,46 @@ func (s *workflowSource) matrix() (axes []matrix.Axis, err error) {
 	return axes, s.placed(err)
 }
 
-// placed has an error of reading the file tell which it is. That of a jsonnet tells no
+// placed has an error of the file tell which it is. That of a jsonnet tells no
 // line: the one it has is of what the file became.
 func (s *workflowSource) placed(err error) error {
+	if err == nil {
+		return nil
+	}
+	name := SanitizePath(s.file.Name)
 	e, ok := errors.AsType[*pipeline_errors.PipelineError](err)
 	if !ok {
-		return err
+		return &causedError{cause: err, PipelineError: &pipeline_errors.PipelineError{
+			Type: pipeline_errors.PipelineErrorTypeCompiler, Message: err.Error(), Data: &pipeline_errors.CompilerErrorData{File: name},
+		}}
 	}
-	if data, ok := e.Data.(*pipeline_errors.CompilerErrorData); ok {
-		data.File = SanitizePath(s.file.Name)
+	switch data := e.Data.(type) {
+	case nil:
+		e.Data = &pipeline_errors.CompilerErrorData{File: name}
+	case *pipeline_errors.CompilerErrorData:
+		data.File = name
 		if s.file.FromJsonnet() {
 			data.Line = 0
 		}
 	}
 	return err
+}
+
+// causedError is a PipelineError with what caused it, for those who tell causes apart.
+type causedError struct {
+	*pipeline_errors.PipelineError
+	cause error
+}
+
+func (e *causedError) Unwrap() error { return e.cause }
+
+// As finds the PipelineError. An Unwrap of both would make them two errors to multierr.
+func (e *causedError) As(target any) bool {
+	p, ok := target.(**pipeline_errors.PipelineError)
+	if ok {
+		*p = e.PipelineError
+	}
+	return ok
 }
 
 // params returns the parameters the file declares, as written.
@@ -95,19 +122,19 @@ func (s *workflowSource) workflow(environ map[string]string) (*yaml_types.Workfl
 	if s.parsed {
 		doc, err := s.doc.Substitute(environ)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("variable substitution: %w", err)
 		}
 		if parsed, err = doc.Workflow(); err != nil {
-			return nil, s.placed(yaml.CompilerError(err))
+			return nil, yaml.CompilerError(err)
 		}
 		return parsed, nil
 	}
 	text, err := s.substitution().Text(string(s.file.Data), environ)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("variable substitution: %w", err)
 	}
 	if parsed, err = yaml.ParseString(text); err != nil {
-		return nil, s.placed(yaml.CompilerError(err))
+		return nil, yaml.CompilerError(err)
 	}
 	return parsed, nil
 }

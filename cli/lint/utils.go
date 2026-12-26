@@ -48,6 +48,8 @@ func FormatLintError(file string, err error, strict bool) (string, error) {
 
 		if data := pipeline_errors.GetLinterData(err); data != nil {
 			line = fmt.Sprintf("%s %s\t%s", line, output.String(data.Field).Bold(), err.Message)
+		} else if of, _, _ := err.Place(); of != "" && err.Type == pipeline_errors.PipelineErrorTypeCompiler {
+			line = fmt.Sprintf("%s %s\t%s", line, output.String(of).Bold(), err.Message)
 		} else {
 			line = fmt.Sprintf("%s %s", line, err.Message)
 		}

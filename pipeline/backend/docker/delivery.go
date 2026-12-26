@@ -112,12 +112,14 @@ func (e *docker) place(ctx context.Context, step *backend_types.Step, files []de
 	return p.put(ctx, volume, files)
 }
 
-// createContainer creates a container, see unbroken.
-func (e *docker) createContainer(ctx context.Context, opts client.ContainerCreateOptions) error {
-	return unbroken(ctx, func(ctx context.Context) error {
-		_, err := e.client.ContainerCreate(ctx, opts)
+// createContainer creates a container and gives its ID, see unbroken.
+func (e *docker) createContainer(ctx context.Context, opts client.ContainerCreateOptions) (id string, err error) {
+	err = unbroken(ctx, func(ctx context.Context) error {
+		created, err := e.client.ContainerCreate(ctx, opts)
+		id = created.ID
 		return err
 	})
+	return id, err
 }
 
 // within tells that a path is in a directory.
@@ -205,7 +207,7 @@ func (p *placer) put(ctx context.Context, volume string, files []delivery.File) 
 			log.Error().Err(err).Msg("files of inputs")
 		}
 	}()
-	if err := p.createContainer(ctx, client.ContainerCreateOptions{
+	if _, err := p.createContainer(ctx, client.ContainerCreateOptions{
 		Name: p.with,
 		Config: &container.Config{
 			// the image is there already

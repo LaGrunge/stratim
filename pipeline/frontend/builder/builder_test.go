@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
@@ -990,6 +991,49 @@ steps:
 
 	_, err := b.Build()
 	assert.ErrorContains(t, err, "found a tab character that violates indentation")
+}
+
+// TestErrorsNameTheFile: whatever is wrong with one of the files, the error tells which.
+func TestErrorsNameTheFile(t *testing.T) {
+	t.Parallel()
+
+	const good = "steps: [{name: a, image: a, commands: [a]}]\n"
+	for name, tt := range map[string]struct{ data, want string }{
+		"syntax":           {"steps: [{name: a, image: a}\n", "did not find expected"},
+		"type":             {"steps: [{name: a, image: [a, b]}]\n", "cannot construct"},
+		"substitution":     {"steps: [{name: a, image: a, commands: ['echo ${ARGS[@]}']}]\n", "variable substitution: missing closing brace"},
+		"matrix too large": {"matrix: {A: [1, 2, 3, 4, 5, 6, 7, 8, 9], B: [1, 2, 3, 4, 5, 6, 7, 8, 9]}\n" + good, "more than 64 workflows"},
+		"parameter":        {"params: {P: {default: '${P'}}\n" + good, "parameter P: default"},
+		"secret":           {"steps: [{name: a, image: a, commands: [a], environment: {T: {from_secret: token}}}]\n", `secret "token" not found`},
+		"when":             {"when: {evaluate: 'nonsense('}\n" + good, "nonsense"},
+	} {
+		// with a selected workflow what it depends on is read first
+		for _, selected := range []string{"", "bad"} {
+			t.Run(name+"/"+selected, func(t *testing.T) {
+				t.Parallel()
+				b := PipelineBuilder{
+					GetWorkflowMetadata: (&testMetadata{pipelineEvent: "push"}).GetWorkflowMetadata,
+					RepoTrusted:         &metadata.TrustedConfiguration{},
+					SelectedWorkflow:    selected,
+					Yamls:               []*YamlFile{{Name: ".woodpecker/a.yaml", Data: []byte(good)}, {Name: ".woodpecker/bad.yaml", Data: []byte(tt.data)}},
+				}
+				_, err := b.Build()
+				var blocking []*errors.PipelineError
+				for _, e := range errors.GetPipelineErrors(err) {
+					if !e.IsWarning {
+						blocking = append(blocking, e)
+					}
+				}
+				require.Len(t, blocking, 1)
+				assert.Contains(t, blocking[0].Message, tt.want)
+				file, _, _ := blocking[0].Place()
+				assert.Equal(t, "bad", file)
+				if name != "when" { // which the linter finds
+					assert.Equal(t, errors.PipelineErrorTypeCompiler, blocking[0].Type)
+				}
+			})
+		}
+	}
 }
 
 func TestEnvVarPrecedence(t *testing.T) {

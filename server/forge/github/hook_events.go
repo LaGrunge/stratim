@@ -38,6 +38,7 @@ var hookEvents = []string{
 	hookReviewThread,
 	hookIssueComment,
 	"deployment",
+	"release",
 }
 
 // reviewEvents are those of them that only tell the review of a pull request

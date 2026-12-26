@@ -80,8 +80,16 @@ func MatchImageDynamic(from string, to ...string) bool {
 	return false
 }
 
+// imageHasTag tells whether the image is given with a tag or a digest. A colon alone does
+// not: it may be before the port of the registry.
 func imageHasTag(name string) bool {
-	return strings.Contains(name, ":")
+	named, err := ParseNamed(name)
+	if err != nil {
+		return false
+	}
+	_, tagged := named.(reference.Tagged)
+	_, digested := named.(reference.Digested)
+	return tagged || digested
 }
 
 // ParseNamed parses an image as a reference to validate it then parses it as a named reference.

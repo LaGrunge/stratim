@@ -16,6 +16,7 @@
 package types
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -86,6 +87,30 @@ func (*ErrIgnoreEvent) Is(target error) bool {
 	_, ok := target.(*ErrIgnoreEvent)
 	return ok
 }
+
+// ErrConfigTimeout is a forge that did not give the config in the time it has for it.
+type ErrConfigTimeout struct {
+	Timeout  time.Duration
+	Attempts int
+	Configs  []string
+}
+
+func (e *ErrConfigTimeout) Error() string {
+	times := "once"
+	if e.Attempts > 1 {
+		times = fmt.Sprintf("%d times", e.Attempts)
+	}
+	return fmt.Sprintf("the forge did not answer within %s, tried %s, when asked for '%s'; "+
+		"it may be overloaded: try again later. An admin can give it more time with WOODPECKER_FORGE_TIMEOUT",
+		e.Timeout, times, strings.Join(e.Configs, "', '"))
+}
+
+func (*ErrConfigTimeout) Is(target error) bool {
+	_, ok := target.(*ErrConfigTimeout)
+	return ok
+}
+
+func (*ErrConfigTimeout) Unwrap() error { return context.DeadlineExceeded }
 
 type ErrConfigNotFound struct {
 	Configs []string

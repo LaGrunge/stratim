@@ -41,8 +41,17 @@ type workflowConfig struct {
 
 // parseWorkflow is how a workflow config is read for a run: the variables
 // of the run and its parameters resolved, the config substituted with them
-// and parsed.
+// and parsed. Its errors tell the file.
 func (b *PipelineBuilder) parseWorkflow(src *workflowSource, axis matrix.Axis, md metadata.Metadata) (*workflowConfig, error) {
+	config, err := b.readWorkflow(src, axis, md)
+	if err != nil {
+		return nil, src.placed(err)
+	}
+	config.invalidParams = src.placed(config.invalidParams)
+	return config, nil
+}
+
+func (b *PipelineBuilder) readWorkflow(src *workflowSource, axis matrix.Axis, md metadata.Metadata) (*workflowConfig, error) {
 	environ := b.environmentVariables(md, axis)
 	declared, err := src.params()
 	if err != nil {
