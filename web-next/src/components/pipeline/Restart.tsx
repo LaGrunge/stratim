@@ -42,7 +42,6 @@ import { reasonOf } from '../../lib/reason';
 import { Glyph, Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 import { CHOICES, type Choice } from './restartChoice';
-import './Restart.css';
 
 export { changes, passedSince } from '../../lib/model/restartPlan';
 

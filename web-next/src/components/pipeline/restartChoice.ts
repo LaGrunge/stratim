@@ -16,6 +16,8 @@
 // the first pipeline that failed, and what a restart has besides in Restarted.tsx, with the first of those.
 import { createElement } from 'react';
 import { lazyPart } from '../lazyPart';
+// with the styles of the page: those that come after them make each later drawing of the page slower
+import './Restart.css';
 
 export type Choice = 'failed' | 'full';
 

@@ -50,8 +50,9 @@ function useAround(stepId: number | undefined, cause: Cause | undefined): CauseL
     const w = stepId === undefined ? undefined : aroundWindow(line, LOG_PAGE);
     if (!w) return;
     let live = true;
-    // read when the page is idle, off the path of its first paint; from the
-    // cache when the log view has read those pages, and kept there for it
+    // read right after the first paint, before the other parts of the page: a
+    // log opened soon then has them; from the cache when the log view has read
+    // those pages, and kept there for it
     const start = () => {
       // with the size of the log and its groups, which the view waits for
       void qc.prefetchQuery({ ...logQ.meta(stepId!), retry: false });
@@ -59,11 +60,11 @@ function useAround(stepId: number | undefined, cause: Cause | undefined): CauseL
         .then((pages) => live && setRead({ key, lines: aroundLines(w, line, pages, excerpt ?? []) }))
         .catch(() => undefined);
     };
-    const idle = window.requestIdleCallback?.(start, { timeout: 500 });
-    const t = idle === undefined ? setTimeout(start, 50) : undefined;
+    let t: ReturnType<typeof setTimeout>;
+    const raf = requestAnimationFrame(() => (t = setTimeout(start)));
     return () => {
       live = false;
-      if (idle !== undefined) window.cancelIdleCallback(idle);
+      cancelAnimationFrame(raf);
       clearTimeout(t);
     };
   }, [qc, stepId, line, excerpt, key]);
