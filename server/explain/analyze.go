@@ -177,10 +177,11 @@ func Analyze(ctx context.Context, in *Input) ([]Cause, error) {
 			causes = append(causes, finish(c))
 		}
 	}
-	if len(causes) == 0 {
-		if c := playwrightFailed(in, true); c != nil {
-			c.Kind = playwrightKind
-			causes = append(causes, finish(c))
+	if !slices.ContainsFunc(causes, func(c Cause) bool { return c.Kind == playwrightKind }) {
+		// it gives way only to what came after it
+		if f := playwrightFailed(in, true); f != nil && !slices.ContainsFunc(causes, func(c Cause) bool { return c.Line > f.Line }) {
+			f.Kind = playwrightKind
+			causes = slices.Insert(causes, 0, finish(f))
 		}
 	}
 	if len(causes) == 0 {

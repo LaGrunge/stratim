@@ -90,6 +90,7 @@ func TestPlaywrightRunAgain(t *testing.T) {
 		"passed":           {failed + "Running 1 test using 1 worker\n\n  1 passed (1.0s)\n" + compile, "compile"},
 		"passed on retry":  {failed + "Running 1 test using 1 worker\n\n  1 flaky\n    a.spec.ts:3:1 › adds ───\n" + compile, "compile"},
 		"failed again":     {failed + failed, playwrightKind},
+		"passed, no error": {compile + failed + "Running 1 test using 1 worker\n\n  1 passed (1.0s)\n", playwrightKind},
 		"did not end":      {failed + "Running 1 test using 1 worker\n", playwrightKind},
 		"passed, far":      {failed + far + "Running 1 test using 1 worker\n" + far + "  1 passed (1.0s)\n" + far + compile, "compile"},
 		"only failed once": {far + failed, playwrightKind},
