@@ -274,8 +274,9 @@ test('the log scrolls at 60 fps through pages it has to fetch, no long tasks', a
       }),
     )
     .not.toBe('·');
-  expect(r.work).toBeLessThanOrEqual(SCROLL_AT_4X);
-  expect(r.longTasks).toBe(0);
+  // soft: the jump is measured all the same, as the gate wants each measure of each run
+  expect.soft(r.work).toBeLessThanOrEqual(SCROLL_AT_4X);
+  expect.soft(r.longTasks).toBe(0);
 
   // a jump through the minimap to the start of the 4.2M lines
   const box = (await page.getByTestId('minimap').boundingBox())!;
