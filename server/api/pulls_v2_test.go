@@ -610,6 +610,7 @@ func TestPullV2(t *testing.T) {
 	assert.False(t, c2[0].Workflows[1].Flaky)
 	require.NotNil(t, c2[0].Workflows[1].FailedStep)
 	assert.Equal(t, "test", c2[0].Workflows[1].FailedStep.Name)
+	assert.Equal(t, []string{"test"}, c2[0].Workflows[1].FailedStepNames)
 	require.NotNil(t, c2[0].Workflows[1].DurationS)
 	assert.EqualValues(t, 300, *c2[0].Workflows[1].DurationS)
 

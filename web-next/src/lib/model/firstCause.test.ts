@@ -14,7 +14,7 @@
 
 import { expect, it } from 'vitest';
 import { summary } from '../testing';
-import { firstCause } from './firstCause';
+import { firstCause, kindBefore } from './firstCause';
 
 it('leads with the first failed step that has a cause, and counts the other causes', () => {
   const cause = (title: string) => ({ kind: 'mtr', title, confidence: 'high' });
@@ -39,4 +39,14 @@ it('leads with the first failed step that has a cause, and counts the other caus
   expect(fc.cause?.title).toBe('A');
   expect(fc.more).toBe(2); // B, and step 1 whose cause is not known
   expect(firstCause(summary([]))).toBeUndefined();
+});
+
+it('names the kind of a cause only when its title does not begin with it', () => {
+  const before = (kind: string, title: string) => kindBefore({ kind, title });
+  expect(before('exit', 'exit code 1: Unknown word')).toBeUndefined();
+  expect(before('gotest', 'go test: store.TestA failed')).toBeUndefined();
+  expect(before('oom', 'the step was killed for running out of memory (OOM)')).toBeUndefined();
+  expect(before('playwright', 'menus.spec.ts:430 › on a phone: expect failed')).toBe('playwright');
+  // told only by what comes after
+  expect(before('compile', 'link error: cannot compile')).toBe('compile');
 });

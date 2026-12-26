@@ -19,11 +19,15 @@ import { Link } from '@tanstack/react-router';
 import type { WorkflowCell } from '../../lib/api/types';
 import { clock, STATUS_WORD } from '../../lib/model/words';
 import { kindOf, type Kind } from '../../lib/model/kind';
-import { type Matrix as M, type MatrixColumn } from '../../lib/model/pulls';
+import { type Matrix as M, type MatrixColumn } from '../../lib/model/matrix';
 import { shortAge } from '../../lib/time';
 import { Glyph } from '../glyphs';
 
 export function Matrix({ m, owner, repo, now }: { m: M; owner: string; repo: string; now: number }) {
+  // the legend explains the marks that are there
+  const broke = m.columns.some((c) => c.brokeIt);
+  const superseded = m.columns.some((c) => c.superseded);
+  const flaky = m.columns.some((c) => [...c.cells.values()].some((cell) => cell.flaky));
   return (
     <>
       <div className="mx-wrap" data-testid="matrix">
@@ -81,20 +85,28 @@ export function Matrix({ m, owner, repo, now }: { m: M; owner: string; repo: str
           </tbody>
         </table>
       </div>
-      <div className="mx-legend" aria-hidden="true">
-        <span>
-          <i className="lg-broke" />
-          the commit where a check turned red
-        </span>
-        <span>
-          <Glyph kind="flaky" size={11} />
-          flake: failed, then passed on one commit
-        </span>
-        <span>
-          <i className="lg-sup" />
-          superseded by a newer push
-        </span>
-      </div>
+      {(broke || flaky || superseded) && (
+        <div className="mx-legend" aria-hidden="true">
+          {broke && (
+            <span>
+              <i className="lg-broke" />
+              the commit where a check turned red
+            </span>
+          )}
+          {flaky && (
+            <span>
+              <Glyph kind="flaky" size={11} />
+              flake: failed, then passed on one commit
+            </span>
+          )}
+          {superseded && (
+            <span>
+              <i className="lg-sup" />
+              superseded by a newer push
+            </span>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -119,6 +131,8 @@ function Cell({
         <Glyph kind={kind} size={10} />
       </td>
     );
+  // the steps that failed besides the one named
+  const more = kind === 'fail' ? (cell.failed_step_names?.slice(1) ?? []) : [];
   const word =
     kind === 'fail' && cell.failed_step
       ? cell.failed_step.name
@@ -133,12 +147,23 @@ function Cell({
         search={{ workflow: cell.pid }}
         title={
           cell.failed_step
-            ? `${cell.name} › ${cell.failed_step.name}${cell.failed_step.cause_title ? ': ' + cell.failed_step.cause_title : ''}`
+            ? [
+                `${cell.name} › ${cell.failed_step.name}${cell.failed_step.cause_title ? ': ' + cell.failed_step.cause_title : ''}`,
+                ...more.map((name) => `${cell.name} › ${name}`),
+              ].join('\n')
             : `${cell.name}: ${cell.status}`
         }
       >
         <Glyph kind={kind} size={12} />
         <span className="w">{word}</span>
+        {more.length > 0 && (
+          <>
+            <span className="m" aria-hidden="true">
+              +{more.length}
+            </span>
+            <span className="vh">, {more.join(', ')} failed</span>
+          </>
+        )}
         {kind === 'ok' && cell.duration_s !== undefined && <span className="d mono">{clock(cell.duration_s)}</span>}
       </Link>
     </td>

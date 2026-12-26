@@ -181,7 +181,10 @@ type WorkflowCell struct {
 	Status     string         `json:"status"`
 	DurationS  *int64         `json:"duration_s,omitempty"`
 	FailedStep *FailedStepRef `json:"failed_step"`
-	Flaky      bool           `json:"flaky"`
+	// FailedStepNames are the names of all its steps that failed, that of
+	// FailedStep first.
+	FailedStepNames []string `json:"failed_step_names,omitempty"`
+	Flaky           bool     `json:"flaky"`
 }
 
 // FailedStepRef is a failed step, with the title of its cause once found.

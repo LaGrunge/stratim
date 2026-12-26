@@ -9389,7 +9389,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/explain": {
             "get": {
-                "description": "The causes found in the end of the step's log by rules for ninja, cmake and compiler errors,\ngtest, ctest and MTR failures, dh_install, OOM kills, timeouts and panics, the first cause first;\nnone when the step did not fail. Titles and excerpts are text of the log: the result is marked\nuntrusted. See the documentation of /api/v2/events.",
+                "description": "The causes found in the end of the step's log by rules for ninja, cmake and compiler errors,\ngtest, ctest, MTR and Playwright failures, dh_install, OOM kills, timeouts and panics, the first cause first;\nnone when the step did not fail. Titles and excerpts are text of the log: the result is marked\nuntrusted. See the documentation of /api/v2/events.",
                 "produces": [
                     "application/json"
                 ],
@@ -12074,7 +12074,7 @@ const docTemplate = `{
                     }
                 },
                 "kind": {
-                    "description": "Kind names what found it: oom, timeout, error, mtr, panic, gtest,\ncrash, ctest, cmake, ninja, compile, dh_install, debhelper or exit.",
+                    "description": "Kind names what found it: oom, timeout, error, mtr, gotest,\nplaywright, panic, gtest, crash, ctest, cmake, ninja, compile,\ndh_install, debhelper or exit.",
                     "type": "string"
                 },
                 "line": {
@@ -18622,7 +18622,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind names what found it: oom, timeout, error, mtr, panic, gtest,\ncrash, ctest, cmake, ninja, compile, dh_install, debhelper or exit.",
+                    "description": "Kind names what found it: oom, timeout, error, mtr, gotest,\nplaywright, panic, gtest, crash, ctest, cmake, ninja, compile,\ndh_install, debhelper or exit.",
                     "type": "string"
                 },
                 "line": {
@@ -19608,6 +19608,13 @@ const docTemplate = `{
                             "$ref": "#/definitions/FailedStepRef"
                         }
                     ]
+                },
+                "failed_step_names": {
+                    "description": "FailedStepNames are the names of all its steps that failed, that of\nFailedStep first.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "flaky": {
                     "description": "Flaky marks one that succeeded after it failed in an earlier attempt\nof the same commit.",

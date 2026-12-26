@@ -18,6 +18,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { LONG_NAME, textRight } from './text';
 import { markAt } from './budget';
+import type { PullDetail } from '../src/lib/api/types';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 
@@ -257,6 +258,68 @@ test.describe('pull request page', () => {
     await rows.filter({ hasText: 'rocky9-arm64' }).locator('td a').last().click();
     // the pipeline page turns ?workflow= into its failed step
     await expect(page).toHaveURL(new RegExp(`${REPO}/p/4518\\?(workflow|step)=\\d+`));
+  });
+
+  test('one run with four failed steps: no commit is blamed, and each failure is told', async ({ page }) => {
+    const names = ['next-e2e-2', 'next-e2e-3', 'next-e2e-4', 'next-e2e-5'];
+    const cause = (size: number) => ({
+      kind: 'playwright',
+      title: `menus.spec.ts:430 › on a phone › the menus and the config at ${size}: expect(received).toBe(expected)`,
+      confidence: 'high',
+      untrusted: true,
+    });
+    await page.route('**/api/v2/pulls/**/3312', async (r) => {
+      const d = (await (await r.fetch()).json()) as PullDetail;
+      const commit = d.commits.at(-1)!;
+      const run = commit.attempts.at(-1)!;
+      run.attempt = 1;
+      run.pipeline.failed_steps = [
+        ...names.map((name, i) => ({
+          id: 900 + i,
+          name,
+          workflow: 'web',
+          workflow_id: 1,
+          status: 'failure',
+          cause: cause(i % 2 ? 360 : 390),
+        })),
+        {
+          id: 910,
+          name: 'size',
+          workflow: 'web',
+          workflow_id: 1,
+          status: 'failure',
+          cause: { kind: 'exit', title: 'exit code 1: too large', confidence: 'low' },
+        },
+      ];
+      run.workflows = [
+        {
+          name: 'web',
+          pid: 1,
+          status: 'failure',
+          flaky: false,
+          failed_step: { id: 900, name: names[0]!, cause_title: cause(390).title },
+          failed_step_names: names,
+        },
+        { name: 'docs', pid: 2, status: 'success', flaky: false, duration_s: 6, failed_step: null },
+      ];
+      await r.fulfill({ json: { ...d, commits: [{ ...commit, attempts: [run] }], rows: ['web', 'docs'] } });
+    });
+    await page.goto(`${REPO}/pull/3312`);
+    const web = page.getByTestId('matrix').locator('tbody tr').filter({ hasText: 'web' });
+    await expect(web.locator('td.vd')).toHaveText('failed');
+    await expect(web.getByRole('link')).toHaveAccessibleName(
+      /next-e2e-2\s*, next-e2e-3, next-e2e-4, next-e2e-5 failed/,
+    );
+    await expect(web.getByText('+3')).toBeVisible();
+    await expect(page.getByTestId('matrix')).not.toContainText('broke it');
+    await expect(page.locator('.mx-legend')).toHaveCount(0);
+    const why = page.getByTestId('why').locator('.cause');
+    await expect(why).toHaveCount(3);
+    await expect(why.first()).toContainText(
+      'playwright menus.spec.ts:430 › on a phone › the menus and the config at 390',
+    );
+    await expect(why.first()).toContainText('same cause in 2 steps');
+    await expect(why.last().locator('.a')).toHaveText('exit code 1: too large');
   });
 
   test('the pipeline page leads up to its pull request: the button and u', async ({ page }) => {

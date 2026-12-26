@@ -29,8 +29,10 @@ import { useLive } from '../../lib/live/useLive';
 import { actionError } from '../../lib/model/actions';
 import { kindOf } from '../../lib/model/kind';
 import { agoLong } from '../../lib/model/days';
+import { kindBefore } from '../../lib/model/firstCause';
 import { repoParams } from '../../lib/model/pipelines';
-import { blockerLine, buildMatrix, causeGroups, type Matrix } from '../../lib/model/pulls';
+import { blockerLine, buildMatrix, type Matrix } from '../../lib/model/matrix';
+import { causeGroups } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import { Began } from '../Began';
 import { Tickets, Title } from '../PullTitle';
@@ -345,15 +347,15 @@ function Causes({ causes, latest, owner, repo }: { causes: Step[]; latest: Pipel
       <div className="why" data-testid="why">
         {list.map(({ steps }, i) => {
           const s = steps[0]!;
+          const kind = s.cause ? kindBefore(s.cause) : 'failed';
           return (
             <div key={s.id} className={'cause' + (i === 0 ? ' first' : '')}>
               <Glyph kind={i === 0 ? 'cause' : 'fail'} size={12} />
               <div className="x">
                 <div className="a">
                   {i === 0 && <span className="fc">First cause · </span>}
-                  <span className="kd">{s.cause?.kind ?? 'failed'}</span>
+                  {kind && <span className="kd">{kind} </span>}
                   <span className="mono">
-                    {' '}
                     {s.cause ? s.cause.title : `exit ${s.exit_code ?? '?'}, cause not known yet`}
                   </span>
                 </div>

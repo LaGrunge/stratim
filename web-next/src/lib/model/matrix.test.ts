@@ -1,0 +1,144 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { describe, expect, it } from 'vitest';
+import type { PullAttempt, PullCommit, PullDetail, WorkflowCell } from '../api/types';
+import { pipe, pull } from '../testing';
+import { blockerLine, buildMatrix } from './matrix';
+
+const cell = (name: string, status: string, extra: Partial<WorkflowCell> = {}): WorkflowCell => ({
+  name,
+  pid: 1,
+  status,
+  failed_step: null,
+  flaky: false,
+  ...extra,
+});
+
+function attempt(id: number, status: string, cells: WorkflowCell[], extra: Partial<PullAttempt> = {}): PullAttempt {
+  return { pipeline: pipe(id, status), attempt: 1, superseded: false, workflows: cells, ...extra };
+}
+
+const commit = (sha: string, attempts: PullAttempt[], head = false): PullCommit => ({
+  sha,
+  is_head: head,
+  attempts: attempts.map((a, i) => ({ ...a, attempt: i + 1 })),
+});
+
+describe('buildMatrix', () => {
+  // the mockup's #3312: green on the first commit, arm64 broken by the second,
+  // two checks broken by the head; autopilot failed then passed on the head
+  const detail: PullDetail = {
+    pull: pull(3312, 'fix_ci', { head_sha: 'head' }),
+    rows: ['amd64', 'arm64', 'autopilot', 'debian', 'pkg'],
+    event_id: 1,
+    commits: [
+      commit('first00', [
+        attempt(1, 'success', [
+          cell('amd64', 'success'),
+          cell('arm64', 'success'),
+          cell('autopilot', 'success'),
+          cell('debian', 'success'),
+          cell('pkg', 'success'),
+        ]),
+      ]),
+      commit('second0', [
+        attempt(2, 'failure', [
+          cell('amd64', 'success'),
+          cell('arm64', 'failure'),
+          cell('autopilot', 'success'),
+          cell('debian', 'success'),
+        ]),
+      ]),
+      commit(
+        'head',
+        [
+          attempt(3, 'killed', [cell('amd64', 'killed')], { superseded: true }),
+          attempt(4, 'failure', [
+            cell('amd64', 'failure'),
+            cell('arm64', 'failure'),
+            cell('autopilot', 'failure'),
+            cell('debian', 'success'),
+            cell('pkg', 'success'),
+          ]),
+          attempt(5, 'failure', [
+            cell('amd64', 'failure'),
+            cell('arm64', 'failure'),
+            cell('autopilot', 'success', { flaky: true }),
+            cell('debian', 'killed'),
+            cell('pkg', 'success'),
+          ]),
+        ],
+        true,
+      ),
+    ],
+  };
+  const m = buildMatrix(detail);
+  const verdict = (name: string) => m.rows.find((r) => r.name === name)!.verdict.text;
+
+  it('makes a column per attempt, oldest left, and knows the newest of the head', () => {
+    expect(m.columns.map((c) => c.pipelineId)).toEqual([1, 2, 3, 4, 5]);
+    expect(m.latest?.pipelineId).toBe(5);
+    expect(m.columns[3]!.of).toBe(3);
+  });
+
+  it('says since which commit a check is red', () => {
+    expect(verdict('amd64')).toBe('red since head');
+    expect(verdict('arm64')).toBe('red since second0');
+  });
+
+  it('marks the commits that broke a check, not a superseded one', () => {
+    expect(m.columns.filter((c) => c.brokeIt).map((c) => c.pipelineId)).toEqual([2, 4]);
+  });
+
+  it('tells a flake and a check killed on the last try only', () => {
+    expect(verdict('autopilot')).toBe('flake: passed on retry');
+    expect(verdict('debian')).toBe('killed on try 3 only');
+    expect(verdict('pkg')).toBe('green');
+  });
+
+  it('says which checks fail in the CI line', () => {
+    const line = blockerLine(detail.pull, m);
+    expect(line.title).toBe('2 checks fail on the head head, 2 attempts');
+    expect(line.detail).toContain('2 of 5 checks pass');
+    expect(line.detail).toContain('1 passed only on retry');
+  });
+
+  // the runs of one check: a list of statuses per commit, the head last
+  const of = (...commits: string[][]) => {
+    let id = 0;
+    const made = buildMatrix({
+      ...detail,
+      rows: ['x'],
+      commits: commits.map((runs, i) =>
+        commit(
+          'commit' + i,
+          runs.map((s) => attempt(++id, s, [cell('x', s)])),
+          i === commits.length - 1,
+        ),
+      ),
+    });
+    return [made.rows[0]!.verdict.text, made.columns.filter((c) => c.brokeIt).map((c) => c.pipelineId)];
+  };
+
+  it.each([
+    ['one run', [['failure']], 'failed', []],
+    ['red from the start', [['failure'], ['failure', 'failure']], 'failed on all 3 runs', []],
+    ['stopped, then red', [['killed'], ['failure']], 'never passed', []],
+    ['green, then red', [['success'], ['failure'], ['failure']], 'red since commit1', [2]],
+    ['passed and failed on one commit', [['success', 'failure']], 'red', []],
+  ])('blames a commit only when the check passed before it: %s', (_, commits, verdict, broke) => {
+    expect(of(...commits)).toEqual([verdict, broke]);
+  });
+});
