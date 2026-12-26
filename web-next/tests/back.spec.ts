@@ -231,3 +231,30 @@ test('Back in the second step of Jump to leads to the first, then closes it', as
   await back(page);
   await at(page, 'Main');
 });
+
+test('Back twice at once in the second step of Jump to closes both, and stays on the page', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'webkit', 'the others make the step forward, and leave out or make the one back');
+  const jump = page.getByRole('dialog', { name: 'Jump to' });
+  await more(page).click();
+  await sheets(page).getByRole('button', { name: 'Jump to…' }).click();
+  await jump.getByRole('combobox').fill('timeout');
+  await jump.getByRole('option', { name: /^Timeout/ }).click();
+  await expect(jump.getByRole('combobox')).toHaveAccessibleName('Which repository?');
+  // the second is pressed while the step forward after the first is on its way
+  await page.evaluate(() => {
+    const go = history.go.bind(history);
+    history.go = (by) => {
+      history.go = go;
+      go(by);
+      history.back();
+    };
+    history.back();
+  });
+  await expect(jump).toHaveCount(0);
+  await at(page, 'Pipelines');
+  await back(page);
+  await at(page, 'Main');
+});

@@ -85,6 +85,14 @@ function within(): boolean {
     return true;
   }
   if (!open.length) return false;
+  if (step === 'on' && at < page) {
+    // Back was pressed before the step onto the entry was made, and WebKit made Back alone:
+    // it closes the next one all the same, and the page stays
+    forgetClick();
+    open.pop()!();
+    go(open.length ? 'on' : 'off', page - at + (open.length ? 1 : 0));
+    return true;
+  }
   if (at === page) {
     forgetClick();
     open.pop()!();
