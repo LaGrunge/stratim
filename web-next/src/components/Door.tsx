@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What the pages have that nobody needs to be signed in for: one card, without the menu, and the logins of the server.
+// What the pages have that nobody needs to be signed in for: one card with the bird, without the menu, and the logins of the server.
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { APP_BASE } from '../lib/base';
@@ -23,11 +23,8 @@ import './Door.css';
 export const Door = ({ children }: { children: ReactNode }) => (
   <div className="door">
     <main>
-      <div className="door-b">
-        <img src={APP_BASE + 'logo.svg'} width={32} height={32} alt="" />
-        Stratim
-      </div>
-      {children}
+      <img src={APP_BASE + 'logo.svg'} width={192} height={192} alt="Stratim" />
+      <div className="door-b">{children}</div>
     </main>
   </div>
 );

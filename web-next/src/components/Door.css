@@ -18,15 +18,21 @@
 @layer components {
   .door {
     min-height: 100dvh;
-    padding: max(24px, 14dvh) 16px 24px;
+    display: grid;
+    align-items: center;
+    padding: 24px 16px;
     background: var(--bg);
   }
   .door main {
-    max-width: 460px;
+    width: 100%;
+    max-width: 768px;
+    min-height: 340px;
     margin: 0 auto;
-    padding: 26px 24px 24px;
+    display: flex;
+    flex-wrap: wrap;
     border: 1px solid var(--line);
     border-radius: 12px;
+    overflow: hidden;
     background: var(--s1);
     box-shadow: var(--card-shadow);
     color: var(--ink2);
@@ -34,13 +40,26 @@
     line-height: 23px;
     overflow-wrap: anywhere;
   }
+  /* beside the words, and over them where both do not fit */
+  .door main > img {
+    flex: 1 1 300px;
+    height: auto;
+    min-width: 0;
+    max-height: 340px;
+    align-self: stretch;
+    padding: 24px;
+    object-fit: contain;
+    background: var(--s2);
+  }
+  @media (width < 700px) {
+    .door main > img {
+      height: 240px;
+    }
+  }
   .door .door-b {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 18px;
-    color: var(--ink);
-    font-weight: 600;
+    flex: 1 1 340px;
+    align-self: center;
+    padding: 28px;
   }
   .door h1 {
     color: var(--ink);
