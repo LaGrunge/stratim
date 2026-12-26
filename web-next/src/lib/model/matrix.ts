@@ -54,6 +54,12 @@ export interface Matrix {
 
 const sha7 = (sha: string) => sha.slice(0, 7);
 
+/** What a check is by now: failed as soon as a step of it did, though the others still run. */
+export function kindOfCell(cell: WorkflowCell): Kind {
+  const kind = kindOf(cell.status);
+  return kind === 'run' && cell.failed_step ? 'fail' : kind;
+}
+
 /** The columns (attempts by commit, oldest left) and the verdict of each check. */
 export function buildMatrix(d: PullDetail): Matrix {
   const columns: MatrixColumn[] = [];
@@ -88,7 +94,7 @@ export function buildMatrix(d: PullDetail): Matrix {
 /** What the check came to in the column; undefined where it came to nothing: stopped, skipped, not run, superseded. */
 function resultIn(c: MatrixColumn, name: string): 'ok' | 'fail' | undefined {
   const cell = c.superseded ? undefined : c.cells.get(name);
-  const kind = cell && kindOf(cell.status);
+  const kind = cell && kindOfCell(cell);
   return kind === 'ok' || kind === 'fail' ? kind : undefined;
 }
 
@@ -135,11 +141,11 @@ function redVerdict(name: string, cols: readonly MatrixColumn[]): string {
 function verdictOf(name: string, cols: readonly MatrixColumn[], latest: MatrixColumn | undefined): Verdict {
   const cell = latest?.cells.get(name);
   if (!latest || !cell) return { text: 'not run on the head', tone: 'idle' };
-  const kind: Kind = kindOf(cell.status);
+  const kind = kindOfCell(cell);
   if (cell.flaky) return { text: 'flake: passed on retry', tone: 'flaky' };
   switch (kind) {
     case 'fail':
-      return { text: redVerdict(name, cols), tone: 'fail' };
+      return { text: redVerdict(name, cols) + (cell.status === 'running' ? ', still runs' : ''), tone: 'fail' };
     case 'killed': {
       const earlier = cols.filter((c) => c.head && c !== latest);
       const only =

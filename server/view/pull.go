@@ -314,6 +314,13 @@ func cellsOf(workflows []*model.Workflow, causes Causes) []WorkflowCell {
 	return cells
 }
 
+// failed tells whether a workflow failed: at once with its first failed step,
+// though the others still run.
+func (c WorkflowCell) failed() bool {
+	status := model.StatusValue(c.Status)
+	return summary.Failed(status) || status == model.StatusRunning && c.FailedStep != nil
+}
+
 // markFlaky marks the workflows of the attempts of one commit, the oldest
 // first, that succeeded after the same workflow failed in an earlier one.
 func markFlaky(attempts []PullAttempt) {
@@ -327,7 +334,7 @@ func markFlaky(attempts []PullAttempt) {
 			}
 		}
 		for _, cell := range cells {
-			if summary.Failed(model.StatusValue(cell.Status)) {
+			if cell.failed() {
 				failed[cell.Name] = true
 			}
 		}
@@ -343,7 +350,7 @@ func rowsOf(commits []PullCommit) []string {
 	if n := len(commits); n > 0 && commits[n-1].IsHead {
 		if attempts := commits[n-1].Attempts; len(attempts) > 0 {
 			for _, cell := range attempts[len(attempts)-1].Workflows {
-				if summary.Failed(model.StatusValue(cell.Status)) && !seen[cell.Name] {
+				if cell.failed() && !seen[cell.Name] {
 					seen[cell.Name] = true
 					first = append(first, cell.Name)
 				}

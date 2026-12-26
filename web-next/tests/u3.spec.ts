@@ -246,6 +246,21 @@ test.describe('pull request page', () => {
     await expect(verdict).toBeInViewport();
   });
 
+  test('a check that still runs is told as failed when a step of it did', async ({ page }) => {
+    await page.route('**/api/v2/pulls/*/*/3312*', async (route) => {
+      const res = await route.fetch();
+      const d = (await res.json()) as PullDetail;
+      const head = d.commits.find((c) => c.is_head)!.attempts.at(-1)!;
+      for (const cell of head.workflows) if (cell.failed_step) cell.status = 'running';
+      await route.fulfill({ response: res, json: d });
+    });
+    await page.goto(`${REPO}/pull/3312`);
+    const row = page.getByTestId('matrix').locator('tbody tr').filter({ hasText: 'rocky9-arm64' });
+    await expect(row.locator('td.vd')).toHaveText('red since a91c0de, still runs');
+    await expect(row.locator('td.vd')).toHaveClass(/t-fail/);
+    await expect(row.locator('td:not(.vd)').last()).toHaveClass(/k-fail/);
+  });
+
   test('#3312: red since a commit, a flake, a killed check, the causes of the head', async ({ page }) => {
     await page.goto(`${REPO}/pull/3312`);
     const rows = page.getByTestId('matrix').locator('tbody tr');

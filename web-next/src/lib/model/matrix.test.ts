@@ -160,6 +160,32 @@ describe('buildMatrix', () => {
     expect(at('a').detail).toBe('57 of 68 steps passed so far · restart what failed now, or wait for the rest');
   });
 
+  it('tells a check as failed as soon as a step of it did, while the others run', () => {
+    const failed_step = { id: 7, name: 'build-tarball' };
+    const cells = [cell('binaries', 'running', { failed_step }), cell('test', 'running'), cell('docs', 'success')];
+    const of = (...before: PullCommit[]) => {
+      const head = pipe(9, 'running', { steps_ok: 41, steps_total: 71 });
+      const p = pull(1, 'fix_ci', { head_sha: 'd19463e0', head });
+      const commits = [...before, commit('d19463e0', [attempt(9, 'running', cells)], true)];
+      const m = buildMatrix({
+        pull: { ...p, state: 'open' },
+        event_id: 1,
+        commits,
+        rows: ['binaries', 'test', 'docs'],
+      });
+      return { m, line: blockerLine(p, m).title };
+    };
+    const { m, line } = of();
+    expect(m.rows.map((r) => [r.verdict.text, r.verdict.tone])).toEqual([
+      ['failed, still runs', 'fail'],
+      ['running', 'run'],
+      ['green', 'ok'],
+    ]);
+    expect(line).toBe('1 check fails already on the head d19463e, CI still runs');
+    const green = commit('first000', [attempt(8, 'success', [cell('binaries', 'success')])]);
+    expect(of(green).m.rows[0]!.verdict.text).toBe('red since d19463e, still runs');
+  });
+
   it.each([
     ['one run', [red], 'failed', []],
     ['red from the start', [red, ['failure', 'failure']], 'failed on all 3 runs', []],

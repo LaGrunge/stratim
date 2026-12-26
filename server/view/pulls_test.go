@@ -96,6 +96,25 @@ func TestCellsOfFailedSteps(t *testing.T) {
 	assert.Equal(t, &FailedStepRef{ID: 2, Name: "e2e-2"}, cells[0].FailedStep)
 }
 
+func TestRunningCellWithFailedStep(t *testing.T) {
+	red := &FailedStepRef{ID: 7, Name: "build-tarball"}
+	commits := []PullCommit{{IsHead: true, Attempts: []PullAttempt{{Workflows: []WorkflowCell{
+		{Name: "docs", Status: "success"},
+		{Name: "test", Status: "running"},
+		{Name: "binaries", Status: "running", FailedStep: red},
+		{Name: "web", Status: "killed", FailedStep: red},
+	}}}}}
+	assert.Equal(t, []string{"binaries", "docs", "test", "web"}, rowsOf(commits), "a failure goes first before its workflow ends")
+
+	attempts := []PullAttempt{
+		{Workflows: []WorkflowCell{{Name: "binaries", Status: "running", FailedStep: red}, {Name: "test", Status: "running"}}},
+		{Workflows: []WorkflowCell{{Name: "binaries", Status: "success"}, {Name: "test", Status: "success"}}},
+	}
+	markFlaky(attempts)
+	assert.True(t, attempts[1].Workflows[0].Flaky)
+	assert.False(t, attempts[1].Workflows[1].Flaky)
+}
+
 func TestSortPulls(t *testing.T) {
 	items := []PullView{
 		{Repo: "a", Number: 1, Bucket: BucketGreen, Since: "2026-12-01T10:00:00Z"},
