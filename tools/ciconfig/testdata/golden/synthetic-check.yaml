@@ -8,6 +8,9 @@ depends_on:
 - synthetic-stall
 - synthetic-tests
 - synthetic-timeout
+labels:
+  platform: linux/amd64
+  size: small
 steps:
 - commands:
   - ./.woodpecker/retry.sh go list -deps -test -tags 'test' ./tools/synthetic-check

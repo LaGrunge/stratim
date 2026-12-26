@@ -3,6 +3,8 @@ depends_on:
 - synthetic-parallel-b
 labels:
   backend: docker
+  platform: linux/amd64
+  size: small
 skip_clone: true
 steps:
 - commands:

@@ -1,3 +1,6 @@
+labels:
+  platform: linux/amd64
+  size: small
 steps:
 - depends_on: []
   image: docker.io/woodpeckerci/plugin-editorconfig-checker:0.3.4

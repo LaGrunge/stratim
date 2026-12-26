@@ -1,3 +1,6 @@
+labels:
+  platform: linux/amd64
+  size: small
 services:
 - image: docker.io/woodpeckerci/plugin-trivy:1.6.1
   name: server

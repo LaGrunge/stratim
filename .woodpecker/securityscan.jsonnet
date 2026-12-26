@@ -5,6 +5,7 @@ local s = import 'stratim.libsonnet';
 local scan(settings) = { depends_on: [], image: ci.images.trivy, settings: { server: 'server' } + settings };
 
 {
+  labels: ci.small(),
   when: [s.when.event(['pull_request']), s.when.push(['${CI_REPO_DEFAULT_BRANCH}'])],
 
   steps: [

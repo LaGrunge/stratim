@@ -359,7 +359,7 @@ func TestSyntheticWorkflowsMatchBudgets(t *testing.T) {
 		assert.Empty(t, after.DependsOn, "the after step runs after it, without depending on it")
 		assert.Empty(t, final.When.Constraints, "the finalizer runs whatever the outcome")
 		// the kill budget counts on the docker backend's stop grace
-		assert.Equal(t, map[string]string{"backend": "docker"}, w.Labels, "%s runs on docker agents", b.Workflow)
+		assert.Equal(t, map[string]string{"backend": "docker", "platform": "linux/amd64", "size": "small"}, w.Labels, "%s runs on docker agents", b.Workflow)
 	}
 
 	// it must not take an agent the parallel pair needs at once

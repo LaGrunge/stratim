@@ -6,6 +6,7 @@ local s = import 'stratim.libsonnet';
 local labelled(label) = [s.when.pull_request() + { evaluate: 'CI_COMMIT_PULL_REQUEST_LABELS contains "%s"' % label }];
 
 {
+  labels: ci.small(),
   when: [s.when.pull_request()],
 
   steps: [
