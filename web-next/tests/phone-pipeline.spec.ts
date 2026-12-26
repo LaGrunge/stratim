@@ -238,7 +238,7 @@ test('the words of the bar fit: without a pull request, with two actions, with l
 
 test('a refusal makes the bar higher, and the page ends over it all the same', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.route('**/restart*', (route) =>
+  await page.route('**/api/**/restart*', (route) =>
     route.fulfill({ status: 403, json: { code: 'forbidden', message: 'not allowed to restart' } }),
   );
   await page.goto(P4518);

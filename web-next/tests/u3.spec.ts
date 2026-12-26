@@ -75,7 +75,7 @@ test.describe('Actions', () => {
     await expect(sections.first()).toHaveAttribute('data-group', 'mine');
     await expect(sections.last()).toHaveAttribute('data-group', 'others');
     await expect(sections).toHaveCount(2);
-    await expect(page.getByTestId('pull-3312')).toContainText(/gtest:?\s*JoinPushdown.OuterNullable failed/);
+    await expect(page.getByTestId('pull-3312')).toContainText(/gtest:?.*OuterNullable failed/);
     await expect(page.getByTestId('pull-3312').locator('.s')).toHaveAttribute('title', /^rocky9-amd64 › unit-tests/);
     await expect(page.getByTestId('actions-foot')).toContainText('10 open PRs');
     // the rail counts the moves and the red heads

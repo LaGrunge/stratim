@@ -50,7 +50,7 @@ test('the keys go through the pull requests to it', async ({ page }) => {
   const own = page.locator('[data-group="mine"] .pr');
   await expect(own).toHaveCount(4);
   for (let i = 0; i < 4; i++) await page.keyboard.press('j');
-  await expect(own.last()).toHaveClass(/\bsel\b/);
+  await expect(own.last()).toHaveAttribute('aria-current', 'true');
   await expect(section(page).locator('.sel')).toHaveCount(0);
   await page.keyboard.press('j');
   await expect(section(page).locator('.sel')).toHaveCount(1);
@@ -158,7 +158,7 @@ test('ten of many are shown, the rest once asked for, and it is told that there 
   await expect(section(page).locator('.pr')).toHaveCount(10);
   // the keys end at the last that is shown
   for (let i = 0; i < 16; i++) await page.keyboard.press('j');
-  await expect(section(page).locator('.pr').last()).toHaveClass(/\bsel\b/);
+  await expect(section(page).locator('.pr').last()).toHaveAttribute('aria-current', 'true');
   await section(page).getByRole('button', { name: 'Show 90 more' }).press('Enter');
   await expect(section(page).locator('.pr')).toHaveCount(100);
   await expect(section(page)).toContainText('5 more, shown as these are decided');

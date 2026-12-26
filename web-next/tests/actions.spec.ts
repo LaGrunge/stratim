@@ -14,6 +14,7 @@
 
 // Whose move it is, on Actions: the groups and their order, how each move is
 // done, what is told of the others, and that Team and the menu tell the same.
+// cspell:ignore corte dagny kavya oskar yuki arai tomasz
 import { expect, test, type Page } from '@playwright/test';
 import type { ApprovalList, HeadList, PipelinePage, PullList, PullView } from '../src/lib/api/types';
 import judged from '../fixtures/moves.json' with { type: 'json' };
@@ -576,7 +577,7 @@ test('what is nobody’s move is told at the foot, and opens in Team', async ({ 
     l.nobody!++;
   });
   await page.goto('/');
-  const link = page.getByTestId('nobodys');
+  const link = page.getByTestId('of-nobody');
   // of a bot, marked as not to be merged, and of one who has no account any more
   await expect(link).toHaveText('3 are nobody’s move');
   await link.click();
@@ -589,7 +590,7 @@ test('what is nobody’s move is told at the foot, and opens in Team', async ({ 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.goto('/');
   await expect(page.getByTestId('actions-foot')).toBeVisible();
-  await expect(page.getByTestId('nobodys')).toHaveCount(0);
+  await expect(page.getByTestId('of-nobody')).toHaveCount(0);
 });
 
 test('Actions, Pull requests, Team and the menu tell the same of the same pull request', async ({ page }) => {
@@ -726,7 +727,7 @@ for (const width of [390, 360])
 
     test('what is nobody’s is told at the end of the page, not over its first rows', async ({ page }) => {
       await page.goto('/');
-      const link = page.getByTestId('nobodys');
+      const link = page.getByTestId('of-nobody');
       await expect(link).not.toBeInViewport();
       await link.scrollIntoViewIfNeeded();
       const box = (await link.boundingBox())!;

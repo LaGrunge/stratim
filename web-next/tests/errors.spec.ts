@@ -164,7 +164,7 @@ test('Actions: a head its config stopped offers its error, and r restarts nothin
   await page.goto('/');
   const row = page.getByTestId('pull-3999');
   await expect(row.getByTestId('open-error')).toHaveText('Fix CI');
-  await expect(row.getByTestId('pull-error')).toContainText(SECRET);
+  await expect(row.locator('.s')).toContainText(SECRET);
   while (!(await row.evaluate((e) => e.classList.contains('sel')))) await page.keyboard.press('j');
   await expect(page.locator('.pr.sel')).toHaveAttribute('data-testid', 'pull-3999');
   await page.keyboard.press('r');

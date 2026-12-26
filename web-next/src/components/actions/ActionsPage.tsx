@@ -563,7 +563,7 @@ const TONE: Record<string, string> = {
 /** What nobody will move is told here to everybody: Team has the list. */
 const Nobodys = ({ n = 0 }: { n: number | undefined }) =>
   n > 0 && (
-    <Link to="/team" search={{ view: 'people', open: 'nobody' }} className="nb" data-testid="nobodys">
+    <Link to="/team" search={{ view: 'people', open: 'nobody' }} className="nb" data-testid="of-nobody">
       {n} {n === 1 ? 'is' : 'are'} nobody’s move
     </Link>
   );
