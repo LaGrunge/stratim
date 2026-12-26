@@ -76,6 +76,9 @@ func (f *forgeFetcher) Fetch(ctx context.Context, forge forge.Forge, user *model
 		files, err = ffc.fetch(ctx, path)
 		if err != nil {
 			log.Trace().Err(err).Msgf("Fetching config files: Attempt #%d failed", i+1)
+			if late, ok := errors.AsType[*types.ErrConfigTimeout](err); ok {
+				late.Attempts = i + 1
+			}
 		} else {
 			break
 		}
@@ -123,6 +126,9 @@ func (f *forgeFetcherContext) fetch(c context.Context, config string) ([]*types.
 		if err == nil {
 			return fileMetas, nil
 		}
+		if f.late(c, ctx, err) {
+			return nil, &types.ErrConfigTimeout{Timeout: f.timeout, Configs: configs}
+		}
 
 		return nil, fmt.Errorf("user defined config '%s' not found: %w", config, err)
 	}
@@ -134,12 +140,20 @@ func (f *forgeFetcherContext) fetch(c context.Context, config string) ([]*types.
 		return fileMetas, nil
 	}
 
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	default:
-		return nil, fmt.Errorf("configFetcher: fallback did not find config: %w", err)
+	if f.late(c, ctx, err) {
+		return nil, &types.ErrConfigTimeout{Timeout: f.timeout, Configs: f.configPaths}
 	}
+	if c.Err() != nil {
+		return nil, c.Err()
+	}
+	return nil, fmt.Errorf("configFetcher: fallback did not find config: %w", err)
+}
+
+// late tells that an attempt, whose context is ctx, failed as the forge took too long:
+// not as who asked, whose context is c, waits no more, nor as the forge said no.
+func (f *forgeFetcherContext) late(c, ctx context.Context, err error) bool {
+	return c.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) &&
+		!errors.Is(err, &types.ErrConfigNotFound{}) && !errors.Is(err, types.ErrRateLimited)
 }
 
 func (f *forgeFetcherContext) filterPipelineFiles(files []*types.FileMeta) []*types.FileMeta {
