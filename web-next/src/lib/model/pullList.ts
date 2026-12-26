@@ -16,10 +16,11 @@
 // search params, what the search looks through, the counts and the order.
 // Everything is told from one answer of the server, in the browser. Pure, so
 // it is tested without one.
-import type { PullList, PullView } from '../api/types';
-import { forgeName } from '../forge';
+import type { PullView } from '../api/types';
 import { kindOf, type Kind } from './kind';
 import { headLine, type HeadLine } from './pulls';
+import { hasReviewer, kindsOf, waitKind } from './pullWaits';
+import { notToMerge, personKey } from './team';
 import { type PullSort, type PullsSearch, type PullState } from './pullsSearch';
 
 export const STATE_META: Record<PullState, { label: string; kind: Kind }> = {
@@ -59,7 +60,8 @@ export const SORT_META: Record<
 };
 
 /** Whether anything but the order is set. */
-export const isFiltered = (s: PullsSearch): boolean => !!(s.state || s.q || s.repo || s.author || s.into);
+export const isFiltered = (s: PullsSearch): boolean =>
+  !!(s.state || s.q || s.repo || s.author || s.into || s.waits || s.reviewer);
 
 /** A pull request as the list shows and searches it. */
 export interface PullItem {
@@ -98,6 +100,7 @@ function makeItem(p: PullView): PullItem {
     head && '#' + head.number,
     line.t === 'error' && line.word,
     head?.error,
+    ...(p.reviewers ?? []).map((r) => r.login),
     ...(head?.failed_steps ?? []).flatMap((s) => [s.workflow, s.name, s.cause?.kind, s.cause?.title]),
   ];
   return {
@@ -133,14 +136,34 @@ export function pullItems(pulls: readonly PullView[]): PullItem[] {
 
 /** What the search and the menus keep, of every state: every word of the search is somewhere in the item. */
 export function matchPulls(items: readonly PullItem[], s: PullsSearch): PullItem[] {
+  // one this client does not know filters nothing
+  const waits = waitKind(s.waits)?.code;
   const words = (s.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   return items.filter(
     (it) =>
       (!s.repo || it.p.repo === s.repo) &&
-      (!s.author || it.author === s.author) &&
+      (!s.author || personKey(it.author) === personKey(s.author)) &&
       (!s.into || it.target === s.into) &&
+      (!waits || kindsOf(it.p).has(waits)) &&
+      (!s.reviewer || hasReviewer(it.p, s.reviewer)) &&
       words.every((w) => it.text.includes(w)),
   );
+}
+
+/** How many more may be among those found, once their reviews are read: only what they wait for and who reviews tells. */
+export function unreadBeside(items: readonly PullItem[], s: PullsSearch, found: readonly PullItem[]): number {
+  if (!waitKind(s.waits) && !s.reviewer) return 0;
+  const has = new Set(found);
+  return matchPulls(items, { ...s, waits: undefined, reviewer: undefined }).filter(
+    (it) => it.p.reviews === 'unread' && (!s.state || it.state === s.state) && !has.has(it),
+  ).length;
+}
+
+/** The author as the first of theirs has them, by a login in any case. */
+export function authorsOf(items: readonly PullItem[]): (login: string) => string {
+  const by = new Map<string, string>();
+  for (const { author } of items) if (author && !by.has(personKey(author))) by.set(personKey(author), author);
+  return (login) => by.get(personKey(login)) ?? login;
 }
 
 /** How many of the items are in each state, and in all. */
@@ -150,10 +173,19 @@ export function stateCounts(items: readonly PullItem[]): Record<PullState | 'all
   return c;
 }
 
-/** The items of a tab in their order: the server's (the CI state, the longest waiting first), or by a time, the newest first. */
+/**
+ * The items of a tab in their order: the server's (the CI state, the longest waiting first; what is not to be
+ * merged at the end of its state), or by a time, the newest first.
+ */
 export function orderPulls(items: readonly PullItem[], state: PullState | undefined, sort: PullSort): PullItem[] {
   const out = state ? items.filter((it) => it.state === state) : items.slice();
-  if (sort === 'ci') return out;
+  if (sort === 'ci') {
+    // the states as the server has them: the two of rerun_ci are among each other there
+    const at = new Map<string, number>();
+    for (const { p } of out) if (!at.has(p.bucket)) at.set(p.bucket, at.size);
+    const place = ({ p }: PullItem) => at.get(p.bucket)! * 2 + Number(notToMerge(p));
+    return out.sort((a, b) => place(a) - place(b));
+  }
   const at = (it: PullItem) => Date.parse(it.p[SORT_META[sort].time] ?? '') || 0;
   return out.sort((a, b) => at(b) - at(a));
 }
@@ -178,50 +210,8 @@ export function optionsOf(
   return [...n].map(([value, count]) => ({ value, count })).sort((a, b) => a.value.localeCompare(b.value));
 }
 
-/** The repositories whose list is not whole, by why; with only, of that repository. */
-export function listTroubles(
-  list: Pick<PullList, 'errors'> | undefined,
-  only?: string,
-): {
-  warming: string[];
-  stale: string[];
-  reviews_stale: string[];
-  inactive: string[];
-  down: string[];
-} {
-  const out = {
-    warming: [] as string[],
-    stale: [] as string[],
-    reviews_stale: [] as string[],
-    inactive: [] as string[],
-    down: [] as string[],
-  };
-  // a code this client does not know: not listed, as the forge not answering
-  for (const e of list?.errors ?? [])
-    if (only === undefined || e.repo === only)
-      (Object.hasOwn(out, e.code) ? out[e.code as keyof typeof out] : out.down).push(e.repo);
-  return out;
-}
-
-/** Whether every repository (or only that one) was read, if a while ago: an empty list then tells that none is open. */
-export function isWhole(list: Pick<PullList, 'errors'>, only?: string): boolean {
-  const { warming, inactive, down } = listTroubles(list, only);
-  return !warming.length && !inactive.length && !down.length;
-}
-
-/** The forge of repositories by the pages of their own pull requests; undefined unless it is one, and known for each. */
-export function forgeOf(items: readonly PullView[], repos: readonly string[]): string | undefined {
-  const names = new Set(repos.map((r) => forgeName(items.find((p) => p.repo === r && p.url)?.url)));
-  return names.size === 1 ? [...names][0] : undefined;
-}
-
 /** How many checks the server tells of a row at most: with that many there may be more (MaxChipWorkflows). */
 export const MAX_LISTED_CHECKS = 12;
-
-/** a, b and c */
-export function listNames(names: readonly string[]): string {
-  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
 
 /** The seconds a run is expected to take still: as told at readAt, less what went by since. 0: none told, or over. */
 export function etaLeft(eta: number | undefined, readAt: number, now: number): number {

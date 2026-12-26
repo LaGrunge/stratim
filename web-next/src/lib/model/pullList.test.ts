@@ -15,13 +15,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Pipeline, PullView, Step } from '../api/types';
 import { parseSearch, stringifySearch } from '../search';
+import { forgeOf, isWhole, listNames, listTroubles } from './listTroubles';
 import {
+  authorsOf,
+  unreadBeside,
   etaLeft,
-  forgeOf,
   isFiltered,
-  isWhole,
-  listNames,
-  listTroubles,
   matchPulls,
   optionsOf,
   orderPulls,
@@ -29,7 +28,7 @@ import {
   stateCounts,
   stateOf,
 } from './pullList';
-import { isOutside, validatePullsSearch } from './pullsSearch';
+import { isOutside, validatePullsSearch, type PullsSearch } from './pullsSearch';
 
 function head(status: string, extra: Partial<Pipeline> = {}): Pipeline {
   return {
@@ -158,6 +157,37 @@ describe('the search and the menus', () => {
     expect(numbers(matchPulls(items, { into: 'stable', author: 'denis' }))).toEqual([]);
   });
 
+  it('keep what one waits for and a reviewer, together with the others', () => {
+    const reviewers = [{ login: 'Carl', team: false, requested: false, state: 'approved' as const }];
+    const l = pullItems([
+      pull(1, 'green', { group: 'conflicts', mover_role: 'author', movers: ['anna'], reviewers }),
+      pull(2, 'green', { group: 'no_reviewer', mover_role: 'author', movers: ['anna'], also: ['conflicts'] }),
+      pull(3, 'green', { group: 'no_reviewer', mover_role: 'author', movers: ['anna'], reviewers }),
+    ]);
+    expect(numbers(matchPulls(l, { waits: 'rebase' }))).toEqual([1, 2]);
+    expect(numbers(matchPulls(l, { waits: 'rebase', reviewer: 'carl' }))).toEqual([1]);
+    expect(numbers(matchPulls(l, { reviewer: 'carl' }))).toEqual([1, 3]);
+    expect(numbers(matchPulls(l, { q: 'carl' }))).toEqual([1, 3]);
+    // the search offers a login in the case it found first
+    expect(numbers(matchPulls(l, { author: 'ANNA' }))).toEqual([1, 2, 3]);
+    expect(authorsOf(l)('ANNA')).toBe('anna');
+    // one of a later client
+    expect(numbers(matchPulls(l, { waits: 'tomorrow' }))).toEqual([1, 2, 3]);
+  });
+
+  it('tell of how many more the reviews are not read, only where that matters', () => {
+    const l = pullItems([
+      pull(1, 'green', { group: 'conflicts', mover_role: 'author', movers: ['anna'], reviews: 'read' }),
+      pull(2, 'green', { group: 'reviews_unread', mover_role: 'none', reviews: 'unread' }),
+      pull(3, 'fix_ci', { group: 'ready_red', mover_role: 'author', reviews: 'unread' }),
+    ]);
+    const more = (s: PullsSearch) => unreadBeside(l, s, matchPulls(l, s));
+    expect([more({}), more({ author: 'anna' }), more({ waits: 'tomorrow' })]).toEqual([0, 0, 0]);
+    expect(more({ reviewer: 'carl' })).toBe(2);
+    expect(more({ waits: 'fix_ci' })).toBe(1);
+    expect(more({ reviewer: 'carl', state: 'failing' })).toBe(1);
+  });
+
   it('take from the head what the forge does not tell', () => {
     const [it0] = pullItems([
       pull(1, 'green', {
@@ -202,6 +232,16 @@ describe('the order', () => {
     expect(numbers(orderPulls(items, 'running', 'ci'))).toEqual([6, 7]);
   });
 
+  it('has what is not to be merged at the end of its state, a failed one still before the others', () => {
+    const l = pullItems([
+      pull(1, 'fix_ci', { also: ['do_not_merge'] }),
+      pull(2, 'fix_ci'),
+      pull(3, 'green', { group: 'dnm' }),
+      pull(4, 'green'),
+    ]);
+    expect(numbers(orderPulls(l, undefined, 'ci'))).toEqual([2, 1, 4, 3]);
+  });
+
   it('by a time puts the newest first, those without one last in the server’s order', () => {
     expect(numbers(orderPulls(items, undefined, 'updated'))).toEqual([2, 3, 4, 1, 5, 6, 7, 8]);
     expect(numbers(orderPulls(items, 'failing', 'opened'))).toEqual([2, 1]);
@@ -221,7 +261,16 @@ it('a pull request that did not change keeps its item', () => {
 
 describe('the URL', () => {
   it('reads what it writes', () => {
-    const s = { state: 'norun', q: 'a b#1', repo: 'o/engine', author: 'anna', into: 'main', sort: 'updated' } as const;
+    const s = {
+      state: 'norun',
+      q: 'a b#1',
+      repo: 'o/engine',
+      author: 'anna',
+      into: 'main',
+      waits: 'review',
+      reviewer: 'carl',
+      sort: 'updated',
+    } as const;
     expect(validatePullsSearch(parseSearch(stringifySearch(s)))).toEqual(s);
   });
 
@@ -233,6 +282,8 @@ describe('the URL', () => {
   it('knows a filter from an order', () => {
     expect(isFiltered({ sort: 'updated' })).toBe(false);
     expect(isFiltered({ state: 'failing' })).toBe(true);
+    expect(isFiltered({ waits: 'review' })).toBe(true);
+    expect(isFiltered({ reviewer: 'carl' })).toBe(true);
   });
 });
 

@@ -28,7 +28,7 @@ import { pullLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { repoName } from '../../lib/model/kind';
 import { keepPlaces } from '../../lib/model/places';
-import { isWhole, listNames, listTroubles } from '../../lib/model/pullList';
+import { isWhole, listNames, listTroubles } from '../../lib/model/listTroubles';
 import { longWaits, personKey, teamOf, type Person, type Team } from '../../lib/model/team';
 import { linesOf, MANY } from '../../lib/model/teamRows';
 import { mark, markPainted } from '../../lib/perf';

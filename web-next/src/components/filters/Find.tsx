@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type InputHTMLAttributes, type RefObject } from 'react';
 import { MAX_TEXT } from '../../lib/model/pipelines';
 import { Icon } from '../glyphs';
 import './filters.css';
@@ -42,6 +42,7 @@ export function Find({
   inputRef,
   onText,
   onEscape,
+  combo,
 }: {
   text: string;
   label: string;
@@ -49,6 +50,8 @@ export function Find({
   inputRef: RefObject<HTMLInputElement | null>;
   onText: (text: string) => void;
   onEscape: (input: HTMLInputElement) => void;
+  /** of one that offers something for the text: its role and the list */
+  combo?: InputHTMLAttributes<HTMLInputElement>;
 }) {
   return (
     <label className="find">
@@ -59,6 +62,7 @@ export function Find({
         maxLength={MAX_TEXT}
         placeholder={placeholder}
         aria-label={label}
+        {...combo}
         spellCheck={false}
         onChange={(e) => onText(e.target.value)}
         onKeyDown={(e) => {

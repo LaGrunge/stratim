@@ -21,7 +21,8 @@ import type { HeadView, Pipeline, PullView } from '../api/types';
 import { pipe, pull } from '../testing';
 import { againOf, doOf, mineOf, ofCI, type Mine } from './mine';
 import { countMoves } from './moves';
-import { alsoOf, myPulls, nobodyWhy, personKey, teamOf, whyOf } from './team';
+import { elseOf, kindsOf, reminderOf, WAIT_KINDS, waitOf } from './pullWaits';
+import { alsoOf, isBase, markOf, myPulls, nobodyWhy, personKey, teamOf, whyOf } from './team';
 
 // every word the server can say, as its source has them
 const { words } = judged;
@@ -250,6 +251,128 @@ describe('everybody’s Actions together', () => {
       expect(team.people.filter((x) => x.moves.length && !known.has(x.key)).map((x) => x.key)).toEqual([]);
       if (of === now) expect(team.nobody).toHaveLength(judged.nobody);
     }
+  });
+});
+
+describe('the list of all pull requests', () => {
+  const byPull = (moves: Mine['own']) => {
+    const by = new Map<PullView, Mine['own']>();
+    for (const m of moves) by.set(m.p, [...(by.get(m.p) ?? []), m]);
+    return by;
+  };
+  const now = Date.parse(TIME) + 5 * 86_400_000;
+  // and those marked not to be merged whose reviews are still being read
+  const told = [
+    ...(judged.pulls as unknown as PullView[]),
+    pull(901, 'green', { author: 'me', group: 'dnm', mover_role: 'none', reviews: 'unread' }),
+    pull(903, 'green', { author: 'me', group: 'dnm', mover_role: 'none', reviews: 'read' }),
+    pull(902, 'green', {
+      author: 'x[bot]',
+      author_bot: true,
+      group: 'dnm',
+      mover_role: 'none',
+      reviews: 'unread',
+      orphan: 'bot_author',
+    }),
+  ];
+
+  it('tells of each what Actions and Team tell, to whoever looks', () => {
+    const wrong: string[] = [];
+    for (const [of, people] of [
+      [ALL, PEOPLE],
+      [told, Object.keys(judged.moves)],
+    ] as const) {
+      const team = teamOf(of, undefined, undefined);
+      const moves = new Map(team.people.map((x) => [x.key, byPull(x.moves)]));
+      const nobodys = new Set(team.nobody);
+      for (const me of people) {
+        const key = personKey(me);
+        for (const p of of) {
+          const fault = (what: string) =>
+            wrong.push(`${what}: ${me} ${p.group} ${p.mover_role} ${p.movers} ${p.orphan} ${p.also}`);
+          const w = waitOf(p, me);
+          const words = elseOf(w, me);
+          const first = w.who[0]?.login;
+          const mine = moves.get(key)?.get(p) ?? [];
+          // the user's own moves, in the words of their Actions and as old
+          for (const m of mine) {
+            if (m.slot === 'review' && !words.some((x) => x.startsWith('your review'))) {
+              if (!first || personKey(first) !== key) fault('a review of theirs is not told');
+              else if (w.verb !== m.verb || w.since !== m.since || markOf(w, now) !== markOf(m, now))
+                fault('a review told otherwise');
+            }
+            if (m.slot === 'review') continue;
+            const reminds = m.verb === 'Remind' && w.verb !== 'Remind';
+            if (reminds ? reminderOf(p, me) !== 'reminder is yours' : w.verb !== m.verb || w.since !== m.since)
+              if (!(p.group === 'dnm' && w.of === 'review')) fault('a move told otherwise');
+            if (!reminds && !(p.group === 'dnm' && w.of === 'review') && !w.who.some((x) => personKey(x.login) === key))
+              fault('not told as theirs');
+          }
+          // whom it names has a row for it, or the card of the branch
+          for (const { login } of w.who) {
+            if (!moves.get(personKey(login))?.has(p)) fault(`${login} has nothing to do`);
+          }
+          if (w.text === 'its author' && !moves.get(personKey(p.author!))?.has(p))
+            fault('its author has nothing to do');
+          if (first && personKey(first) === key && !mine.length) fault('told as theirs');
+          // nobody's is so in Team, and the other way round but for a review that goes on
+          if (w.text === 'nobody’s move' && p.movers?.length && p.group !== 'dnm')
+            fault('nobody’s, and somebody has it');
+          // as many are nobody's as Actions and Team count
+          if (
+            of === told &&
+            /^(nobody’s move|opened by a bot)$/.test(w.text ?? '') !== (nobodys.has(p) && !w.who.length)
+          )
+            fault('nobody’s here and not there');
+          // what is not read yet, or not known, is so on Team and in the Actions of its author
+          const its = of === told && !w.who.length && team.people.find((x) => x.key === personKey(p.author ?? ''));
+          const passes = its && its.waits.find((x) => x.p === p)?.kind;
+          if (passes) {
+            if ((w.text === 'its reviews are being read') !== (passes === 'unread')) fault('not as unread there');
+            if (p.group === 'dnm' && (w.text === 'its title says so') !== (passes === 'rest'))
+              fault('not as unknown there');
+          }
+          if (
+            nobodys.has(p) &&
+            !w.who.length &&
+            !/^(nobody’s move|opened by a bot|its reviews are being read)$/.test(w.text!)
+          )
+            fault(`of nobody told as of ${w.text}`);
+          if (!w.verb || (!w.who.length && w.text === undefined && kindsOf(p).size)) fault('nothing is told');
+        }
+      }
+      expect(team.people.some((x) => x.moves.some(isBase))).toBe(true);
+    }
+    expect([...new Set(wrong)].slice(0, 10)).toEqual([]);
+  });
+
+  it('is filtered by what its rows say', () => {
+    const label = new Map(WAIT_KINDS.map((k) => [k.code, k.label]));
+    const beside: Record<string, RegExp> = {
+      remind: /^reminder/,
+      rebase: /^conflict/,
+      update: /^behind/,
+      retarget: /^its base/,
+      ask: /^no reviewer/,
+      pick_up: /^author silent/,
+      run: /^Run CI/,
+      review: /^(your review|review of)/,
+    };
+    const wrong: string[] = [];
+    for (const p of [...ALL, ...told]) {
+      const w = waitOf(p, undefined);
+      const says = [...elseOf(w, undefined), reminderOf(p, undefined)].filter(Boolean);
+      const verb = w.verb === 'CI' ? 'CI to finish' : w.verb.replace(/ again$/, '');
+      const of = kindsOf(p);
+      for (const [code, word] of label) {
+        const unread = code === 'unread' && w.text === 'its reviews are being read';
+        const seen = unread || word === verb || says.some((x) => beside[code]?.test(x));
+        // the open threads have a mark of their own
+        if (code === 'answer' && p.also?.includes('open_threads')) continue;
+        if (seen !== of.has(code)) wrong.push(`${code} ${seen}: ${p.group} ${p.mover_role} ${p.also} ${verb} ${says}`);
+      }
+    }
+    expect([...new Set(wrong)].slice(0, 10)).toEqual([]);
   });
 });
 

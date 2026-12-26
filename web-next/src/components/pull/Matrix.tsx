@@ -18,8 +18,8 @@
 import { Link } from '@tanstack/react-router';
 import type { WorkflowCell } from '../../lib/api/types';
 import { clock, STATUS_WORD } from '../../lib/model/words';
-import type { Kind } from '../../lib/model/kind';
-import { kindOfCell, type Matrix as M, type MatrixColumn } from '../../lib/model/matrix';
+import { kindOfCell, type Kind } from '../../lib/model/kind';
+import type { Matrix as M, MatrixColumn } from '../../lib/model/matrix';
 import { shortAge } from '../../lib/time';
 import { Glyph } from '../glyphs';
 import { MoreFailed } from '../MoreFailed';

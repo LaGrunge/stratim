@@ -314,7 +314,8 @@ export function teamOf(
 
     // first of all, as the server counts them
     if (p.orphan) waits('nobody');
-    else if (!p.group || p.group === 'reviews_unread') waits('unread');
+    // of one not to be merged too it is not known yet whether a review is owed
+    else if (!p.group || p.group === 'reviews_unread' || (p.group === 'dnm' && p.reviews === 'unread')) waits('unread');
     else if (p.group === 'in_progress') waits('ci');
     else if (!p.movers?.length && p.mover_role !== 'admin') waits('rest');
   }

@@ -63,9 +63,9 @@ export function Sheet({
       onClose={(e) => {
         if (e.target === e.currentTarget && !e.currentTarget.open) onClose();
       }}
-      // a key in the sheet is not a shortcut of the page under it; the arrows are of its menu (menuKeys)
+      // a key in the sheet is not a shortcut of the page under it; the arrows, Home and End are of its menu (menuKeys)
       onKeyDown={(e) => {
-        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') e.stopPropagation();
+        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) e.stopPropagation();
       }}
       onClick={(e) => {
         // of the veil the dialog itself is told, as of its own padding

@@ -38,9 +38,30 @@
   .pulls .fl {
     max-width: min(320px, 100%);
   }
-  .pulls .find {
+  .pulls .fp {
+    position: relative;
     flex: 0 1 clamp(260px, 24vw, 420px);
     min-width: 180px;
+  }
+  .pulls .fp .pop {
+    min-width: min(300px, 100%);
+  }
+  .pulls .rvr {
+    padding-left: 8px;
+  }
+  .pulls .sq {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--c, none);
+  }
+  /* as far in as those with a mark */
+  .pulls .pop:has(.sq) .pop-i:not(:has(.sq)) {
+    padding-left: 28px;
+  }
+  .pulls .filter-bar .pop:not(.sheet) {
+    max-height: calc(100vh - 140px);
   }
   .pulls .pop-i {
     min-height: 34px;
@@ -143,7 +164,7 @@
   /* a row, and the names of the columns over them */
   .pulls .rw {
     display: grid;
-    grid-template-columns: 144px 18px 92px minmax(0, 1fr) 214px 122px 32px;
+    grid-template-columns: 144px 18px 92px minmax(0, 1fr) 176px 214px 122px 32px;
     column-gap: 16px;
     align-items: center;
     padding: 0 10px 0 18px;
@@ -247,6 +268,27 @@
     font: 400 13px/20px var(--sans);
     color: var(--ink3);
   }
+  /* the title with what it is into: it goes under the tickets as the title alone does */
+  .pulls .it .tw {
+    display: flex;
+    align-items: center;
+    gap: 0 8px;
+    min-width: 0;
+  }
+  .pulls .tks + .tw {
+    flex: 1 1 200px;
+    max-width: max-content;
+  }
+  @container (width < 600px) {
+    .pulls .tks + .tw {
+      order: 1;
+    }
+  }
+  .pulls .it .into {
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .pulls .it .s {
     display: flex;
     align-items: center;
@@ -319,6 +361,57 @@
     background: var(--run);
     border-radius: 3px;
   }
+  .pulls .it .s .also {
+    color: var(--ink3);
+    flex: 0 1 auto;
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pulls .it .s .also::before {
+    content: '·';
+    margin-right: 7px;
+  }
+  .pulls .it .on-run .also::before {
+    display: none;
+  }
+  /* what it waits for, for how long, and whom */
+  .pulls .tn {
+    min-width: 0;
+  }
+  .pulls .vb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--c-ink);
+    font: 600 13.5px/20px var(--sans);
+    white-space: nowrap;
+  }
+  .pulls .vb .age {
+    margin-left: 2px;
+    font: 450 13.5px/20px var(--mono);
+  }
+  .pulls .vb .age:not(.long, .over) {
+    color: var(--ink3);
+  }
+  .pulls .wh {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 3px 0 0 16px;
+    font-size: 13.5px;
+    line-height: 20px;
+    color: var(--ink3);
+    white-space: nowrap;
+  }
+  .pulls .wh > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pulls .wh.self .nmi {
+    color: var(--run-ink);
+    font-weight: 600;
+  }
   .pulls .it .br {
     min-width: 0;
     font: 450 13.5px/20px var(--mono);
@@ -334,19 +427,10 @@
     color: var(--ink3);
     margin-top: 3px;
   }
-  /* a long name of the base gives way to what is wrong with it */
-  .pulls .it .br .to > span:first-child {
+  .pulls .it .br .to > span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .pulls .it .bm {
-    flex: none;
-    font: 500 13px/20px var(--sans);
-    color: var(--gold-ink);
-  }
-  .pulls .it .bm.bad {
-    color: var(--fail-ink);
   }
   .pulls .it .th {
     flex: none;
@@ -461,6 +545,23 @@
     border-top: 1px solid var(--line);
     border-radius: 0 0 10px 10px;
   }
+  .pulls .xb {
+    grid-column: 1 / -1;
+    padding: 9px 18px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink3);
+    font-size: 13.5px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .pulls .xb b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .pulls .xb .mono {
+    color: var(--ink);
+    margin-inline: 2px;
+  }
   .pulls .xd.two {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
@@ -469,7 +570,7 @@
     min-width: 0;
     border-left: 1px solid var(--line);
   }
-  .pulls .xd > section:first-child {
+  .pulls .xd > section:nth-of-type(1) {
     border-left: 0;
     padding-left: 18px;
   }
@@ -605,10 +706,20 @@
     grid-column: 4 / -1;
   }
 
-  @media (max-width: 1700px) {
+  @media (width >= 1700px) {
+    /* its branch has a column */
+    .pulls .it .into {
+      display: none;
+    }
+  }
+  @media (width < 1700px) {
     .pulls .rw {
       grid-template-columns: 144px 18px 88px minmax(0, 1fr) 176px 114px 32px;
       column-gap: 14px;
+    }
+    /* what it waits for says more than its branch, which the details tell */
+    .pulls .rw .br {
+      display: none;
     }
     /* no room for both: the cause says more than its step, which the title and the details tell */
     .pulls .it .s .path.opt,
@@ -633,8 +744,11 @@
   /* narrower: the author is a picture, whose title is the name, over the reviewers */
   @media (max-width: 1360px) {
     .pulls .rw {
-      grid-template-columns: 64px 18px 84px minmax(0, 1fr) 136px 114px 46px 32px;
+      grid-template-columns: 64px 18px 84px minmax(0, 1fr) 160px 114px 32px;
       column-gap: 12px;
+    }
+    .pulls .by-time .rw {
+      grid-template-columns: 64px 18px 84px minmax(0, 1fr) 160px 114px 46px 32px;
     }
     .pulls .it .au {
       flex-direction: column;
@@ -664,11 +778,11 @@
     .pulls .xd:not(.two) {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
-    .pulls .xd:not(.two) > section:first-child {
+    .pulls .xd:not(.two) > section:nth-of-type(1) {
       grid-column: 1 / -1;
       border-bottom: 1px solid var(--line);
     }
-    .pulls .xd:not(.two) > section:nth-child(2) {
+    .pulls .xd:not(.two) > section:nth-of-type(2) {
       border-left: 0;
       padding-left: 18px;
     }

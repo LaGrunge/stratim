@@ -16,7 +16,7 @@ import { Link } from '@tanstack/react-router';
 import type { PullList } from '../lib/api/types';
 import { repoName } from '../lib/model/kind';
 import { MAX_REPOS } from '../lib/model/pipelines';
-import { forgeOf, listNames, listTroubles } from '../lib/model/pullList';
+import { forgeOf, listNames, listTroubles } from '../lib/model/listTroubles';
 import { Glyph } from './glyphs';
 import './ListNotes.css';
 

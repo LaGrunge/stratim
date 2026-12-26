@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // What the filter bars of the lists share: their look and the button of a filter.
-import type { RefObject } from 'react';
+import type { MouseEvent, RefObject } from 'react';
 import { Glyph, Icon, type IconName } from '../glyphs';
 import './filters.css';
 
@@ -27,6 +27,7 @@ export function Trigger({
   open,
   onClick,
   btnRef,
+  opens = 'dialog',
 }: {
   label: string;
   icon?: IconName;
@@ -34,8 +35,9 @@ export function Trigger({
   shown: string;
   isSet: boolean;
   open: boolean;
-  onClick: () => void;
+  onClick: (e: MouseEvent) => void;
   btnRef?: RefObject<HTMLButtonElement | null>;
+  opens?: 'dialog' | 'menu';
 }) {
   return (
     <button
@@ -43,7 +45,7 @@ export function Trigger({
       type="button"
       className={'fl' + (isSet ? ' set' : '')}
       aria-expanded={open}
-      aria-haspopup="dialog"
+      aria-haspopup={opens}
       onClick={onClick}
       // a small window has no room for its name
       aria-label={`${label} ${shown}`}

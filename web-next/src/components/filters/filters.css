@@ -144,3 +144,7 @@
     font-weight: 400;
   }
 }
+/* the frame of the field tells the focus; global.css has its own rule outside of the layers too */
+.find input:focus-visible {
+  outline: 0;
+}

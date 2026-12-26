@@ -23,14 +23,16 @@ import { forgeName } from '../../lib/forge';
 import { causeLink } from '../../lib/causeLink';
 import { pullLink, runLink, startLink } from '../../lib/links';
 import { clock, KIND_WORD } from '../../lib/model/words';
-import { kindOf, type Kind } from '../../lib/model/kind';
+import { kindOf, kindOfCell, type Kind } from '../../lib/model/kind';
 import { MAX_LISTED_CHECKS, type PullItem } from '../../lib/model/pullList';
 import { type PullState } from '../../lib/model/pullsSearch';
+import { elseOf, reminderOf, whyWait, type PullWait } from '../../lib/model/pullWaits';
 import { kindBefore } from '../../lib/model/firstCause';
 import { causeGroups, runWord, stopError, type HeadLine } from '../../lib/model/pulls';
 import { shortAge, shortAgo } from '../../lib/time';
 import { reasonOf } from '../../lib/reason';
 import { MoreFailed } from '../MoreFailed';
+import { useName } from '../Names';
 import { Glyph, Icon } from '../glyphs';
 
 const MAX_RUNS = 6;
@@ -40,18 +42,20 @@ type Check = Pick<WorkflowCell, 'name' | 'status'> & Partial<WorkflowCell>;
 
 const s = (n: number) => (n === 1 ? '' : 's');
 
-export function PullDetails({ it, now }: { it: PullItem; now: number }) {
+export function PullDetails({ it, w, me, now }: { it: PullItem; w: PullWait; me: string | undefined; now: number }) {
   const { p, line } = it;
   const detail = useQuery(q.pull(p.repo, p.number));
   const cause = causeLink(p);
   const red = line.t === 'error' || !!p.head?.failed_steps?.length;
   const times = [
+    p.since && `In this state for ${shortAge(p.since, now)}`,
     p.created_at && `Opened ${shortAgo(p.created_at, now)}`,
     p.updated_at && `updated ${shortAgo(p.updated_at, now)}`,
     p.head?.warnings && `${p.head.warnings} config warning${s(p.head.warnings)}`,
   ];
   return (
     <div className={'xd' + (red ? '' : ' two')} data-testid="pull-details">
+      <Tells it={it} w={w} me={me} now={now} />
       {line.t === 'error' ? <Stopped line={line} /> : red && <Causes it={it} />}
       <Checks it={it} {...checksOf(it, detail.data, detail.isError)} />
       <Runs
@@ -90,6 +94,37 @@ export function PullDetails({ it, now }: { it: PullItem; now: number }) {
           </a>
         )}
       </div>
+    </div>
+  );
+}
+
+/** What the row has no room for: why it waits, for all of whom, all that stands in its way, and its branches. */
+function Tells({ it, w, me, now }: { it: PullItem; w: PullWait; me: string | undefined; now: number }) {
+  const name = useName();
+  const who = w.who.map((x) => name(x.login) + (x.since ? ` ${shortAge(x.since, now)}` : '')).join(', ') || w.text;
+  const says = [who, whyWait(w), reminderOf(w.p, me)].filter(Boolean).join(' · ');
+  const also = elseOf(w, me, true);
+  return (
+    <div className="xb">
+      <div data-testid="pull-why">
+        Waits for <b>{w.verb}</b> · {says}
+      </div>
+      {also.length > 0 && (
+        <div data-testid="pull-also">
+          Also <b>{also.join(', ')}</b>
+        </div>
+      )}
+      {it.source && (
+        <div data-testid="pull-branch">
+          Branch <span className="mono">{it.source}</span>
+          {it.target && (
+            <>
+              {' '}
+              into <span className="mono">{it.target}</span>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -205,7 +240,7 @@ const COUNTED: Kind[] = ['fail', 'killed', 'run', 'pend', 'ok', 'skip', 'unknown
 
 function Checks({ it, checks, partial }: { it: PullItem; checks: Check[]; partial: boolean }) {
   const head = it.p.head;
-  const counts = COUNTED.map((k) => [k, checks.filter((c) => kindOf(c.status) === k).length] as const)
+  const counts = COUNTED.map((k) => [k, checks.filter((c) => kindOfCell(c) === k).length] as const)
     .filter(([, n]) => n > 0)
     .map(([k, n]) => `${n} ${KIND_WORD[k]}`);
   const names = checkNames(checks);
@@ -219,7 +254,7 @@ function Checks({ it, checks, partial }: { it: PullItem; checks: Check[]; partia
         </span>
       </h3>
       {checks.slice(0, MAX_CHECKS).map((c, i) => {
-        const k: Kind = c.flaky ? 'flaky' : kindOf(c.status);
+        const k: Kind = c.flaky ? 'flaky' : kindOfCell(c);
         const word = k === 'ok' ? '' : k === 'unknown' ? c.status : KIND_WORD[k];
         return (
           <div key={c.pid ?? 'n' + i} className="ln ch">

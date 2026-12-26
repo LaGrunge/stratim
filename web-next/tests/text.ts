@@ -48,7 +48,9 @@ export const clashes = (rows: Locator) =>
           if (s.clipPath !== 'none') return;
           if (s.overflowX === 'visible') continue;
           const c = e.getBoundingClientRect();
-          [l, t, r, b] = [Math.max(l, c.left), Math.max(t, c.top), Math.min(r, c.right), Math.min(b, c.bottom)];
+          // it cuts off within its border
+          const [over, under] = [c.top + parseFloat(s.borderTopWidth), c.bottom - parseFloat(s.borderBottomWidth)];
+          [l, t, r, b] = [Math.max(l, c.left), Math.max(t, over), Math.min(r, c.right), Math.min(b, under)];
         }
         if (r - l > 0.5 && b - t > 0.5) boxes.push({ of, what, l, t, r, b });
       };

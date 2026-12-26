@@ -13,9 +13,9 @@
 // limitations under the License.
 
 // What the forge tells of a pull request beside its CI, as small marks in its
-// row: whether it merges into its base, who reviews it with their verdicts, and
-// the threads that are open. Nothing where the forge does not tell.
-import type { PullReviewer, PullView } from '../../lib/api/types';
+// row: who reviews it with their verdicts, and the threads that are open.
+// Nothing where the forge does not tell.
+import type { PullReviewer } from '../../lib/api/types';
 import { Avatar } from '../avatar';
 import { Glyph } from '../glyphs';
 
@@ -34,22 +34,6 @@ export function verdict(r: PullReviewer): string {
   const said = r.state && (VERDICT[r.state] ?? r.state.replaceAll('_', ' '));
   if (!said) return `${r.login}${r.team ? ' (team)' : ''}: asked to review`;
   return `${r.login}: ${said}${r.requested ? ', asked again' : ''}`;
-}
-
-export function BaseMark({ p }: { p: PullView }) {
-  if (p.conflict_since)
-    return (
-      <span className="bm bad" title={`Conflicts with ${p.target_branch || 'its base'}`}>
-        conflict
-      </span>
-    );
-  if (p.behind_since)
-    return (
-      <span className="bm" title={`Has to be updated from ${p.target_branch || 'its base'} before it can be merged`}>
-        behind
-      </span>
-    );
-  return null;
 }
 
 export function ThreadsMark({ n }: { n: number | undefined }) {
