@@ -13,12 +13,14 @@
 // limitations under the License.
 
 // The page of an address that leads nowhere.
+import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { ScreenTitle } from '../Sign';
 import './NotFound.css';
 
-export function NotFound() {
+/** children: what is not there, when that is known. */
+export function NotFound({ children }: { children?: ReactNode }) {
   return (
     <div className="lost">
       <div className="phd">
@@ -30,7 +32,7 @@ export function NotFound() {
         </span>
         <div className="lost-t">
           <p className="lost-w">Not found</p>
-          <p className="lost-d">This address leads to no page. The pipelines are a click away.</p>
+          <p className="lost-d">{children ?? 'This address leads to no page. The pipelines are a click away.'}</p>
         </div>
         <Link to="/pipelines" className="btn sm mv">
           <Icon name="pipes" size={14} />

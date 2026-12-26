@@ -25,6 +25,7 @@ import type { Agent } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { useClock } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
+import { useRoomy } from '../../lib/room';
 import { runLink } from '../../lib/links';
 import {
   addedWord,
@@ -129,8 +130,8 @@ function Card({
   old,
 }: HeldProps & { place: Place; all: readonly Agent[]; text: string; old: boolean }) {
   const qc = useQueryClient();
-  const layout = useLayout();
-  const phone = layout === 'phone';
+  const roomy = useRoomy();
+  const phone = useLayout() === 'phone';
   const now = useClock(10_000);
   const by = (key: string | number | undefined) => all.find((a) => a.id === Number(key));
 
@@ -312,7 +313,7 @@ function Card({
           )}
         </div>
         <div className="dos">
-          {layout === 'wide' && (
+          {roomy && (
             <button
               type="button"
               className="btn sm quiet"
@@ -327,7 +328,7 @@ function Card({
           <RowMenu name={called} busy={still}>
             {(shut) => (
               <>
-                {layout !== 'wide' && <Item onClick={shut(() => show(a))}>Edit</Item>}
+                {!roomy && <Item onClick={shut(() => show(a))}>Edit</Item>}
                 <Item onClick={shut(turnIt)}>
                   {a.turned_off ? (a.pool ? 'Keep it: turn it on' : 'Turn on') : `Turn off${a.pool ? '…' : ''}`}
                 </Item>

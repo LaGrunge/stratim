@@ -17,6 +17,7 @@
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { sections } from './places';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const ORG = 'mariadb-corporation';
@@ -72,10 +73,8 @@ test('tells which holds, where it is from, what it hides and who asks', async ({
   await open(page);
   await expect(card(page).getByRole('listitem')).toHaveCount(50);
   await expect(card(page)).toContainText('50, of them 33 set here');
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Secrets/ })).toHaveText(
-    'Secrets50',
-  );
-  await expect(page.getByRole('navigation', { name: 'Sections' }).locator('a[href$="/secrets"]')).toHaveCount(1);
+  await expect(sections(page).getByRole('link', { name: /^Secrets/ })).toHaveText('Secrets50');
+  await expect(sections(page).locator('a[href$="/secrets"]')).toHaveCount(1);
   await expect(row(page, 'CCACHE_S3_KEY')).toContainText(`Set here · instead of ${ORG} and the server`);
   await expect(row(page, 'AWS_ACCESS_KEY_ID')).toContainText('every event');
   await expect(row(page, 'AWS_ACCESS_KEY_ID')).toContainText('asked for by mtr');
@@ -368,7 +367,7 @@ test('leaving asks for what is typed; one on its way is told on the next page if
   await open(page);
   await edit(page);
   await value(page).fill('typed');
-  const crons = page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Crons/ });
+  const crons = sections(page).getByRole('link', { name: /^Crons/ });
   await crons.click();
   const asks = page.getByRole('group', { name: 'Leave without saving?' });
   await expect(asks).toContainText(`What you typed of ${ONE} is lost.`);
@@ -489,7 +488,7 @@ test('who may not push does not see them, nor that there are any', async ({ page
   await page.goto(AT);
   await expect(page.locator('.stg')).toContainText('Only who may push to the repository sees its secrets.');
   await expect(card(page)).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Sections' })).not.toContainText('Secrets');
+  await expect(sections(page)).not.toContainText('Secrets');
   await page.goto(`/o/${ORG}/settings/secrets`);
   await expect(page.locator('.stg')).toContainText('Only admins of the organization see its secrets.');
   await page.goto('/settings/server/secrets');
@@ -624,8 +623,7 @@ test('Escape stays on the page and in the field; a question of one that goes is 
   await open(page);
   await edit(page);
   await page.getByLabel('Note').fill('typed');
-  await page
-    .getByRole('navigation', { name: 'Sections' })
+  await sections(page)
     .getByRole('link', { name: /^Crons/ })
     .click();
   await expect(button(page, 'Stay')).toBeFocused();
@@ -807,6 +805,7 @@ test('the words can be read in each theme', async ({ page }) => {
     await page.goto('about:blank');
     await page.goto(AT + '?new');
     await button(page, 'Save').click();
+    // the page, and the list beside it with the count
     for (const of of [
       '.h-r small',
       '.h-r .src',
@@ -818,7 +817,7 @@ test('the words can be read in each theme', async ({ page }) => {
       '.own.n',
       '.ck',
     ])
-      expect(await contrast(page.locator('.stg ' + of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
+      expect(await contrast(page.locator('.places ' + of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
     await button(page, 'Cancel').click();
     await button(page, 'Delete ' + ONE).click();
     expect(await contrast(page.locator('.h-q p').first()), theme + ' question').toBeGreaterThanOrEqual(4.5);

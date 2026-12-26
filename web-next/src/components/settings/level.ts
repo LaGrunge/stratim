@@ -56,9 +56,10 @@ function useOrg(name: string, on: boolean) {
   };
 }
 
-export function useLevel(at: SetsAt, name: string): LevelRead {
-  const repoQ = useQuery({ ...runRepoQ(useQueryClient(), name), enabled: at === 'repo' });
-  const org = useOrg(name, at === 'org');
+/** on: no: it is of something without them. */
+export function useLevel(at: SetsAt, name: string, on = true): LevelRead {
+  const repoQ = useQuery({ ...runRepoQ(useQueryClient(), name), enabled: on && at === 'repo' });
+  const org = useOrg(name, on && at === 'org');
   const id = at === 'repo' ? repoQ.data?.id : org.id;
   const setQ = useQuery({ ...settingsQ.of(at, id ?? 0), enabled: id !== undefined });
   const failed = [...(at === 'repo' ? [repoQ] : org.reads), setQ].find((r) => !r.data && r.error && !r.isFetching);

@@ -17,6 +17,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
 import { endsWhileAway, outNotice, session, signsInElsewhere } from './session.ts';
+import { sections } from './places';
 
 const SERVER = '/settings/server/agents';
 const ORG = '/o/mariadb-corporation/settings/agents';
@@ -76,7 +77,7 @@ test('it is seen at once which agent works, is silent or is turned off, and what
   await expect(row(page, 5)).toContainText('Not connected yet');
   await expect(row(page, 13)).toContainText('Outdated');
   await expect(row(page, 13).getByRole('link', { name: 'mariadb-corporation' })).toHaveAttribute('href', ORG);
-  const nav = page.getByRole('navigation', { name: 'Sections' });
+  const nav = sections(page);
   await expect(nav.getByRole('link', { name: /^Agents/ })).toHaveText('Agents2 not at work');
   await button(page, '3 of 4 places taken').click();
   await expect(row(page, 1).getByRole('link', { name: 'mariadb-columnstore-engine #4524' })).toHaveCount(2);
@@ -299,12 +300,7 @@ test('an organization of another forge opens by its forge too: its name may be o
 
 test('the user has the agents next to the tokens', async ({ page }) => {
   await page.goto('/settings/you/agents');
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveText([
-    /^Tokens/,
-    /^Agents/,
-    /^Secrets/,
-    /^Registries/,
-  ]);
+  await expect(sections(page).getByRole('link')).toHaveText([/^Tokens/, /^Agents/, /^Secrets/, /^Registries/]);
 });
 
 test('both workflows of a matrix are listed, though they have one name', async ({ page }) => {
@@ -374,8 +370,7 @@ test('what is typed is kept when the form is put aside, and asked about before i
   await expect(card(page)).toContainText('typed is not saved.');
   await button(page, 'Go on').click();
   await expect(field(page, 'Name')).toHaveValue('typed');
-  await page
-    .getByRole('navigation', { name: 'Sections' })
+  await sections(page)
     .getByRole('link', { name: /^Secrets/ })
     .click();
   await expect(card(page)).toContainText('Leave without saving?');

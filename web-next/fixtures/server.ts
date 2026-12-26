@@ -759,12 +759,14 @@ function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
   const newest = new Map<string, number>();
   for (const p of pipelines.values()) newest.set(p.repo, Math.max(newest.get(p.repo) ?? 0, p.id));
   // one asked for by name is told turned off too, and how it stands with the forge
-  const named = u.searchParams.getAll('repo').map(repoOf);
+  const asked = u.searchParams.getAll('repo');
+  const others = crowd.filter(([name]) => asked.includes(name));
+  const named = asked.filter((r) => !others.some(([name]) => name === r)).map(repoOf);
   if (named.includes(undefined)) return notFound(req, res);
   const mode = settingsMode();
   const items = Object.entries(REPOS)
-    .filter(([name, id]) => (named.length ? named.includes(name) : idOf(String(id)) && !isOff(id)))
-    .concat(named.length ? [] : crowd)
+    .filter(([name, id]) => (asked.length ? named.includes(name) : idOf(String(id)) && !isOff(id)))
+    .concat(asked.length ? others : crowd)
     .sort(([a], [b]) => (newest.get(b) ?? 0) - (newest.get(a) ?? 0) || a.localeCompare(b))
     .slice(0, limit)
     .map(([is, id]) => {

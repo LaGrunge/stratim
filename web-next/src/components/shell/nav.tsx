@@ -17,6 +17,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { IconName } from '../glyphs';
+import { isBeside } from '../../lib/settingsLinks';
 import type { RailCounts } from './railCounts';
 
 export interface NavItem {
@@ -67,8 +68,13 @@ export function NavLink({
     <Link
       to={item.to}
       className={on ? 'on' : undefined}
+      activeOptions={{ exact: true }}
       aria-current={on ? 'page' : undefined}
-      onClick={onClick}
+      onClick={(e) => {
+        onClick?.();
+        // the place that is open is what it would lead to: nothing typed there is lost, and Back leads out of them
+        if (item.to === '/settings' && isBeside() && !(e.metaKey || e.ctrlKey || e.shiftKey)) e.preventDefault();
+      }}
       title={title}
       aria-label={name}
     >
@@ -81,8 +87,10 @@ export function NavLink({
 export function currentScreen(path: string, base: string): string {
   const p = path.startsWith(base) ? '/' + path.slice(base.length).replace(/^\/+/, '') : path;
   if (p.includes('/pull/')) return '/pulls';
+  // one's own are marked at the user
+  if (/^\/settings\/you\b/.test(p)) return '';
   // of a repository or an organization
-  if (/^\/(r\/[^/]+|o)\/[^/]+\/settings(\/|$)/.test(p)) return '/settings';
+  if (/^\/(r\/[^/]+|o)\/[^/]+\/settings\b/.test(p)) return '/settings';
   if (p.startsWith('/r/')) return '/pipelines';
-  return '/' + (p.split('/').filter(Boolean)[0] ?? '');
+  return p.replace(/(.)\/.*/, '$1');
 }

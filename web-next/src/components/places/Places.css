@@ -1,0 +1,252 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The list of the places that have settings with the open page beside it, each with a scroll of its
+  own. In a narrower window there is no list, and the page is laid out as without this. */
+@layer components {
+  .places,
+  .places > .plc-p {
+    display: contents;
+  }
+  @media (width >= 960px) {
+    .places {
+      display: grid;
+      grid-template-columns: 264px minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
+      margin: 0 -24px;
+    }
+    .places > .plc-p {
+      /* Settings.css has the page reach to the edges by it */
+      --side: 24px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 0 var(--side);
+      overflow: hidden;
+    }
+  }
+  @media (width >= 1360px) {
+    .places {
+      grid-template-columns: 304px minmax(0, 1fr);
+    }
+    .places > .plc-p {
+      --side: 32px;
+    }
+  }
+
+  .places .plc {
+    position: relative;
+    /* where the names begin, after the signs */
+    --name: 26px;
+    padding: 0 10px 24px;
+    border-right: 1px solid var(--line);
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .places .plc .ttl {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 76px;
+    padding: 0 6px;
+    color: var(--ink);
+    font: 650 20px/28px var(--sans);
+    letter-spacing: -0.01em;
+  }
+  .places .plc .lab {
+    margin: 18px 8px 6px;
+    font: 500 13.5px/20px var(--sans);
+  }
+  .places .plc .say {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--s2);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .places .plc :is(.row, .nl, .bars p) {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    padding: 6px 8px;
+    border-radius: 8px;
+  }
+  .places .plc li li .row,
+  .places .plc :is(.nl, .bars p:not(.nl)) {
+    padding: 6px 4px 6px var(--name);
+  }
+  .places .plc ul > li + li > :is(.org, .nl) {
+    margin-top: 6px;
+  }
+  .places .plc a:hover {
+    background: var(--s2);
+    color: var(--ink);
+  }
+  .places .plc .row > b {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink);
+    font: 500 14.5px/20px var(--sans);
+    overflow-wrap: anywhere;
+  }
+  .places .plc .org > b {
+    font-weight: 600;
+  }
+  .places .plc .open > b {
+    font-weight: 650;
+  }
+  .places .plc .row > i {
+    flex: none;
+    font-style: normal;
+  }
+  .places .plc .bad {
+    color: var(--fail-ink);
+    font-weight: 500;
+  }
+  .places .plc .warn {
+    color: var(--gold-ink);
+    font-weight: 500;
+  }
+  /* in the column of the signs, where a repository has none: its name keeps its width */
+  .places .plc .row > .g {
+    position: absolute;
+    left: 7px;
+    top: 13px;
+    color: var(--fail);
+  }
+  .places .plc .tile {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+  }
+
+  /* the sections of the open one */
+  .places .plc .secs {
+    padding: 0 0 8px 32px;
+  }
+  .places .plc li li .secs {
+    padding-left: calc(var(--name) + 2px);
+  }
+  .places .plc .secs a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font: 500 14px/20px var(--sans);
+  }
+  .places .plc .secs .on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+    color: var(--ink);
+  }
+  .places .plc .secs .gap {
+    min-height: 34px;
+  }
+  .places .plc .own {
+    font: 500 13px/20px var(--sans);
+  }
+  .places .plc .own:not(.n, .bad, .warn) {
+    color: var(--ink);
+  }
+
+  .places .plc .bars i {
+    height: 12px;
+    border-radius: 6px;
+    background: var(--s3);
+  }
+  .places .plc .note {
+    padding: 6px 8px;
+  }
+  .places .plc .err {
+    margin-top: 4px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--s1);
+  }
+  .places .plc .err b {
+    display: block;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .places .plc .err .btn {
+    display: flex;
+    margin-top: 10px;
+  }
+  .places .plc .acts {
+    margin-top: 16px;
+  }
+  .places .plc .acts .row {
+    min-height: 34px;
+  }
+  .places .plc .again .btn {
+    width: 100%;
+    height: auto;
+    min-height: 34px;
+    padding: 6px 7px;
+    border-color: transparent;
+    color: inherit;
+    font-weight: 400;
+  }
+  .places .plc .again .btn:hover {
+    background: var(--s2);
+    color: var(--ink);
+  }
+  .places .plc .again :is(span:not(:empty), .er) {
+    display: block;
+    padding: 0 8px;
+  }
+  .places .plc .er {
+    color: var(--fail-ink);
+  }
+  /* a finger's */
+  @media (width < 1180px) {
+    .places .plc :is(.row, .bars p, .secs a, .secs .gap, .again .btn, .acts .row) {
+      min-height: 44px;
+    }
+    .places .plc .row > .g {
+      top: 16px;
+    }
+  }
+  @media (width >= 1360px) {
+    .places .plc {
+      --name: 42px;
+      padding-inline: 14px;
+    }
+    .places .plc .secs {
+      padding-left: 44px;
+    }
+    .places .plc .row > .g {
+      left: 14px;
+    }
+  }
+}

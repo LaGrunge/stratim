@@ -15,24 +15,29 @@
 // The repository of the form that starts a pipeline: its route asks for it
 // before the form is there, so apart from run.ts.
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { api, q } from './client';
-import type { Repo } from './types';
+import { q } from './client';
+import { repositoryQ } from './repository';
+import type { Repo, RepoList } from './types';
 
 export type RunRepo = Pick<Repo, 'id' | 'full_name'> & Partial<Repo>;
 
-/** The repository of the address: of the user's, else any they may read; an error when there is none. */
-async function repoOf(qc: QueryClient, name: string, signal?: AbortSignal): Promise<RunRepo> {
-  const mine = await qc.fetchQuery(q.repos()).catch(() => undefined);
-  const known = mine?.items.find((r) => r.full_name === name);
-  if (known) return known;
-  const { items } = await api.repoStates({ repo: [name] }, signal);
-  return { id: items[0]!.repo_id, full_name: name };
+/** The repository of the address: one read lately, else any the user may read; an error when there is none. */
+async function repoOf(qc: QueryClient, name: string): Promise<RunRepo> {
+  for (const { queryKey, staleTime } of [q.allRepos(), q.repos()]) {
+    const list = qc.getQueryState<RepoList>(queryKey);
+    // an old one, as of the last visit, may have other rights
+    if (!list?.data || list.isInvalidated || Date.now() - list.dataUpdatedAt >= (staleTime as number)) continue;
+    const known = list.data.items.find((r) => r.full_name === name);
+    if (known) return known;
+  }
+  // by itself: a page does not wait for a list, which may be long
+  return (await qc.ensureQueryData(repositoryQ(name))) as RunRepo;
 }
 
 export const runRepoQ = (qc: QueryClient, name: string) =>
   queryOptions({
     queryKey: ['run-repo', name],
-    queryFn: ({ signal }) => repoOf(qc, name, signal),
+    queryFn: () => repoOf(qc, name),
     staleTime: Infinity,
     retry: false,
   });

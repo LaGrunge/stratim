@@ -56,3 +56,8 @@ export const settingsLink = (level: Level, name: string, section?: string, setti
     : level === 'org'
       ? { ...orgSettingsLink(name, section, setting), search: ({ forge }: OrgSearch) => ({ forge }) }
       : ownSettingsLink(level, section, setting);
+
+/** The address of the place that is open beside the list of them (components/places), '' when none is. */
+export const beside = { at: '' };
+/** Whether "Settings" leads nowhere else: a place is open, and nobody is on the way from it to another page. */
+export const isBeside = () => beside.at === location.pathname;

@@ -23,6 +23,7 @@ import { useLayout } from '../../lib/layout';
 import { byName, sameName, type Held, type HeldList } from '../../lib/model/held';
 import { aimOf, hidesWord, orgOf, type Fields } from '../../lib/model/heldForm';
 import type { Level } from '../../lib/model/settings';
+import { useRoomy } from '../../lib/room';
 import { settingsLink } from '../../lib/settingsLinks';
 import { Item } from '../crons/CronMenu';
 import { Find } from '../filters/Find';
@@ -134,8 +135,8 @@ export function HeldCard<T extends Held, D extends object>({
   empty,
 }: Props<T, D>) {
   const qc = useQueryClient();
-  const layout = useLayout();
-  const phone = layout === 'phone';
+  const roomy = useRoomy();
+  const phone = useLayout() === 'phone';
   const rows = list.items;
   const org = orgOf(level, name);
   const own = (n: string) =>
@@ -264,7 +265,7 @@ export function HeldCard<T extends Held, D extends object>({
   const actions = (row: T) => {
     const edit = () => show(row.mine ? { of: row } : { over: row });
     const word = row.mine ? 'Edit' : 'Replace';
-    if (layout === 'wide')
+    if (roomy)
       return (
         <>
           {button(word, row, edit)}

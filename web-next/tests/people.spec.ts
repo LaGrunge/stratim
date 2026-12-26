@@ -17,6 +17,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
 import { endsWhileAway, outNotice, session, signsInElsewhere } from './session.ts';
+import { sections } from './places';
 
 const USERS = '/settings/server/users';
 const ORGS = '/settings/server/organizations';
@@ -71,7 +72,7 @@ test('it is told who is an admin and why, and what hangs on each user', async ({
   await expect(row(page, 4)).toContainText('The forge refuses their access');
   await expect(row(page, 7)).toContainText('has not signed in yet');
   await expect(row(page, 8)).toContainText('git.example.com');
-  const nav = page.getByRole('navigation', { name: 'Sections' });
+  const nav = sections(page);
   await expect(nav.getByRole('link', { name: /^Users/ })).toHaveText('Users7');
   await expect(nav.getByRole('link', { name: /^Organizations/ })).toHaveText('Organizations3');
   await expect(nav.getByRole('link', { name: /^Repositories/ })).toHaveText('Repositories4 need you');
@@ -232,7 +233,7 @@ test('a page that is left stops the hand over, and how far it went is told elsew
   await page.getByLabel('To', { exact: true }).selectOption('carol');
   await fixture(page, 'answers=slow');
   await button(page, 'Hand over 4 repositories').click();
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Secrets' }).click();
+  await sections(page).getByRole('link', { name: 'Secrets' }).click();
   await expect(page.getByRole('alert')).toContainText('The page was left: 1 of 4 repositories handed over to carol, 3');
   expect(sent).toHaveLength(1);
 });
@@ -338,7 +339,7 @@ test('of two of one name on two forges the settings of the one that is meant ope
   await open(page, ORGS);
   await page.getByRole('link', { name: `Settings of ${ACME} of git.example.com` }).click();
   await expect(page).toHaveURL(`/o/${ACME}/settings?forge=2`);
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Secrets' }).click();
+  await sections(page).getByRole('link', { name: 'Secrets' }).click();
   await expect(page).toHaveURL(`/o/${ACME}/settings/secrets?forge=2`);
   await expect.poll(() => read).toContain('/api/v2/orgs/9/settings');
   await page.reload();
@@ -357,13 +358,12 @@ test('one of another forge opens as such though the organizations of the user we
   await expect(page.getByRole('link', { name: new RegExp(ACME) }).first()).toBeVisible();
   await expect.poll(() => read).toContain('/api/v2/orgs');
   await page.locator('a[href="/settings/server"]').first().click();
-  await page
-    .getByRole('navigation', { name: 'Sections' })
+  await sections(page)
     .getByRole('link', { name: /^Organizations/ })
     .click();
   await page.getByRole('link', { name: `Settings of ${ACME} of git.example.com` }).click();
   await expect(page).toHaveURL(`/o/${ACME}/settings?forge=2`);
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Secrets' }).click();
+  await sections(page).getByRole('link', { name: 'Secrets' }).click();
   await expect(page).toHaveURL(`/o/${ACME}/settings/secrets?forge=2`);
   const ofOne = (id: number) => read.filter((path) => new RegExp(`/orgs/${id}(/|$)`).test(path));
   await expect.poll(() => ofOne(9).some((path) => path.endsWith('/settings'))).toBe(true);
@@ -551,3 +551,37 @@ test('with nothing typed the end of the session leads to the login, and back', a
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
   await page.waitForURL((u) => u.pathname === '/login' && u.searchParams.get('return_to') === USERS);
 });
+
+for (const width of [700, 760, 820, 959, 960, 999, 1024, 1179, 1200, 1440])
+  test(`the lists of the server have their room, nothing goes over the edge: ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    for (const at of [USERS, ORGS, REPOS]) {
+      await open(page, at);
+      await expect(rows(page).first()).toBeVisible();
+      if (at !== ORGS) await expect(card(page).getByRole('button', { name: /Hand/ }).first()).toBeVisible();
+      const faults = await card(page).evaluate((of) => {
+        const out: string[] = [];
+        const root = of.closest('.stg')!;
+        if (root.scrollWidth > root.clientWidth) out.push('the page scrolls sideways');
+        const edge = of.getBoundingClientRect().right;
+        for (const row of of.querySelectorAll('.h-r')) {
+          const shown = [...row.querySelectorAll('.nm, .st, .dos .btn')].map(
+            (e) => [e, e.getBoundingClientRect()] as const,
+          );
+          for (const [e, b] of shown) if (b.right > edge) out.push('over the edge: ' + e.textContent);
+          // the text over a button: not the box, which may reach under it
+          const st = row.querySelector('.st');
+          const ask = row.querySelector('.ask-h')?.getBoundingClientRect();
+          if (!st?.textContent || !ask) continue;
+          const range = document.createRange();
+          range.selectNodeContents(st);
+          const text = range.getBoundingClientRect();
+          if (text.left > ask.left + 1) out.push('beside its button, not over it: ' + st.textContent);
+          if (text.bottom > ask.top + 1 && text.top < ask.bottom && text.right > ask.left && text.left < ask.right)
+            out.push('over its button: ' + st.textContent);
+        }
+        return out;
+      });
+      expect(faults, at).toEqual([]);
+    }
+  });

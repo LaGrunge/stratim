@@ -37,6 +37,7 @@ import {
   usesWord,
   type ForgeDraft,
 } from '../../lib/model/forges';
+import { useRoomy } from '../../lib/room';
 import { ownSettingsLink } from '../../lib/settingsLinks';
 import { Item } from '../crons/CronMenu';
 import { lazyPart } from '../lazyPart';
@@ -80,8 +81,8 @@ const ofDraft = (d: ForgeDraft) => typedOf(d);
 
 function Card({ name, list }: { name: string; list: ForgeList }) {
   const qc = useQueryClient();
-  const layout = useLayout();
-  const phone = layout === 'phone';
+  const roomy = useRoomy();
+  const phone = useLayout() === 'phone';
   const all = list.items;
   const by = (key: string | number | undefined) => all.find((f) => f.id === Number(key));
 
@@ -184,7 +185,7 @@ function Card({ name, list }: { name: string; list: ForgeList }) {
           )}
         </div>
         <div className="dos">
-          {layout === 'wide' || f.from_env ? (
+          {roomy || f.from_env ? (
             <>
               <button
                 type="button"

@@ -28,7 +28,8 @@ export function TabBar({
   menu: boolean;
   onMenu: () => void;
 }) {
-  const more = NAV.findIndex((n) => n.to === current) >= IN_BAR;
+  // one's own settings are under it too
+  const more = !current || NAV.findIndex((n) => n.to === current) >= IN_BAR;
   return (
     <nav className="tabbar" aria-label="Screens">
       {NAV.slice(0, IN_BAR).map((n) => {

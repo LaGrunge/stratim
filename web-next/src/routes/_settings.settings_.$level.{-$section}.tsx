@@ -13,11 +13,8 @@
 // limitations under the License.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { loadScreen } from '../lib/routeData';
 import { OwnSettings } from '../components/settings/LevelPages';
-import narrow from '../components/settings/SettingsPhone.css?url';
 
 export const Route = createFileRoute('/_settings/settings_/$level/{-$section}')({
-  loader: () => loadScreen(narrow),
   component: OwnSettings,
 });

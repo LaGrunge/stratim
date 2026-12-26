@@ -57,12 +57,12 @@ export function titleParts({ routeId: id, params, search }: Shown, p?: PipelineS
     if (page === 'run') return [search.deploy ? 'Deploy' : 'Run a pipeline', repo];
     if (page.endsWith('$cron')) return ['Cron', repo];
     if (page.endsWith('new')) return ['New cron', repo];
-    if (page.endsWith('crons')) return ['Crons', repo];
-    return [...(section ? [sentence(section)] : []), 'Settings', repo];
+    if (page.endsWith('crons')) return ['Crons', repo, 'Settings'];
+    return [...(section ? [sentence(section)] : []), repo, 'Settings'];
   }
   if (routeId === '/settings_/turn-on') return ['Turn on a repository'];
   if (org || level)
-    return [...(section ? [sentence(section)] : []), 'Settings', org ?? (level === 'server' ? 'Server' : 'You')];
+    return [...(section ? [sentence(section)] : []), org ?? (level === 'server' ? 'Server' : 'You'), 'Settings'];
   const screen = NAV.find((n) => n.to === routeId)?.label ?? 'Nothing here';
   // a list of one repository by its address
   const only = Array.isArray(search.repo) ? (search.repo.length === 1 ? search.repo[0] : undefined) : search.repo;

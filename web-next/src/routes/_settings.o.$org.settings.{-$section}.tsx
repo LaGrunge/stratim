@@ -14,12 +14,9 @@
 
 import { createFileRoute } from '@tanstack/react-router';
 import { validateOrgSearch } from '../lib/settingsLinks';
-import { loadScreen } from '../lib/routeData';
 import { OrgSettings } from '../components/settings/LevelPages';
-import narrow from '../components/settings/SettingsPhone.css?url';
 
 export const Route = createFileRoute('/_settings/o/$org/settings/{-$section}')({
   validateSearch: validateOrgSearch,
-  loader: () => loadScreen(narrow),
   component: OrgSettings,
 });

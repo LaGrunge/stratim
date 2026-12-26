@@ -17,6 +17,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { places, sections, toPlace } from './places';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const AT = `/r/${REPO}/settings`;
@@ -28,7 +29,6 @@ const PHONE = { width: 390, height: 844 };
 const fixture = (page: Page, given = 'mode=admin') => page.request.post('/__fixture/settings?' + given);
 const rule = (page: Page) => page.getByTestId('review-rule');
 const pick = (page: Page, name: string) => rule(page).getByRole('radio', { name, exact: true });
-const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections' });
 const SETTINGS = '**/api/v2/repos/*/settings';
 /** By the links of the page: what it has read is kept. */
 const toAll = (page: Page) => page.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('link').click();
@@ -69,7 +69,7 @@ test('a repository goes back to what its organization sets', async ({ page }) =>
   await page.reload();
   await expect(rule(page)).toContainText('From mariadb-corporation');
   await rule(page).getByRole('link', { name: 'mariadb-corporation' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of the organization');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('mariadb-corporation');
   await expect(summary(page)).toHaveText('10 secrets, 1 registry and 1 setting are set here. The rest is inherited.');
 });
 
@@ -79,8 +79,7 @@ test('what an organization sets is inherited at once', async ({ page }) => {
   await page.goto(ORG);
   await pick(page, 'Not required').click();
   await expect(rule(page)).toContainText('Holds now in every repository that sets nothing itself.');
-  await page.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('link').click();
-  await page.getByRole('link', { name: new RegExp(REPO) }).click();
+  await toPlace(page, 'mariadb-columnstore-engine');
   await expect(rule(page)).toContainText('From mariadb-corporation');
 });
 
@@ -138,11 +137,9 @@ test('a change whose answer was lost holds, and is told so', async ({ page }) =>
 test('a change whose answer was lost is looked up anew, not in a read from before it', async ({ page }) => {
   await page.goto(AT);
   await expect(pick(page, 'Required')).toBeChecked();
-  await toAll(page);
-  await page.getByRole('region', { name: 'Organizations' }).getByRole('link', { name: 'mariadb-corporation' }).click();
+  await toPlace(page, 'mariadb-corporation');
   await pick(page, 'Not required').click();
   await expect(rule(page)).toContainText('Holds now');
-  await toAll(page);
   let reads = 0;
   let answer = () => {};
   const held = new Promise<void>((done) => (answer = done));
@@ -156,7 +153,7 @@ test('a change whose answer was lost is looked up anew, not in a read from befor
     await held;
     await route.fulfill({ response: was }).catch(() => {});
   });
-  await page.getByRole('link', { name: new RegExp(REPO) }).click();
+  await toPlace(page, 'mariadb-columnstore-engine');
   await expect.poll(() => reads).toBe(1);
   await pick(page, 'Not required').click();
   await expect(rule(page)).toContainText('Holds now');
@@ -210,21 +207,24 @@ for (const width of [390, 1440])
       route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'the store does not answer' } } });
     const REPOS = /\/api\/v2\/repos(\/state)?(\?|$)/;
     await page.route(REPOS, down);
+    // the list beside it has its own
+    const settings = page.getByTestId('settings');
+    const alert = settings.getByRole('alert');
     for (const at of [PULLS, AT, AT + '/crons']) {
       await page.goto(at);
       // the crons of a phone are a page with nothing of the settings on it
       const told = width > 700 || !at.endsWith('/crons');
-      if (told) await expect(page.getByRole('alert')).toContainText('The settings could not be read.');
+      if (told) await expect(alert).toContainText('The settings could not be read.');
       else await expect(page.getByRole('radio', { name: 'Broken 3' })).toBeVisible();
-      await expect(page.getByRole('alert')).toHaveCount(told ? 1 : 0);
+      await expect(alert).toHaveCount(told ? 1 : 0);
       await expect(page.locator('.stg [aria-busy=true]')).toHaveCount(0);
       if (width > 700 || at === AT) await expect(sections(page).getByRole('link', { name: 'Crons' })).toBeVisible();
     }
     await expect(page.getByRole('radio', { name: 'Broken 3' })).toBeVisible();
     await page.goto(PULLS);
-    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(alert).toBeVisible();
     await page.unroute(REPOS);
-    await page.getByRole('button', { name: 'Try again' }).click();
+    await settings.getByRole('button', { name: 'Try again' }).click();
     await expect(rule(page)).toBeVisible();
   });
 
@@ -268,12 +268,11 @@ test('a change is known at the other levels and in Pull requests at once', async
   await toPulls();
   await expect(page.locator('.pulls .it').first()).toBeVisible();
   await toAll(page);
-  await page.getByRole('region', { name: 'Organizations' }).getByRole('link', { name: 'mariadb-corporation' }).click();
+  await toPlace(page, 'mariadb-corporation');
   const before = pulls;
   await pick(page, 'Not required').click();
   await expect(rule(page)).toContainText('Holds now');
-  await toAll(page);
-  await page.getByRole('link', { name: new RegExp(REPO) }).click();
+  await toPlace(page, 'mariadb-columnstore-engine');
   await expect(rule(page)).toContainText('From mariadb-corporation');
   await toPulls();
   await expect.poll(() => pulls).toBeGreaterThan(before);
@@ -282,12 +281,10 @@ test('a change is known at the other levels and in Pull requests at once', async
 test('a read that began before the change does not bring back what was', async ({ page }) => {
   await page.goto(AT);
   await expect(pick(page, 'Required')).toBeChecked();
-  await toAll(page);
   // a change there has it read again here
-  await page.getByRole('region', { name: 'Organizations' }).getByRole('link', { name: 'mariadb-corporation' }).click();
+  await toPlace(page, 'mariadb-corporation');
   await pick(page, 'Not required').click();
   await expect(rule(page)).toContainText('Holds now');
-  await toAll(page);
   let answer = () => {};
   let late = false;
   const held = new Promise<void>((done) => (answer = done));
@@ -298,7 +295,7 @@ test('a read that began before the change does not bring back what was', async (
     await held;
     await route.fulfill({ response: was }).catch(() => {});
   });
-  await page.getByRole('link', { name: new RegExp(REPO) }).click();
+  await toPlace(page, 'mariadb-columnstore-engine');
   await expect.poll(() => late).toBe(true);
   await pick(page, 'Not required').click();
   await expect(rule(page)).toContainText('Holds now');
@@ -356,7 +353,7 @@ test('the page of the server is for its admins, once it is known who asks', asyn
 });
 
 test('agents of an organization are listed where the server lets it have them', async ({ page }) => {
-  const agents = page.locator('.stg').getByRole('link', { name: 'Agents' });
+  const agents = sections(page).getByRole('link', { name: 'Agents' });
   for (const at of [ORG, '/settings/you']) {
     await fixture(page);
     await page.goto(at);
@@ -382,7 +379,10 @@ test('a repository turned off is told, and to log out forgets what the tab kept'
   await page.goto('/pulls');
   await expect(page.locator('.pulls .it').first()).toBeVisible();
   await toAll(page);
-  await expect(page.getByRole('region', { name: 'Repositories' })).toContainText('turned off');
+  // it opens where it can be turned on, and tells it in the list once another one is open
+  await expect(page).toHaveURL(AT + '/repository');
+  await toPlace(page, 'Your settings');
+  await expect(places(page)).toContainText('turned off');
   const kept = () =>
     page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('stratim.snap.')).length);
   expect(await kept()).toBeGreaterThan(0);
@@ -400,6 +400,8 @@ test('who may not change them sees the values, and who may', async ({ page }) =>
   await expect(rule(page)).toContainText('Set by the repository, inherited is Required');
   await expect(rule(page).getByRole('radio')).toHaveCount(0);
   await expect(rule(page).getByRole('button')).toHaveCount(0);
+  // the page of all of them, of a narrower window
+  await page.setViewportSize({ width: 900, height: 900 });
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'Organizations' })).toContainText('mariadb-corporation');
   await expect(page.getByRole('region', { name: 'Server' })).toHaveCount(0);
@@ -748,6 +750,7 @@ test('what is not there is not found', async ({ page }) => {
 
 test('the page of all settings leads to each level', async ({ page }) => {
   await page.request.post('/__fixture/crons?mode=many');
+  await page.setViewportSize({ width: 900, height: 900 });
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('link').click();
   await expect(page).toHaveURL('/settings');
@@ -858,10 +861,13 @@ test('what is done with a tracker goes under its address by the room of the page
       const [address, does] = ['.ad', '.dos'].map((of) => row.querySelector(of)!.getBoundingClientRect());
       return does!.top >= address!.bottom;
     });
-  // a tablet; not at the very edge, where a scrollbar that takes room would decide
+  // not at the very edge, where a scrollbar that takes room would decide; from 960 px the list is beside it
   for (const [width, is] of [
-    [980, true],
-    [1020, false],
+    [900, true],
+    [950, false],
+    [1020, true],
+    [1300, true],
+    [1440, false],
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(PULLS);
@@ -875,24 +881,17 @@ test('what is done with a tracker goes under its address by the room of the page
   await expect.poll(under).toBe(true);
 });
 
-test('the words can be read in each theme', async ({ page }) => {
-  await fixture(page, 'repo=not_required&trackers=mixed');
-  for (const theme of ['graphite', 'espresso', 'porcelain', 'linen']) {
-    await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
-    await page.goto(AT);
-    await expect(rule(page)).toBeVisible();
-    for (const of of [
-      '.sn .on',
-      '.sn .own',
-      '.hh p',
-      '.one p',
-      '.foot .here',
-      '.foot .btn',
-      '.no .px',
-      '.ad b',
-      '.was',
-      '.src .here',
-    ])
-      expect(await contrast(page.locator('.stg ' + of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
-  }
-});
+for (const width of [900, 1440])
+  test(`the words can be read in each theme: ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await fixture(page, 'repo=not_required&trackers=mixed');
+    for (const theme of ['graphite', 'espresso', 'porcelain', 'linen']) {
+      await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
+      await page.goto(AT);
+      await expect(rule(page)).toBeVisible();
+      for (const of of ['.on', '.own'])
+        expect(await contrast(sections(page).locator(of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
+      for (const of of ['.hh p', '.one p', '.foot .here', '.foot .btn', '.no .px', '.ad b', '.was', '.src .here'])
+        expect(await contrast(page.locator('.stg ' + of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });

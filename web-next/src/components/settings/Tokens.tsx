@@ -22,9 +22,9 @@ import { tokensQ } from '../../lib/api/tokenList';
 import { callsQ, renewToken, revokeToken, ValueLost, whyNot } from '../../lib/api/tokens';
 import type { BotToken, BotTokenMade } from '../../lib/api/types';
 import { useClock } from '../../lib/hooks';
-import { useLayout } from '../../lib/layout';
 import { calledAt, daysOf, endWord, usedWord } from '../../lib/model/tokens';
 import { endsSoon, isLive } from '../../lib/model/tokensMark';
+import { useRoomy } from '../../lib/room';
 import { ownSettingsLink } from '../../lib/settingsLinks';
 import { Item } from '../crons/CronMenu';
 import { Unread } from '../Unread';
@@ -186,7 +186,7 @@ function List({
   onRenewed: (token: BotTokenMade) => void;
 }) {
   const qc = useQueryClient();
-  const wide = useLayout() === 'wide';
+  const wide = useRoomy();
   const now = useClock(60_000);
   const { data, error, isFetching, refetch } = useQuery(tokensQ());
   const admin = useQuery(q.whoami()).data?.user?.admin;

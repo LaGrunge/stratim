@@ -15,6 +15,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { sections } from './places';
 
 const AT = '/settings/server/queue';
 
@@ -23,7 +24,7 @@ const card = (page: Page) => page.getByTestId('queue');
 const waiting = (page: Page) => card(page).getByRole('list', { name: 'Waiting' }).getByRole('listitem');
 const running = (page: Page) => card(page).getByRole('list', { name: 'Running' }).getByRole('listitem');
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Queue/ });
+const nav = (page: Page) => sections(page).getByRole('link', { name: /^Queue/ });
 const banner = (page: Page) => page.getByRole('region', { name: 'The queue is paused' });
 
 async function open(page: Page, at = AT) {
@@ -165,8 +166,10 @@ test('is paused after a question, tells so wherever it is told of, and goes on',
   await expect(nav(page)).toHaveText(/^Queue\s*paused$/);
   await expect(page.locator('.sum')).toContainText('The queue is paused.');
   await expect(waiting(page).nth(1)).not.toContainText('The queue is paused.');
+  await page.setViewportSize({ width: 900, height: 900 });
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'Server' })).toContainText('the queue is paused');
+  await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await button(page, 'Resume').click();
   await expect(banner(page)).toHaveCount(0);
@@ -308,6 +311,7 @@ test('others see none of it', async ({ page }) => {
   page.on('request', (r) => void (r.url().endsWith('/api/v2/queue') && reads++));
   await page.goto(AT);
   await expect(page.getByText('Not found')).toBeVisible();
+  await page.setViewportSize({ width: 900, height: 900 });
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'Organizations' })).toBeVisible();
   expect(reads).toBe(0);

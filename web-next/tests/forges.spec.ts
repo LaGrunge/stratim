@@ -16,6 +16,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { sections } from './places';
 
 const AT = '/settings/server/forges';
 const GITEA = 'git.example.com';
@@ -52,7 +53,7 @@ test.beforeEach(async ({ page }) => {
 
 test('tells each forge, what is of it, where it is set and what it lacks', async ({ page }) => {
   await open(page);
-  const nav = page.getByRole('navigation', { name: 'Sections' });
+  const nav = sections(page);
   await expect(nav.getByRole('link', { name: /^Forges/ })).toHaveText('Forges4');
   await expect(row(page, 1)).toContainText('github.com');
   await expect(row(page, 1)).toContainText('11 repositories and 25 users');
@@ -375,8 +376,7 @@ test('a refusal and a lost answer are told, and what is typed is kept', async ({
   await button(page, 'Save').click();
   await expect(form(page).getByRole('alert')).toContainText('It is not known whether it was saved.');
   await expect(field(page, 'New client secret')).toHaveValue('typed');
-  await page
-    .getByRole('navigation', { name: 'Sections' })
+  await sections(page)
     .getByRole('link', { name: /^Secrets/ })
     .click();
   await expect(card(page)).toContainText('Leave without saving?');

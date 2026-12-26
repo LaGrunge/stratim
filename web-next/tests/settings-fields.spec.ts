@@ -17,6 +17,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { sections } from './places';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const AT = `/r/${REPO}/settings`;
@@ -34,7 +35,6 @@ const fixture = (
 const field = (page: Page, key: string) => page.locator(`[id="${key}"]`);
 const timeout = (page: Page) => page.getByRole('textbox', { name: 'Timeout', exact: true });
 const bar = (page: Page) => page.locator('.stg .sv');
-const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections' });
 const press = (page: Page, key: string, name: string | RegExp) =>
   field(page, key).getByRole('button', { name }).click();
 /** What the page sends to change the settings, but for what it only tries. */
@@ -655,7 +655,7 @@ test('settings that cannot be shown for want of the schema are asked for again',
   await page.goto(AT + '/builds');
   await expect(page.locator('.stg')).toContainText('The settings could not be read.');
   down = false;
-  await page.getByRole('button', { name: /again/i }).click();
+  await page.getByTestId('settings').getByRole('button', { name: /again/i }).click();
   await expect(field(page, 'timeout_minutes')).toBeVisible();
 });
 

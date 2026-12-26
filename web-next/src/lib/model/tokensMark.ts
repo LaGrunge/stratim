@@ -32,6 +32,6 @@ export function endsSoon(t: BotToken, now: number): boolean {
 export function tokensMark(all: readonly BotToken[] | undefined, now: number): Mark | undefined {
   const live = all?.filter((t) => isLive(t, now)) ?? [];
   const soon = live.filter((t) => endsSoon(t, now)).length;
-  if (soon) return { text: `${soon} ${soon === 1 ? 'ends' : 'end'} soon`, bad: true };
+  if (soon) return { text: `${soon} ${soon === 1 ? 'ends' : 'end'} soon`, warn: true };
   return live.length ? { text: String(live.length), plain: true } : undefined;
 }

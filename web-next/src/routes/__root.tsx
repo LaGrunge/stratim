@@ -20,7 +20,7 @@ import { NotFound } from '../components/notfound/NotFound';
 
 export const Route = createRootRouteWithContext<RouterCtx>()({
   component: Root,
-  notFoundComponent: NotFound,
+  notFoundComponent: () => <NotFound />,
 });
 
 /** Their pages have no menu: nobody may be signed in yet, and what the menu reads would lead away from them. */

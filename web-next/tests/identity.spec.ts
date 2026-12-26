@@ -18,6 +18,7 @@
 // names are and however wide the window.
 import { clashes } from './text';
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { places } from './places';
 
 const COL = 'mariadb-corporation/mariadb-columnstore-engine';
 const REPO = '/r/' + COL;
@@ -374,7 +375,6 @@ test.describe('where one is', () => {
       ...SCREENS.map((s) => [s.at, s.name] as const),
       ['/stats', 'Stats'] as const,
       ['/team', 'Team'] as const,
-      ['/settings', 'Settings'] as const,
     ]) {
       await page.goto(at);
       const title = page.getByRole('heading', { level: 1, name, exact: true });
@@ -384,11 +384,27 @@ test.describe('where one is', () => {
       const icon = (l: Locator) => l.locator('.ic use').getAttribute('href');
       expect(await icon(title.locator('.sign'))).toBe(await icon(page.locator('.rail nav a[aria-current="page"]')));
     }
-    for (const at of [REPO + '/p/4518', REPO + '/pull/3312', REPO + '/settings']) {
+    for (const at of [REPO + '/p/4518', REPO + '/pull/3312']) {
       await page.goto(at);
       const sign = await box(page.locator('.crumbs > .sign:first-child'));
       expect([sign.width, sign.height]).toEqual([24, 24]);
     }
+    // the settings in a window without the list of places
+    await page.setViewportSize({ width: 900, height: 900 });
+    await page.goto('/settings');
+    const all = page.getByRole('heading', { level: 1, name: 'Settings', exact: true });
+    const [of, title] = [await box(all.locator('.sign')), await box(all)];
+    expect([of.width, of.height, of.x]).toEqual([32, 32, title.x]);
+    await page.goto(REPO + '/settings');
+    const small = await box(page.locator('.crumbs > .sign:first-child'));
+    expect([small.width, small.height]).toEqual([24, 24]);
+    // with it, it stands over that
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const sign = places(page).locator('.ttl .sign');
+    const { width, height } = await box(sign);
+    expect([width, height]).toEqual([32, 32]);
+    const icon = (l: Locator) => l.locator('.ic use').getAttribute('href');
+    expect(await icon(sign)).toBe(await icon(page.locator('.rail nav a[aria-current="page"]')));
   });
 });
 

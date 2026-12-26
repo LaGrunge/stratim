@@ -17,6 +17,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { places, sections } from './places';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const AT = `/r/${REPO}/settings/repository`;
@@ -26,8 +27,7 @@ const as = (page: Page, mode: string) => page.request.post('/__fixture/settings?
 const row = (page: Page, name: string | RegExp) => page.getByRole('group', { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const said = (page: Page) => page.getByTestId('repository').getByRole('status').last();
-const nav = (page: Page) =>
-  page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Repository/ });
+const nav = (page: Page) => sections(page).getByRole('link', { name: /^Repository/ });
 const CHANGE = /\/api\/repos(\/\d+(\/(repair|chown|move))?)?(\?|$)/;
 
 function changes(page: Page) {
@@ -55,6 +55,9 @@ async function open(page: Page, at = AT) {
   await page.goto(at);
   await expect(row(page, 'Badge')).toBeVisible();
 }
+
+/** What opens once this one is deleted. */
+const NEXT = '/r/LaGrunge/stratim/settings';
 
 test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset?live=0');
@@ -220,7 +223,8 @@ test('follows a rename, to its own new page', async ({ page }) => {
   await expect(row(page, 'Badge')).toContainText('/r/mariadb-corporation/columnstore)');
   await expect(said(page)).toHaveText('');
   await page.goto('/settings');
-  await expect(page.getByRole('region', { name: 'Repositories' })).toContainText('mariadb-corporation/columnstore');
+  await expect(page).toHaveURL('/r/mariadb-corporation/columnstore/settings/repository');
+  await expect(places(page).getByRole('link', { name: 'columnstore', exact: true })).toBeVisible();
 });
 
 for (const { open: ask, yes, over } of [
@@ -248,7 +252,7 @@ for (const { open: ask, yes, over } of [
     // read again by itself
     await button(page, yes).click({ timeout: 10_000 });
     if (over) await expect(row(page, over)).toBeVisible();
-    else await expect(page).toHaveURL('/settings');
+    else await expect(page).toHaveURL(NEXT);
   });
 
 test('one of its pipelines that is not canceled is named, while it is there', async ({ page }) => {
@@ -311,7 +315,7 @@ test('a deletion that went halfway, or left the webhook, is told', async ({ page
   await expect(row(page, 'Turned off')).toBeVisible();
   await fixture(page, 'hook=stuck');
   await remove();
-  await expect(page).toHaveURL('/settings');
+  await expect(page).toHaveURL(NEXT);
   await expect(page.getByText(`${REPO} is deleted. Its webhook could not be taken off the forge`)).toBeVisible();
 });
 
@@ -335,10 +339,15 @@ test('is deleted by its name, with the numbers of what is lost', async ({ page }
   await input.fill(REPO);
   await slowly(page);
   await button(page, 'Delete for good').dblclick();
-  await expect(page).toHaveURL('/settings');
+  await expect(page).toHaveURL(NEXT);
   await expect(page.getByText(`${REPO} is deleted.`)).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Repositories' }).getByRole('link')).toHaveCount(2);
+  await expect(places(page).locator('a.row:not(.org) > b')).toHaveText(['Your settings', 'Server', 'stratim']);
   expect(sent).toEqual(['DELETE repos/2?remove=true']);
+  // told till another page is opened, by whatever link
+  await expect(page.locator('.stg [aria-busy=true]')).toHaveCount(0);
+  await expect(page.getByText(`${REPO} is deleted.`)).toBeVisible();
+  await sections(page).getByRole('link', { name: 'Builds' }).click();
+  await expect(page.getByText(`${REPO} is deleted.`)).toHaveCount(0);
   await page.goto(AT);
   await expect(page.getByText('Not found')).toBeVisible();
 });
@@ -361,8 +370,7 @@ test('one that fails after the page was left is told over the next', async ({ pa
   await slowly(page, 900);
   await open(page);
   await button(page, 'Connect again').click();
-  await page
-    .getByRole('navigation', { name: 'Sections' })
+  await sections(page)
     .getByRole('link', { name: /^Secrets/ })
     .click();
   const over = page.locator('.over-page').getByRole('alert');

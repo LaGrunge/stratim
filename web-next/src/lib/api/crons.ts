@@ -13,10 +13,10 @@
 // limitations under the License.
 
 // The crons of a repository as its settings have them, for who may push.
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { signedOut } from '../signedOut';
-import { HttpError } from './client';
+import { HttpError, keys } from './client';
 import { allV1 } from './v1';
 
 export interface Cron {
@@ -54,3 +54,11 @@ export const cronsQuery = (repoId: number) =>
     queryFn: ({ signal }) => readCrons(repoId, signal),
     staleTime: 60_000,
   });
+
+/** Something was done with one: whatever tells of them is read again, also what the list of places does. */
+export const rereadCrons = (qc: QueryClient, repoId?: number) =>
+  Promise.all(
+    [keys.allHeads, ['repoStates'], ...(repoId === undefined ? [] : [cronsKey(repoId)])].map((queryKey) =>
+      qc.invalidateQueries({ queryKey }),
+    ),
+  );
