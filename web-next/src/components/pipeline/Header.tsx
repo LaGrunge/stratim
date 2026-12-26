@@ -89,11 +89,7 @@ function forgeLinks(p: PipelineSummary): { label: string; href: string; mono?: s
       mono: p.branch,
       href: `${base}/tree/${p.branch.split('/').map(encodeURIComponent).join('/')}`,
     });
-  out.push({
-    label: 'Repository on ' + (forgeName(base) ?? 'the forge'),
-    mono: p.repo,
-    href: base,
-  });
+  out.push({ label: 'Repository on ' + (forgeName(base) ?? 'the forge'), href: base });
   return out;
 }
 
