@@ -27,7 +27,7 @@ mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)"
 COUNT="${COUNT:-8}"
 BENCHTIME="${BENCHTIME:-1s}"
 export BASE="${BASE:-main}"
-BENCH="${BENCH:-^Benchmark(BoardKept|PullSourceOpen|HubFanOut|Encode|DifferObserve|Analyze|FilterWaiting|AssignToWorker|JsonnetMatrix)$}"
+BENCH="${BENCH:-^Benchmark(BoardKept|PullSourceOpen|HubDeliver|Encode|DifferObserve|Analyze|FilterWaiting|AssignToWorker|JsonnetMatrix)$}"
 PKGS=(server/view server/events server/explain server/queue pipeline/frontend/builder)
 WORK="$(mktemp -d)"
 # fewer runs a side tell nothing from noise: the gate would pass anything
