@@ -16,18 +16,9 @@
 // of the server (server/model/settings_registry.go).
 import { expect, it } from 'vitest';
 import schema from '../../../fixtures/settings-schema.json';
+import { findSettings } from './settingsSearch';
 
-const wordsOf = (text: string) => text.toLowerCase().match(/[a-z]+/g) ?? [];
-const all = [
-  ...schema.sections.map((s) => ({ ...s, options: [] })),
-  ...schema.settings.map((s) => ({ ...s, options: s.options ?? [] })),
-].map(({ key, title, words, options }) => ({
-  key,
-  has: wordsOf([key, title, ...words, ...options.map((o) => o.title)].join(' ')),
-}));
-/** Each word typed is the beginning of a word of what is found. */
-const found = (typed: string) =>
-  all.filter(({ has }) => wordsOf(typed).every((t) => has.some((w) => w.startsWith(t)))).map(({ key }) => key);
+const found = (typed: string) => findSettings(schema, typed, [], true).map(({ key }) => key);
 
 it.each([
   ['webhooks', 'repository', 'extensions', 'accept.pull_requests'],

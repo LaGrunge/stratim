@@ -17,7 +17,7 @@ import { repoTag } from './kind';
 import { REPO_RE } from './pipelines';
 
 /** How many repositories a search shows: of more the reader types on. */
-const FOUND = 50;
+export const FOUND = 50;
 
 /**
  * The repositories by a part of their name or their tag: those in scope first, then

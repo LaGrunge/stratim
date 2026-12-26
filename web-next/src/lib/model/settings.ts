@@ -18,51 +18,17 @@
 import type { HeadView, LevelSettings, Repo, RepoState, SettingsPatch, SettingValue } from '../api/types';
 import { standOf } from './heads';
 import type { HeldKind } from '../api/held';
+import type { Level } from './settingsSections';
 import { TRACKERS_KEY, trackersOf } from './trackers';
 import { joined } from './held';
 
-export type Level = 'repo' | 'org' | 'you' | 'server';
-
-export interface Section {
-  /** in its address */
-  key: string;
-  title: string;
-  /** a setting of it: who is not told of that does not see the section */
-  needs?: string;
-  /** it is a list of what is set by name, not of settings */
-  held?: HeldKind;
-}
+export * from './settingsSections';
 
 export const TITLES: Record<Level, string> = {
   repo: 'Settings',
   org: 'Settings of the organization',
   you: 'Your settings',
   server: 'Server',
-};
-
-const PULLS: Section = { key: 'pull-requests', title: 'Pull requests' };
-const BUILDS: Section = { key: 'builds', title: 'Builds' };
-const ACCESS: Section = { key: 'access', title: 'Access', needs: 'approval.required_for' };
-const EXTENSIONS: Section = { key: 'extensions', title: 'Extensions', needs: 'extensions.config.url' };
-const SECRETS: Section = { key: 'secrets', title: 'Secrets', held: 'secrets' };
-const REGISTRIES: Section = { key: 'registries', title: 'Registries', held: 'registries' };
-export const TOKENS: Section = { key: 'tokens', title: 'Tokens' };
-export const AGENTS: Section = { key: 'agents', title: 'Agents' };
-export const QUEUE: Section = { key: 'queue', title: 'Queue' };
-const ABOUT: Section = { key: 'about', title: 'About' };
-export const FORGES: Section = { key: 'forges', title: 'Forges' };
-export const REPOSITORY: Section = { key: 'repository', title: 'Repository' };
-export const USERS: Section = { key: 'users', title: 'Users' };
-export const ORGS: Section = { key: 'organizations', title: 'Organizations' };
-export const REPOS: Section = { key: 'repositories', title: 'Repositories' };
-export const CRONS: Section = { key: 'crons', title: 'Crons' };
-
-/** The sections that are here; the first is what a wide page opens with. */
-export const SECTIONS: Record<Level, readonly Section[]> = {
-  repo: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, CRONS, EXTENSIONS, REPOSITORY],
-  org: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, AGENTS],
-  you: [TOKENS, AGENTS, SECRETS, REGISTRIES],
-  server: [QUEUE, SECRETS, REGISTRIES, AGENTS, USERS, ORGS, REPOS, FORGES, ABOUT],
 };
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
