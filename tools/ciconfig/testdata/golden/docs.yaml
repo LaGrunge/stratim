@@ -1,3 +1,6 @@
+labels:
+  platform: linux/amd64
+  size: small
 steps:
 - commands:
   - npx get-pnpm

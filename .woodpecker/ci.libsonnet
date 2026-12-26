@@ -51,6 +51,10 @@ local images = {
   // repository: go.sum tells the two are the same.
   withGo(step):: step { environment: { GOPROXY: 'https://proxy.golang.org|direct' } + std.get(step, 'environment', {}) },
 
+  // small(more) are the labels of a workflow for the pool of small machines: one
+  // that is short, or never the last a pull request waits for.
+  small(more={}):: { size: 'small', platform: 'linux/amd64' } + more,
+
   // alone is a step that needs only the checkout: it runs beside all others.
   alone:: { depends_on: [], inputs: [], outputs: {} },
 

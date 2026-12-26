@@ -7,6 +7,7 @@ local onChange = [{ path: docsPaths, event: ['tag', 'pull_request', 'push'] }, s
 local pnpmStep(name, commands, when) = ci.pnpmStep(name, 'docs/', commands, { when: when });
 
 {
+  labels: ci.small(),
   when: [
     s.when.tag(),
     s.when.pull_request(),

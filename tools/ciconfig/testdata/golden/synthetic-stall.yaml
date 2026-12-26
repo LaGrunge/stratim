@@ -1,6 +1,9 @@
 depends_on:
 - synthetic-parallel-a
 - synthetic-parallel-b
+labels:
+  platform: linux/amd64
+  size: small
 skip_clone: true
 steps:
 - commands:

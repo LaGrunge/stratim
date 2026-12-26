@@ -6,7 +6,7 @@
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 
-local load(steps) = s.workflow(steps, { when: ci.synthetic, skip_clone: true });
+local load(steps) = s.workflow(steps, { labels: ci.small(), when: ci.synthetic, skip_clone: true });
 
 // two identical workflows that hold an agent each for a minute: they must
 // overlap, or the pool did not run them in parallel
@@ -55,7 +55,7 @@ local workflows = {
   ]) + {
     when: [w + s.when.status(['success', 'failure']) for w in ci.synthetic],
     depends_on: ['synthetic-parallel-a', 'synthetic-parallel-b'],
-    labels: { backend: 'docker' },
+    labels: ci.small({ backend: 'docker' }),
   },
 
   // a step that goes quiet for longer than its stall_after, as a hung test
@@ -81,6 +81,7 @@ workflows {
       },
     }),
   ], {
+    labels: ci.small(),
     crons: { nightly: { schedule: '0 3 * * *' } },  // UTC
     // every outcome when.status knows: the check also reports workflows that
     // failed, and a missing or skipped one shows up as a broken budget
