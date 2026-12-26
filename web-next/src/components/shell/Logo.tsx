@@ -44,12 +44,7 @@ export function Logo() {
         data-testid="logo"
       />
       {bird && (
-        <span
-          aria-hidden="true"
-          data-testid="flap"
-          onAnimationEnd={() => setBird(undefined)}
-          dangerouslySetInnerHTML={{ __html: bird }}
-        />
+        <span aria-hidden="true" onAnimationEnd={() => setBird(undefined)} dangerouslySetInnerHTML={{ __html: bird }} />
       )}
     </button>
   );
