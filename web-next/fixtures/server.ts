@@ -836,7 +836,8 @@ const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
 /** A POST the server would not take: without the CSRF token of the session. */
 function refused(req: IncomingMessage, res: ServerResponse): boolean {
   if (req.headers['x-csrf-token'] !== csrf()) {
-    send(req, res, 403, { error: { code: 'forbidden', message: 'invalid or missing CSRF token' } });
+    // as the server: 403 would say that the user has no right
+    res.writeHead(401).end();
     return true;
   }
   return false;
