@@ -101,10 +101,17 @@ describe('partsOf', () => {
       'stats.day-FFFFFFFF.js': 'import{n}from"./Hint-EEEEEEEE.js";import{t}from"./tree-FFFFFFFF.js";',
       'tree-FFFFFFFF.js': '',
     };
-    const day = { name: 'a day', js: 1, within: 'stats' };
+    const day = { name: 'a day', js: 1, within: 'stats', whole: { js: 2, css: 1 } };
     expect(files(build, { ...BUDGETS, 'stats.day': day } as never)).toMatchObject({
       'a day': ['stats.day-FFFFFFFF.js', 'tree-FFFFFFFF.js'],
     });
+    const parts = (of: object) => partsOf(build, CSS, FIRST, { ...BUDGETS, 'stats.day': of } as never);
+    // and all that its address loads is counted together
+    expect(parts(day).find((p) => p.chunk === 'stats.day')!.whole).toEqual({
+      js: ['stats-DDDDDDDD.js', 'Hint-EEEEEEEE.js', 'stats.day-FFFFFFFF.js', 'tree-FFFFFFFF.js'],
+      css: ['Hint-11111111.css'],
+    });
+    expect(() => parts({ ...day, whole: undefined })).toThrow('has the budget "whole"');
     const flakes = BUILD['flakes-CC-CC_CC.js'] + 'import("./stats.day-FFFFFFFF.js")';
     expect(() => files({ ...build, 'flakes-CC-CC_CC.js': flakes }, { ...BUDGETS, 'stats.day': day } as never)).toThrow(
       'flakes-CC-CC_CC.js loads it too',

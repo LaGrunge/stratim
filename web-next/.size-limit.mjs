@@ -30,6 +30,14 @@ const check = (kind, { chunk, budget }, files, limit) => ({
 export default [
   ...parts.map((p) => check('JS', p, p.js, p.budget.js)),
   ...parts.filter((p) => p.css.length).map((p) => check('CSS', p, p.css, p.budget.css)),
+  ...parts
+    .filter((p) => p.whole)
+    .flatMap((p) =>
+      ['js', 'css'].map((of) => ({
+        ...check(of.toUpperCase(), p, p.whole[of], p.budget.whole[of]),
+        name: `${of.toUpperCase()} in all: ${p.budget.name} (gzip); whole of BUDGETS.${p.chunk}`,
+      })),
+    ),
   ...builtSheets(dist).map(({ file, name, css }) => ({
     name: `CSS in a narrow window: ${name} (gzip); NARROW_BUDGETS of scripts/size-parts.ts`,
     path: `${ASSETS}/${file}`,

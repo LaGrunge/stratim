@@ -15,6 +15,7 @@
 // How much room the pages of the settings have. Apart from layout.ts: only they ask.
 import { useSyncExternalStore } from 'react';
 import { useRail } from './prefs';
+import { BESIDE, RAIL, roomyFrom } from './roomSizes';
 
 function media(query: string) {
   // the unit tests render without a window: wide
@@ -27,16 +28,15 @@ function media(query: string) {
   return () => useSyncExternalStore(subscribe, get, get);
 }
 
-/** Whether the list of places stands beside the page; Places.css has the same width. */
-export const useBeside = media('(width >= 960px)');
+/** Whether the list of places stands beside the page. */
+export const useBeside = media(`(width >= ${BESIDE}px)`);
 
 /*
- * Whether a row has the room for its buttons, or a menu in their place: from 830 px of page on, what the
- * rail (220 or 56 px), the list (304, under 1360 px 264) and the edges leave of the window. By the window
- * and not measured, so that it is right on the first paint.
+ * Whether a row has the room for its buttons, or a menu in their place. By the window and not measured, so
+ * that it is right on the first paint.
  */
-const wideRail = media('(width >= 1418px)');
-const narrowRail = media('(width >= 1198px)');
+const wideRail = media(`(width >= ${roomyFrom(RAIL.wide)}px)`);
+const narrowRail = media(`(width >= ${roomyFrom(RAIL.narrow)}px)`);
 export function useRoomy(): boolean {
   const narrow = useRail() === 'narrow';
   const [wide, slim] = [wideRail(), narrowRail()];

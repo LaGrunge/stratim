@@ -16,7 +16,6 @@
 import { useRef, useState, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { keys } from '../../lib/api/client';
 import {
   cronError,
   deleteCron,
@@ -29,7 +28,7 @@ import {
   type CronAction,
 } from '../../lib/api/cronActions';
 import { NotKnown } from '../../lib/api/kept';
-import { cronsKey } from '../../lib/api/crons';
+import { rereadCrons } from '../../lib/api/crons';
 import type { RunRepo } from '../../lib/api/runRepo';
 import type { CronView } from '../../lib/api/types';
 import { runLink } from '../../lib/links';
@@ -56,11 +55,7 @@ export function useCronDo(
   /** the run made from a page that is not left for it */
   const [started, setStarted] = useState<number>();
   const doing = useRef(false);
-  const reread = () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: keys.allHeads }),
-      qc.invalidateQueries({ queryKey: cronsKey(repo.id) }),
-    ]);
+  const reread = () => rereadCrons(qc, repo.id);
   const act = async (action: CronAction) => {
     if (!cron || doing.current) return;
     doing.current = true;

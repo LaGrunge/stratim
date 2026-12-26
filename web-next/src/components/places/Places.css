@@ -65,7 +65,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    height: 76px;
+    min-height: 76px;
     padding: 0 6px;
     color: var(--ink);
     font: 650 20px/28px var(--sans);
@@ -124,6 +124,10 @@
     color: var(--fail-ink);
     font-weight: 500;
   }
+  .places .plc .warn {
+    color: var(--gold-ink);
+    font-weight: 500;
+  }
   /* in the column of the signs, where a repository has none: its name keeps its width */
   .places .plc .row > .g {
     position: absolute;
@@ -153,8 +157,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    height: 34px;
-    padding: 0 10px;
+    min-height: 34px;
+    padding: 6px 10px;
     border: 1px solid transparent;
     border-radius: 8px;
     font: 500 14px/20px var(--sans);
@@ -165,12 +169,12 @@
     color: var(--ink);
   }
   .places .plc .secs .gap {
-    height: 34px;
+    min-height: 34px;
   }
   .places .plc .own {
     font: 500 13px/20px var(--sans);
   }
-  .places .plc .own:not(.n, .bad) {
+  .places .plc .own:not(.n, .bad, .warn) {
     color: var(--ink);
   }
 
@@ -206,8 +210,9 @@
   }
   .places .plc .again .btn {
     width: 100%;
-    height: 34px;
-    padding: 0 7px;
+    height: auto;
+    min-height: 34px;
+    padding: 6px 7px;
     border-color: transparent;
     color: inherit;
     font-weight: 400;
@@ -226,7 +231,6 @@
   /* a finger's */
   @media (width < 1180px) {
     .places .plc :is(.row, .bars p, .secs a, .secs .gap, .again .btn, .acts .row) {
-      height: auto;
       min-height: 44px;
     }
     .places .plc .row > .g {

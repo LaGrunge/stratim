@@ -389,8 +389,17 @@ test.describe('where one is', () => {
       const sign = await box(page.locator('.crumbs > .sign:first-child'));
       expect([sign.width, sign.height]).toEqual([24, 24]);
     }
-    // of the settings it stands over the list of places
+    // the settings in a window without the list of places
+    await page.setViewportSize({ width: 900, height: 900 });
+    await page.goto('/settings');
+    const all = page.getByRole('heading', { level: 1, name: 'Settings', exact: true });
+    const [of, title] = [await box(all.locator('.sign')), await box(all)];
+    expect([of.width, of.height, of.x]).toEqual([32, 32, title.x]);
     await page.goto(REPO + '/settings');
+    const small = await box(page.locator('.crumbs > .sign:first-child'));
+    expect([small.width, small.height]).toEqual([24, 24]);
+    // with it, it stands over that
+    await page.setViewportSize({ width: 1440, height: 900 });
     const sign = places(page).locator('.ttl .sign');
     const { width, height } = await box(sign);
     expect([width, height]).toEqual([32, 32]);

@@ -56,3 +56,6 @@ export const settingsLink = (level: Level, name: string, section?: string, setti
     : level === 'org'
       ? { ...orgSettingsLink(name, section, setting), search: ({ forge }: OrgSearch) => ({ forge }) }
       : ownSettingsLink(level, section, setting);
+
+/** Whether a place is open beside the list of them (components/places): then "Settings" leads nowhere else. */
+export const beside = { open: false };

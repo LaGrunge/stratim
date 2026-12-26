@@ -50,6 +50,9 @@ export interface Shown extends Section {
   has?: boolean;
 }
 
+/** The class of what a section tells of itself. */
+export const ownClass = ({ bad, warn, plain }: Mark) => 'own' + (bad ? ' bad' : warn ? ' warn' : plain ? ' n' : '');
+
 /** name: of the repository or of the organization. Those of the server are for its admins to ask for. */
 export function useSections(level: Level, name: string): Shown[] {
   const ofSets = level === 'repo' || level === 'org';

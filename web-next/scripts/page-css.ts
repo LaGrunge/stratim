@@ -21,6 +21,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { transform } from 'lightningcss';
 import type { Plugin } from 'vite';
+import { BESIDE, EDGE, LIST, RAIL, ROOMY, WIDER } from '../src/lib/roomSizes.ts';
 
 /** The root class of each screen, by its folder in src/components. It names nothing else. */
 export const SCREENS: Record<string, string> = {
@@ -60,9 +61,26 @@ const ALWAYS = ['shell/Shell.css', 'shell/ShellPhone.css'];
 /**
  * The widths where the pages change (lib/layout.ts): a phone under 700px, the
  * full pages from 1180px. Between them the rows of the lists have two lines
- * under 1000px, and the smallest phones have less under 380px and 360px.
+ * under 1000px, and the smallest phones have less under 380px and 360px. The
+ * settings have the list of places beside them from 960px.
  */
-const WIDTHS = ['360', '380', '700', '1000', '1180'];
+const WIDTHS = ['360', '380', '700', String(BESIDE), '1000', '1180'];
+
+const columns = (px: number) => `grid-template-columns: ${px}px minmax(0, 1fr);`;
+/** What src/lib/roomSizes.ts counts with, as the stylesheets have it. */
+const ROOM: Record<string, string[]> = {
+  'shell/Shell.css': [columns(RAIL.wide), columns(RAIL.narrow)],
+  'places/Places.css': [
+    `@media (width >= ${BESIDE}px)`,
+    `@media (width >= ${WIDER}px)`,
+    columns(LIST.slim),
+    columns(LIST.wide),
+    `--side: ${EDGE.slim}px;`,
+    `--side: ${EDGE.wide}px;`,
+  ],
+  'settings/Settings.css': [`@container (width < ${ROOMY}px)`],
+  'crons/CronsPage.css': [`@container (width < ${ROOMY}px)`],
+};
 
 const RANGE = /\((?:(\d+)px <= )?width (?:<|>=) (\d+)px\)/g;
 const known = (range: string, from: string | undefined, to: string) =>
@@ -77,7 +95,9 @@ export function cssFaults(file: string, css: string): string[] {
   const own = always ? /./ : root ? { test: (c: string) => c === root } : PARTS[file];
   if (!own) return [`${file}: name its screen or its part in scripts/page-css.ts`];
   const others = Object.values(SCREENS).filter((c) => c !== root);
-  const faults: string[] = [];
+  const faults = (ROOM[file] ?? [])
+    .filter((has) => !css.includes(has))
+    .map((has) => `${file}: has no "${has}", which src/lib/roomSizes.ts counts with`);
   for (const { head, line } of rules(css)) {
     const at = `${file}:${line}: ${head}`;
     if (head.startsWith('@')) {

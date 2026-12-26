@@ -53,6 +53,8 @@ test('each place is a link, and the open one has its sections under it', async (
   await expect(sections(page)).toHaveCount(1);
   await expect(sections(page).getByRole('link')).toHaveCount(8);
   await expect(places(page).locator('[aria-expanded]')).toHaveText(['mariadb-columnstore-engine']);
+  // the address names no section, and is the one of the place too: the section alone is the current page
+  await expect(places(page).locator('[aria-current]')).toHaveText([/^Pull requests/]);
   await sections(page).getByRole('link', { name: 'Builds' }).click();
   await expect(page).toHaveURL(AT + '/builds');
   await expect(places(page).locator('[aria-current]')).toHaveText('Builds');
@@ -90,6 +92,105 @@ test('the first visit opens the repository of the newest pipeline', async ({ pag
   await page.goto('/settings');
   await expect(page).toHaveURL(AT);
   await expect(h1(page)).toHaveText('mariadb-columnstore-engine');
+});
+
+test('what is kept leads nowhere any more: an organization that is gone, the server to who is no admin', async ({
+  page,
+}) => {
+  await page.goto('/settings/you');
+  await whole(page);
+  const keep = (at: object) => page.evaluate((k) => localStorage.setItem('stratim.settings', k), JSON.stringify(at));
+  await keep({ level: 'org', name: 'gone' });
+  await page.goto('/settings');
+  await expect(page).toHaveURL(AT);
+  await fixture(page, 'settings?mode=reader');
+  await keep({ level: 'server', name: '', section: 'users' });
+  await page.goto('/settings');
+  await expect(page).toHaveURL(AT);
+  await expect(h1(page)).toHaveText('mariadb-columnstore-engine');
+});
+
+test('a section that was kept and is refused now tells so, in its place', async ({ page }) => {
+  await page.goto(AT + '/secrets');
+  await expect(page.locator('.stg .sum')).toContainText('set here');
+  await fixture(page, 'settings?mode=reader');
+  await page.goto('/settings');
+  await expect(page).toHaveURL(AT + '/secrets');
+  await whole(page);
+  await expect(h1(page)).toHaveText('mariadb-columnstore-engine');
+  await expect(sections(page).getByRole('link', { name: /^Secrets/ })).toHaveCount(0);
+  await expect(page.locator('.stg [aria-busy=true]')).toHaveCount(0);
+  await expect(page.locator('.stg')).toContainText('Only who may push to the repository sees its secrets.');
+});
+
+test('a browser that keeps nothing opens the place of this tab, else the first', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const does of ['getItem', 'setItem', 'removeItem'] as const)
+      Storage.prototype[does] = () => {
+        throw new DOMException('denied', 'SecurityError');
+      };
+  });
+  await page.goto('/settings');
+  await expect(page).toHaveURL(AT);
+  await place(page, 'mariadb-corporation').first().click();
+  await expect(h1(page)).toHaveText('mariadb-corporation');
+  await expect(page.locator('.stg .sum')).toContainText('set here');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Stats' }).click();
+  await rail(page).click();
+  await expect(page).toHaveURL(ORG);
+});
+
+test('the crons of a repository that is gone do not keep Settings from opening another', async ({ page }) => {
+  await page.goto('/settings/you');
+  await whole(page);
+  await page.evaluate(() =>
+    localStorage.setItem('stratim.settings', '{"level":"repo","name":"acme/gone","section":"crons"}'),
+  );
+  // the heads answer first, and tell it
+  let go = () => {};
+  const held = new Promise<void>((ok) => (go = ok));
+  await page.route(/\/api\/v2\/repos\?repo=/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await page.goto('/settings');
+  await expect(page).toHaveURL(AT);
+  await expect(h1(page)).toHaveText('mariadb-columnstore-engine');
+  go();
+  await page.goto('/r/acme/gone/settings/crons');
+  const lost = page.locator('.lost');
+  await expect(lost).toContainText(
+    'There is no such repository, or you may not see it. Pick another place in the list.',
+  );
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect(lost).toContainText('or you may not see it.');
+  await expect(lost).not.toContainText('Pick another');
+});
+
+test('Settings leads nowhere else while a place is open: nothing typed is lost, Back leads out', async ({ page }) => {
+  await page.goto('/pulls');
+  await rail(page).click();
+  await expect(page).toHaveURL(AT);
+  await sections(page).getByRole('link', { name: 'Builds' }).click();
+  const field = page.getByRole('textbox', { name: 'Timeout', exact: true });
+  await field.fill('90');
+  const entries = () => page.evaluate(() => history.length);
+  const was = await entries();
+  await rail(page).click();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Jump to' }).fill('Settings');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Leave without saving?' })).toHaveCount(0);
+  await expect(page).toHaveURL(AT + '/builds');
+  await expect(field).toHaveValue('90');
+  expect(await entries()).toBe(was);
+  await field.fill('60');
+  // from what is not there it leads to a place
+  await page.goto('/r/acme/gone/settings');
+  await expect(page.getByText('Not found')).toBeVisible();
+  await rail(page).click();
+  await expect(page).toHaveURL(AT + '/builds');
 });
 
 for (const kept of ['{', '{"level":"moon","name":""}', '{"level":"repo","name":"acme/gone","section":"builds"}'])
@@ -139,6 +240,79 @@ test('a closed place tells what is broken there, and is as high as before', asyn
   await expect(sections(page).getByRole('link', { name: 'Crons' })).toContainText('3 broken');
   await expect(engine(page).locator('.g')).toHaveCount(0);
 });
+
+test('what a closed place tells is read again once something is done with a cron', async ({ page }) => {
+  await fixture(page, 'crons?mode=many');
+  let red = 2;
+  await page.route('**/api/v2/repos/state*', async (r) => {
+    const response = await r.fetch();
+    const json = (await response.json()) as { items: { crons_red: number; crons_missed: number }[] };
+    Object.assign(json.items[0]!, { crons_red: red, crons_missed: 0 });
+    await r.fulfill({ response, json });
+  });
+  await page.goto(AT + '/crons');
+  await whole(page);
+  await place(page, 'Your settings').click();
+  await expect(engine(page)).toHaveAttribute('title', '2 crons red');
+  await engine(page).click();
+  await sections(page).getByRole('link', { name: 'Crons' }).click();
+  red = 1;
+  const read = page.waitForResponse('**/api/v2/repos/state*');
+  await page
+    .getByRole('button', { name: /^More for/ })
+    .first()
+    .click();
+  await page.getByRole('menuitem', { name: /^Turn (on|off)$/ }).click();
+  await read;
+  await place(page, 'Your settings').click();
+  await expect(engine(page)).toHaveAttribute('title', '1 cron red');
+});
+
+test('old marks are read again as another place opens, and not when the window has the focus', async ({ page }) => {
+  await page.clock.install();
+  const read: string[] = [];
+  page.on('request', (r) => void read.push(new URL(r.url()).pathname));
+  const of = (what: string) => read.filter((r) => r.endsWith(what)).length;
+  await page.goto(ORG);
+  await whole(page);
+  await page.clock.runFor(2000);
+  const marks = ['/repos/state', '/bot-tokens', '/queue'];
+  for (const m of marks) await expect.poll(() => of(m), m).toBe(1);
+  // back in the tab
+  await page.clock.runFor(120_000);
+  const focus = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await focus();
+  await page.clock.runFor(1000);
+  await page.waitForTimeout(500);
+  for (const m of marks) expect(of(m), m).toBe(1);
+  await engine(page).click();
+  await expect(h1(page)).toHaveText('mariadb-columnstore-engine');
+  await page.clock.runFor(1000);
+  for (const m of marks) await expect.poll(() => of(m), m).toBe(2);
+  // it is new now
+  await place(page, 'mariadb-corporation').first().click();
+  await expect(h1(page)).toHaveText('mariadb-corporation');
+  await page.clock.runFor(1000);
+  await page.waitForTimeout(500);
+  for (const m of marks) expect(of(m), m).toBe(2);
+});
+
+for (const status of [403, 503])
+  test(`the list is whole when what the closed places tell answers ${status}`, async ({ page }) => {
+    for (const late of ['**/api/v2/repos/state*', '**/api/v2/bot-tokens*', '**/api/v2/queue', '**/api/v2/agents*'])
+      await page.route(late, (r) => r.fulfill({ status, json: { error: { code: 'x', message: 'no' } } }));
+    let errors = 0;
+    page.on('response', (r) => void (r.status() === status && errors++));
+    await page.goto(AT);
+    await whole(page);
+    await expect.poll(() => errors).toBeGreaterThanOrEqual(3);
+    await expect(places(page).getByRole('alert')).toHaveCount(0);
+    await expect(places(page)).not.toContainText('could not be read');
+    await expect(places(page).locator('.row > i, .row > .g')).toHaveCount(0);
+    // none of them is asked for again by itself
+    await page.waitForTimeout(1500);
+    expect(errors).toBeLessThanOrEqual(4);
+  });
 
 test('to who may only read, there is no server and no section that is refused', async ({ page }) => {
   await fixture(page, 'settings?mode=reader');
@@ -223,6 +397,101 @@ test('organizations that cannot be read leave the repositories, and are asked fo
   await places(page).getByRole('button', { name: 'Try again' }).click();
   await expect(places(page).locator('.org')).toHaveCount(2);
   await expect(places(page)).not.toContainText('could not be read');
+});
+
+test('an organization whose name the forge writes otherwise opens by its own', async ({ page }) => {
+  await page.route(REPOS, async (r) => {
+    const response = await r.fetch();
+    const json = (await response.json()) as { items: { full_name: string }[] };
+    for (const i of json.items) i.full_name = i.full_name.replace('mariadb-corporation', 'MariaDB-Corporation');
+    await r.fulfill({ response, json });
+  });
+  await page.goto('/settings/you');
+  await whole(page);
+  await expect(places(page).locator('.org')).toHaveText(['mariadb-corporation', 'LaGrunge']);
+  await place(page, 'mariadb-corporation').first().click();
+  await expect(page).toHaveURL(ORG);
+  await expect(page.locator('.stg .sum')).toContainText('set here');
+});
+
+const LONG = 'the-repository-of-the-connectors-' + 'x'.repeat(60);
+for (const [width, active] of [
+  [960, true],
+  [960, false],
+  [1440, false],
+] as const)
+  test(`a very long name stays in the list, ${active ? 'alone' : 'with what it tells'}: ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.route(REPOS, async (r) => {
+      const response = await r.fetch();
+      const json = (await response.json()) as { items: object[] };
+      Object.assign(json.items[1]!, { full_name: 'LaGrunge/' + LONG, name: LONG, active });
+      await r.fulfill({ response, json });
+    });
+    await page.goto('/settings/you');
+    await whole(page);
+    const row = place(page, LONG);
+    await expect(row.locator('i')).toHaveCount(active ? 0 : 1);
+    const over = await places(page).evaluate((l) => {
+      const edge = l.getBoundingClientRect().right;
+      return [
+        l.scrollWidth - l.clientWidth,
+        [...l.querySelectorAll('a, b, i')].filter((e) => e.getBoundingClientRect().right > edge).length,
+      ];
+    });
+    expect(over).toEqual([0, 0]);
+    // the name can be read: it is not pressed into a column of letters
+    expect((await row.locator('b').boundingBox())!.width).toBeGreaterThan(100);
+  });
+
+test('one repository, and no secrets', async ({ page }) => {
+  await page.route(REPOS, async (r) => {
+    const response = await r.fetch();
+    const json = (await response.json()) as { items: unknown[] };
+    await r.fulfill({ response, json: { ...json, items: json.items.slice(0, 1) } });
+  });
+  await page.route(/\/repos\/\d+\/secrets|\/secrets\?/, (r) => r.fulfill({ json: { items: [] } }));
+  await page.goto(AT + '/secrets');
+  await whole(page);
+  await expect(places(page).locator('li li > .row')).toHaveCount(1);
+  await expect(places(page).getByRole('link', { name: 'Turn on another repository…' })).toBeVisible();
+  const link = sections(page).getByRole('link', { name: 'Secrets' });
+  await expect(link).toBeVisible();
+  await expect(page.locator('.stg [aria-busy=true]')).toHaveCount(0);
+  await expect(link).toHaveText('Secrets');
+});
+
+test('text twice as large has its room in the list', async ({ page }) => {
+  await fixture(page, 'crons?mode=many');
+  await page.goto(AT);
+  await whole(page);
+  await expect(sections(page).getByRole('link', { name: 'Crons' })).toContainText('broken');
+  // as a browser does that enlarges the text alone
+  const cut = await places(page).evaluate((l) => {
+    const all = [...l.querySelectorAll<HTMLElement>('*')].map((e) => [e, getComputedStyle(e)] as const);
+    const sizes = all.map(([e, s]) => [e, parseFloat(s.fontSize) * 2, parseFloat(s.lineHeight) * 2] as const);
+    for (const [e, size, line] of sizes) {
+      e.style.fontSize = size + 'px';
+      if (line) e.style.lineHeight = line + 'px';
+    }
+    const rows = [...l.querySelectorAll<HTMLElement>('a, .ttl, .again .btn')];
+    return rows.filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent);
+  });
+  expect(cut).toEqual([]);
+});
+
+test('the list stands beside the page from 960 px on, and not at 959', async ({ page }) => {
+  await page.setViewportSize({ width: 959, height: 900 });
+  await page.goto('/settings');
+  await expect(page.getByRole('region', { name: 'Repositories' })).toBeVisible();
+  await expect(places(page)).toHaveCount(0);
+  await page.goto(AT);
+  await expect(page.getByRole('navigation', { name: 'Sections' })).toBeVisible();
+  await expect(places(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(959);
+  await page.setViewportSize({ width: 960, height: 900 });
+  await whole(page);
+  await expect(page.getByRole('navigation', { name: 'Sections' })).toHaveCount(0);
 });
 
 test('the list keeps its scroll as places are opened, and shows the one of an address', async ({ page }) => {
@@ -332,8 +601,12 @@ test('a row has its buttons, or a menu, by the room of the page and not of the w
   const more = page.locator('.stg').getByRole('button', { name: /^More for/ });
   for (const [width, rail, buttons] of [
     [1440, 'wide', true],
+    [1418, 'wide', true],
+    [1417, 'wide', false],
     [1300, 'wide', false],
     [1300, 'narrow', true],
+    [1198, 'narrow', true],
+    [1197, 'narrow', false],
     [1190, 'narrow', false],
     [1024, 'narrow', false],
   ] as const) {
@@ -349,13 +622,16 @@ test('a row has its buttons, or a menu, by the room of the page and not of the w
 test('its words can be read in each theme', async ({ page }) => {
   await fixture(page, 'crons?mode=many');
   await fixture(page, 'settings?mode=admin&repo=not_required');
+  await fixture(page, 'queue?paused=1');
   for (const theme of ['graphite', 'espresso', 'porcelain', 'linen']) {
     await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
     await page.goto(AT);
     await whole(page);
     await expect(place(page, 'Your settings')).toContainText('ends soon');
+    await expect(place(page, 'Server')).toContainText('paused');
     for (const of of [
       '.row b',
+      '.row .warn',
       '.row .bad',
       '.lab',
       '.secs .on',

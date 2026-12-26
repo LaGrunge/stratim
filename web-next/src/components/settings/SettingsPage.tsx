@@ -111,7 +111,7 @@ function All() {
           <List title="You">
             <Link {...ownSettingsLink('you')}>
               Tokens, secrets, registries and more
-              {ending?.bad && (
+              {ending?.warn && (
                 <span>{ending.text.replace(' ', ending.text.startsWith('1 ') ? ' token ' : ' tokens ')}</span>
               )}
             </Link>

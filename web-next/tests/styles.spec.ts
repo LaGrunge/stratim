@@ -163,48 +163,54 @@ function differences(way: Styles, address: Styles): string[] {
   return out;
 }
 
-const direct = new Map<string, Styles>();
-/** The stylesheets of the screens that were left: the tabs of a step share theirs, and one of them does. */
-const left = new Set<string>();
+// at 900 px the settings are without the list of places, and the styles of narrow windows are there
+for (const size of [
+  { width: 1920, height: 1080 },
+  { width: 900, height: 900 },
+])
+  test.describe(`a screen looks as when opened by its address: ${size.width}`, () => {
+    test.use({ viewport: size });
+    const direct = new Map<string, Styles>();
+    /** The stylesheets of the screens that were left: the tabs of a step share theirs, and one of them does. */
+    const left = new Set<string>();
 
-test.describe('a screen looks as when opened by its address', () => {
-  test.beforeAll(async ({ browser }) => {
-    const page = await browser.newPage();
-    await page.request.post('/__fixture/reset');
-    await still(page);
-    for (const s of SCREENS) {
-      await open(page, s, false);
-      direct.set(s.name, await styles(page, false));
-      expect((await styles(page, true))[0]!.css).toContain('display: ');
-    }
-    await page.close();
-  });
-
-  for (const from of SCREENS)
-    test('after ' + from.name, async ({ page, browser }) => {
+    test.beforeAll(async ({ browser }) => {
+      const page = await browser.newPage({ viewport: size });
+      await page.request.post('/__fixture/reset');
       await still(page);
-      await open(page, from, false);
-      const sheets = await page.evaluate(() => [...document.styleSheets].map((x) => x.href).join());
-      test.skip(left.has(sheets), 'its stylesheets are those of a screen before');
-      left.add(sheets);
-      // each way in the window of one of a few, side by side: they mostly wait for a page to stand still
-      const ways = SCREENS.filter((s) => s !== from);
-      const walk = async (page: Page) => {
-        for (let to = ways.shift(); to; to = ways.shift()) {
-          await open(page, from, false);
-          await open(page, to, true);
-          const way = await styles(page, false);
-          if (JSON.stringify(way) === JSON.stringify(direct.get(to.name))) continue;
-          // both once more, in full, to say what differs
-          const inFull = await styles(page, true);
-          await open(page, to, false);
-          const differs = differences(inFull, await styles(page, true));
-          expect.soft(differs.slice(0, 12), `${from.name} → ${to.name}, ${differs.length} in all`).toEqual([]);
-        }
-      };
-      const others = await Promise.all([1, 2, 3].map(() => browser.newPage()));
-      await Promise.all(others.map(still));
-      await Promise.all([page, ...others].map(walk));
-      await Promise.all(others.map((p) => p.close()));
+      for (const s of SCREENS) {
+        await open(page, s, false);
+        direct.set(s.name, await styles(page, false));
+        expect((await styles(page, true))[0]!.css).toContain('display: ');
+      }
+      await page.close();
     });
-});
+
+    for (const from of SCREENS)
+      test('after ' + from.name, async ({ page, browser }) => {
+        await still(page);
+        await open(page, from, false);
+        const sheets = await page.evaluate(() => [...document.styleSheets].map((x) => x.href).join());
+        test.skip(left.has(sheets), 'its stylesheets are those of a screen before');
+        left.add(sheets);
+        // each way in the window of one of a few, side by side: they mostly wait for a page to stand still
+        const ways = SCREENS.filter((s) => s !== from);
+        const walk = async (page: Page) => {
+          for (let to = ways.shift(); to; to = ways.shift()) {
+            await open(page, from, false);
+            await open(page, to, true);
+            const way = await styles(page, false);
+            if (JSON.stringify(way) === JSON.stringify(direct.get(to.name))) continue;
+            // both once more, in full, to say what differs
+            const inFull = await styles(page, true);
+            await open(page, to, false);
+            const differs = differences(inFull, await styles(page, true));
+            expect.soft(differs.slice(0, 12), `${from.name} → ${to.name}, ${differs.length} in all`).toEqual([]);
+          }
+        };
+        const others = await Promise.all([1, 2, 3].map(() => browser.newPage({ viewport: size })));
+        await Promise.all(others.map(still));
+        await Promise.all([page, ...others].map(walk));
+        await Promise.all(others.map((p) => p.close()));
+      });
+  });

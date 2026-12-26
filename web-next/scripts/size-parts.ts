@@ -32,45 +32,57 @@ export interface Budget {
    * that one has loaded is not counted again
    */
   within?: string;
+  /** of a route within another: of all that its address loads besides every page, as that is what the reader waits for */
+  whole?: { js: number; css: number };
 }
 
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
-  [ENTRY]: { name: 'every page', js: 126.9, css: 5.95 },
+  [ENTRY]: { name: 'every page', js: 127.15, css: 5.95 },
   routes: { name: 'Actions', js: 18.4, css: 1.9 },
   pulls: { name: 'Pull requests', js: 29.45, css: 3.4 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 12.7, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
   pipelines: { name: 'Pipelines', js: 24, css: 2.2 },
-  'r._owner._repo.p._number': { name: 'a pipeline', js: 66, css: 7.7 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 66.1, css: 7.7 },
   _settings: { name: 'the list of places in the settings', js: 16.6, css: 1.2 },
   '_settings.r._owner._repo.settings.crons': {
     name: 'the crons of a repository',
     js: 17.7,
     css: 3.95,
     within: '_settings',
+    whole: { js: 34.1, css: 5.15 },
   },
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 33.4, css: 3.12 },
   'r._owner._repo.settings.crons_._cron': { name: 'the form of a cron', js: 33.4, css: 3.12 },
-  '_settings.settings': { name: 'the page of all settings', js: 2.05, css: 1.9, within: '_settings' },
+  '_settings.settings': {
+    name: 'the page of all settings',
+    js: 2.05,
+    css: 1.9,
+    within: '_settings',
+    whole: { js: 18.6, css: 3.05 },
+  },
   'settings_.turn-on': { name: 'the page that turns on a repository', js: 9.6, css: 4.45 },
   '_settings.settings_._level._-_section_': {
     name: 'the settings of the user and of the server',
     js: 13.4,
     css: 2.15,
     within: '_settings',
+    whole: { js: 29.8, css: 3.3 },
   },
   '_settings.r._owner._repo.settings._-_section_': {
     name: 'the settings of a repository',
     js: 13.4,
     css: 2.15,
     within: '_settings',
+    whole: { js: 29.8, css: 3.3 },
   },
   '_settings.o._org.settings._-_section_': {
     name: 'the settings of an organization',
     js: 13.4,
     css: 2.15,
     within: '_settings',
+    whole: { js: 29.8, css: 3.3 },
   },
   login: { name: 'the page of the login', js: 3.75, css: 0.6 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
@@ -207,6 +219,8 @@ export interface Part {
   budget: Budget;
   js: string[];
   css: string[];
+  /** of a route within another: with those around it */
+  whole?: { js: string[]; css: string[] };
 }
 
 /** flakes-TNtkPTmK.js → flakes */
@@ -285,12 +299,12 @@ export function partsOf(
       throw new Error(
         `${file} has ${css.length ? 'CSS but no budget' : 'a budget but no CSS'}: see BUDGETS of scripts/size-parts.ts`,
       );
-    return {
-      chunk: chunkOf(file),
-      budget,
-      js: [...(file === entry ? shared : load(file, new Set([...shared, ...had])))],
-      css,
-    };
+    if (nested !== !!budget.whole)
+      throw new Error(`${file}: a route within another, and no other part, has the budget "whole" in BUDGETS`);
+    const js = [...(file === entry ? shared : load(file, new Set([...shared, ...had])))];
+    const around = outers.flatMap((o) => cssWith(o, code)).filter((f) => !first.includes(f));
+    const whole = nested ? { js: [...had, ...js], css: [...new Set([...around, ...css])] } : undefined;
+    return { chunk: chunkOf(file), budget, js, css, whole };
   });
   const counted = new Set(parts.flatMap((p) => [...p.js, ...p.css]));
   const missed = [...files, ...sheets].filter((f) => !counted.has(f));

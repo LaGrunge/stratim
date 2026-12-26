@@ -19,7 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { HttpError, keys, q } from '../../lib/api/client';
-import { cronsKey, cronsQuery } from '../../lib/api/crons';
+import { cronsKey, cronsQuery, rereadCrons } from '../../lib/api/crons';
 import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
 import { useLayout, useStyled } from '../../lib/layout';
 import { newCronLink, runLink } from '../../lib/links';
@@ -31,9 +31,8 @@ import { mark, markPainted } from '../../lib/perf';
 import { reasonOf } from '../../lib/reason';
 import { useKeep } from '../../lib/routeData';
 import { Find, useUrlText } from '../filters/Find';
-import { NotFound } from '../notfound/NotFound';
 import { Segments } from '../Segments';
-import { RepoFrame, SectionHead } from '../settings/Frame';
+import { Gone, RepoFrame, SectionHead } from '../settings/Frame';
 import { Unread } from '../Unread';
 import { CronItem, Place } from './CronItem';
 import narrow from './CronsPhone.css?url';
@@ -200,10 +199,7 @@ export function CronsPage() {
         setSaid(what);
         setLost(false);
       }
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.allHeads }),
-        repoId !== undefined && qc.invalidateQueries({ queryKey: cronsKey(repoId) }),
-      ]);
+      await rereadCrons(qc, repoId);
     },
     [qc, repoId],
   );
@@ -251,7 +247,7 @@ export function CronsPage() {
   );
 
   // one that is not there, and one the reader may not see, are told alike
-  if (headsQ.error instanceof HttpError && headsQ.error.status === 404) return <NotFound />;
+  if (headsQ.error instanceof HttpError && headsQ.error.status === 404) return <Gone level="repo" name={repo} />;
   return (
     <RepoFrame repo={repo} section={CRONS.key}>
       <div className="crons" onFocus={(e) => (focused.current = e.target)}>

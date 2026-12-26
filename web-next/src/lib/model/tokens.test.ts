@@ -105,6 +105,6 @@ it('the section tells how many work, or how many end soon', () => {
   expect(tokensMark(undefined, NOW)).toBeUndefined();
   expect(tokensMark([token({ status: 'revoked' })], NOW)).toBeUndefined();
   expect(tokensMark([token(), token()], NOW)).toEqual({ text: '2', plain: true });
-  expect(tokensMark([token(), soon], NOW)).toEqual({ text: '1 ends soon', bad: true });
-  expect(tokensMark([soon, soon], NOW)).toEqual({ text: '2 end soon', bad: true });
+  expect(tokensMark([token(), soon], NOW)).toEqual({ text: '1 ends soon', warn: true });
+  expect(tokensMark([soon, soon], NOW)).toEqual({ text: '2 end soon', warn: true });
 });

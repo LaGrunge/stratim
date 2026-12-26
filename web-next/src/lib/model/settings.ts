@@ -110,6 +110,8 @@ export const reviewOf = (s: LevelSettings) => s.settings[REVIEW_KEY] as SettingV
 export interface Mark {
   text: string;
   bad?: boolean;
+  /** nothing is broken yet */
+  warn?: boolean;
   /** how many there are: nothing to look at */
   plain?: boolean;
 }

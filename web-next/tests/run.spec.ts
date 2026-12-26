@@ -1129,7 +1129,7 @@ test('a branch that moves on is read anew each minute', async ({ page }) => {
 
 test('a repository that is not there is told apart from one not read', async ({ page }) => {
   let status = 404;
-  await page.route(/\/api\/v2\/repos\/state/, (r) =>
+  await page.route(/\/api\/v2\/repos\?repo=/, (r) =>
     r.fulfill({ status, json: { error: { code: 'x', message: 'the disk is full' } } }),
   );
   await page.goto('/r/nobody/nothing/run');

@@ -78,19 +78,19 @@ const ownerOf = (full: string) => repoParams(full).owner;
  */
 export function groupsOf(repos: readonly ListedRepo[], orgs: readonly Org[] = [], open?: SettingsPlace): Group[] {
   const by = new Map<string, Group>();
-  const group = (name: string, of?: ListedRepo) => {
+  const group = (owner: string, of?: ListedRepo) => {
+    const org = orgs.find((o) => o.id === of?.org_id) ?? orgs.find((o) => o.name === owner);
+    // its own name is the one its address has: that of a repository may be written otherwise
+    const name = org?.name ?? owner;
     let g = by.get(name);
-    if (!g) {
-      const mine = orgs.some((o) => o.id === of?.org_id || o.name === name);
-      by.set(name, (g = { name, mine, repos: [] }));
-    }
+    if (!g) by.set(name, (g = { name, mine: !!org, repos: [] }));
     return g;
   };
   for (const r of repos) group(ownerOf(r.full_name), r).repos.push(r);
   for (const o of orgs) if (!repos.some((r) => r.org_id === o.id)) group(o.name);
   if (open?.level === 'repo' && !repos.some((r) => r.full_name === open.name)) {
     const name = ownerOf(open.name);
-    const there = by.get(name);
+    const there = by.get(name) ?? [...by.values()].find((g) => g.repos.some((r) => ownerOf(r.full_name) === name));
     if (there) there.repos.unshift({ full_name: open.name });
     else return [{ name, mine: false, repos: [{ full_name: open.name }] }, ...by.values()];
   }

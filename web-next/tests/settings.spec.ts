@@ -881,15 +881,17 @@ test('what is done with a tracker goes under its address by the room of the page
   await expect.poll(under).toBe(true);
 });
 
-test('the words can be read in each theme', async ({ page }) => {
-  await fixture(page, 'repo=not_required&trackers=mixed');
-  for (const theme of ['graphite', 'espresso', 'porcelain', 'linen']) {
-    await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
-    await page.goto(AT);
-    await expect(rule(page)).toBeVisible();
-    for (const of of ['.on', '.own'])
-      expect(await contrast(sections(page).locator(of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
-    for (const of of ['.hh p', '.one p', '.foot .here', '.foot .btn', '.no .px', '.ad b', '.was', '.src .here'])
-      expect(await contrast(page.locator('.stg ' + of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
-  }
-});
+for (const width of [900, 1440])
+  test(`the words can be read in each theme: ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await fixture(page, 'repo=not_required&trackers=mixed');
+    for (const theme of ['graphite', 'espresso', 'porcelain', 'linen']) {
+      await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
+      await page.goto(AT);
+      await expect(rule(page)).toBeVisible();
+      for (const of of ['.on', '.own'])
+        expect(await contrast(sections(page).locator(of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
+      for (const of of ['.hh p', '.one p', '.foot .here', '.foot .btn', '.no .px', '.ad b', '.was', '.src .here'])
+        expect(await contrast(page.locator('.stg ' + of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });

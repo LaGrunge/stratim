@@ -17,19 +17,14 @@
 // under it; the others tell what is broken there.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link, useLinkProps, useRouterState } from '@tanstack/react-router';
 import { MOST_REPOS, q } from '../../lib/api/client';
-import { agentsQ } from '../../lib/api/held';
-import { queueQ } from '../../lib/api/queueRead';
 import { settingsQ } from '../../lib/api/settings';
-import { tokensQ } from '../../lib/api/tokenList';
 import type { OrgList } from '../../lib/api/types';
 import { forgeName } from '../../lib/forge';
 import { useAfterPaint } from '../../lib/hooks';
-import { agentsMark } from '../../lib/model/agentsMark';
 import { repoName } from '../../lib/model/kind';
-import { queueMark } from '../../lib/model/queueMark';
-import { cronsNote, SECTIONS } from '../../lib/model/settings';
+import { SECTIONS, type Mark } from '../../lib/model/settings';
 import {
   firstSection,
   groupsOf,
@@ -39,25 +34,24 @@ import {
   type OpenPlace,
   type SettingsPlace,
 } from '../../lib/model/settingsPlaces';
-import { tokensMark } from '../../lib/model/tokensMark';
 import { reasonOf } from '../../lib/reason';
 import { useKeep } from '../../lib/routeData';
 import { sayAt, useSaid } from '../../lib/said';
-import { keepPlace, placeLink } from '../../lib/settingsPlace';
+import { beside } from '../../lib/settingsLinks';
+import { isGone, keepPlace, placeLink } from '../../lib/settingsPlace';
 import { loadSnapshot, saveSnapshot, snapName } from '../../lib/snapshot';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
 import { OrgForge, useLevel } from '../settings/level';
 import { ReadAgain } from '../settings/ReadAgain';
-import { useSections } from '../settings/useSections';
+import { ownClass, useSections } from '../settings/useSections';
 import { Sign } from '../Sign';
+import { usePlaceMarks } from './usePlaceMarks';
 
 const YOU: SettingsPlace = { level: 'you', name: '' };
 const SERVER: SettingsPlace = { level: 'server', name: '' };
 /** Rows in the place of the list till it is read, as long as a name: an organization and its repositories, twice. */
 const BARS = [150, 190, 110, 90, 130, 80];
-/** What tells of the closed places is read again as another one is opened, not sooner than this. */
-const OLD_MS = 60_000;
 /** The snapshot of whether the user administers the server. */
 const ADMIN = 'admin';
 
@@ -100,14 +94,13 @@ function List({ open }: { open?: OpenPlace }) {
   useEffect(() => {
     if (isShown) keepPlace(open!);
   }, [isShown, open]);
+  useEffect(() => {
+    beside.open = !!opened;
+    return () => void (beside.open = false);
+  }, [!opened]);
 
   // last of all: the page is there by then
-  const later = { enabled: useAfterPaint() && (isShown || !!of.error), staleTime: OLD_MS };
-  const states = useQuery({ ...q.repoStates([]), ...later }).data?.items;
-  const tokens = tokensMark(useQuery({ ...tokensQ(), ...later }).data, Date.now());
-  const ofServer = { ...later, enabled: later.enabled && !!admin };
-  const queue = queueMark(useQuery({ ...queueQ(), ...ofServer }).data);
-  const agents = agentsMark(useQuery({ ...agentsQ({ level: 'server', id: 0 }), ...ofServer }).data?.items);
+  const marks = usePlaceMarks(open, useAfterPaint() && (isShown || !!of.error), !!admin);
 
   const repos = reposQ.data?.items;
   const orgs = orgsQ.data?.items;
@@ -124,6 +117,15 @@ function List({ open }: { open?: OpenPlace }) {
 
   const nav = useRef<HTMLElement>(null);
   const said = useSaid('/settings');
+  /** with the page that was led to with it: it is told as long as that is open */
+  const told = useRef<{ said: string; at?: string }>(undefined);
+  useEffect(() => {
+    // on the way from what is gone there is none yet
+    const at = open && !isGone(open.name) ? JSON.stringify(open) : undefined;
+    const was = told.current;
+    if (said && was?.said === said && was.at && was.at !== at) sayAt('/settings', '');
+    else told.current = { said, at };
+  }, [said, open]);
   /** the place whose link was pressed: it is in view */
   const pressed = useRef<SettingsPlace>(undefined);
   useEffect(() => {
@@ -148,7 +150,6 @@ function List({ open }: { open?: OpenPlace }) {
       <Icon name={icon} size={14} />
     </span>
   );
-  const bad = [queue, agents].find((m) => m?.bad);
   return (
     <nav className="plc" aria-label="Places of settings" ref={nav}>
       <p className="ttl">
@@ -162,10 +163,10 @@ function List({ open }: { open?: OpenPlace }) {
         <li>
           {place(YOU, 'Your settings', {
             sign: <Avatar login={user?.login ?? '?'} me={user?.login ?? '?'} src={user?.avatar_url} size={24} />,
-            mark: tokens?.bad && tokens.text,
+            mark: marks.you,
           })}
         </li>
-        {admin && <li>{place(SERVER, 'Server', { sign: tile('grid'), mark: bad?.text })}</li>}
+        {admin && <li>{place(SERVER, 'Server', { sign: tile('grid'), mark: marks.server })}</li>}
       </ul>
       <p className="lab" id="places-r">
         Repositories
@@ -189,13 +190,16 @@ function List({ open }: { open?: OpenPlace }) {
                   <ul>
                     {repos.map((r) => {
                       const full = r.full_name;
-                      const note = cronsNote(states?.find((s) => s.repo === full));
                       return (
                         <li key={full}>
                           {place(
                             { level: 'repo', name: full },
                             repoName(full),
-                            { section: firstSection(r), mark: r.active === false && 'turned off', broken: note },
+                            {
+                              section: firstSection(r),
+                              mark: r.active === false ? { text: 'turned off' } : undefined,
+                              broken: marks.crons(full),
+                            },
                             mayAll(owner),
                           )}
                         </li>
@@ -264,7 +268,7 @@ interface RowProps {
   /** where its link leads, when it is not to the first one */
   section?: string;
   /** what it tells while it is closed */
-  mark?: string | false;
+  mark?: Mark;
   /** what is broken there: a sign, with this for who asks */
   broken?: string;
   onPress?: () => void;
@@ -273,25 +277,20 @@ interface RowProps {
 function Row({ at, name, open, org, sign, section, mark, broken, onPress }: RowProps) {
   const tells = open ? undefined : mark;
   const warns = !open && broken;
+  const link = useLinkProps({
+    ...placeLink(at, section),
+    className: 'row' + (org ? ' org' : '') + (open ? ' open' : ''),
+    title: warns || undefined,
+    onClick: onPress,
+  });
   return (
-    <Link
-      {...placeLink(at, section)}
-      // the section that is open is the current page, not its place too
-      activeOptions={{ exact: true }}
-      className={'row' + (org ? ' org' : '') + (open ? ' open' : '')}
-      aria-expanded={open || undefined}
-      title={warns || undefined}
-      onClick={() => {
-        onPress?.();
-        // what was told is read by now
-        sayAt('/settings', '');
-      }}
-    >
+    // the section that is open is the current page, not its place too, whose address may be the same
+    <a {...link} aria-current={undefined} aria-expanded={open || undefined}>
       {sign ?? (warns && <Glyph kind="fail" size={12} />)}
       <b>{name}</b>
       {warns && <span className="vh">{warns}</span>}
-      {tells && <i className={at.level === 'repo' ? undefined : 'bad'}>{tells}</i>}
-    </Link>
+      {tells && <i className={tells.bad ? 'bad' : tells.warn ? 'warn' : undefined}>{tells.text}</i>}
+    </a>
   );
 }
 
@@ -309,7 +308,7 @@ function Sections({ at, section, waits }: { at: SettingsPlace; section?: string;
               aria-current={key === on ? 'page' : undefined}
             >
               {title}
-              {m && <span className={'own' + (m.bad ? ' bad' : m.plain ? ' n' : '')}>{m.text}</span>}
+              {m && <span className={ownClass(m)}>{m.text}</span>}
             </Link>
           </li>
         ) : (

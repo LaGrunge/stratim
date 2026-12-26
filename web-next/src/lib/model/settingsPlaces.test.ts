@@ -64,8 +64,10 @@ describe('groupsOf', () => {
     expect(told(repos)).toEqual(['~acme: acme/b acme/a', '~zoo: zoo/x']);
   });
 
-  it('an organization is known by its id too, when the forge writes its name otherwise', () => {
-    expect(told([repo('Acme/a', 1)], [org(1, 'acme')])[0]).toBe('Acme: Acme/a');
+  it('an organization known by its id has its own name, however the forge writes it at a repository', () => {
+    expect(told([repo('Acme/a', 1), repo('acme/b', 1)], [org(1, 'acme')])).toEqual(['acme: Acme/a acme/b']);
+    const open = { level: 'repo', name: 'Acme/old' } as const;
+    expect(told([repo('Acme/a', 1)], [org(1, 'acme')], open)).toEqual(['acme: Acme/old Acme/a']);
   });
 
   it('an organization of the same id does not come twice', () => {

@@ -35,7 +35,7 @@ import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Unread, Unstyled } from '../Unread';
 import { OrgForge, UNREAD, useLevel, useRegistries, useSecrets, type LevelRead } from './level';
-import { useSections } from './useSections';
+import { ownClass, useSections } from './useSections';
 import narrow from './SettingsPhone.css?url';
 import './Settings.css';
 
@@ -65,15 +65,23 @@ export function SectionHead({
   );
 }
 
+const WHAT: Record<Level, string> = { repo: 'repository', org: 'organization', you: 'place', server: 'place' };
+
 /** In place of settings that are not there. Where only "Settings" led to them, another place is opened. */
 export function Gone(at: SettingsPlace) {
   const navigate = useNavigate();
   const led = wasLed(at);
+  const beside = useBeside();
   useEffect(() => {
     forgetPlace(at);
     if (led) void navigate({ to: '/settings', replace: true });
   }, []);
-  return led ? <p aria-busy="true" /> : <NotFound />;
+  if (led) return <p aria-busy="true" />;
+  return (
+    <NotFound>
+      There is no such {WHAT[at.level]}, or you may not see it.{beside && ' Pick another place in the list.'}
+    </NotFound>
+  );
 }
 
 /** What of a repository its settings begin with. */
@@ -126,7 +134,7 @@ function Sections({ level, name, section }: { level: Level; name: string; sectio
               aria-current={key === section ? 'page' : undefined}
             >
               {title}
-              {m && <span className={'own' + (m.bad ? ' bad' : m.plain ? ' n' : '')}>{m.text}</span>}
+              {m && <span className={ownClass(m)}>{m.text}</span>}
               {phone && <Icon name="chev-r" size={14} />}
             </Link>
           ))}
@@ -138,7 +146,7 @@ function Sections({ level, name, section }: { level: Level; name: string; sectio
 /** Whose they are, with the list of places beside the page. */
 function PlaceTitle({ level, name }: { level: Level; name: string }) {
   return (
-    <div className="head">
+    <div className="head whose">
       <h1 title={level === 'repo' ? name : undefined}>
         {level === 'repo' ? repoName(name) : level === 'org' ? name : TITLES[level]}
       </h1>

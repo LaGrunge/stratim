@@ -343,6 +343,11 @@ test('is deleted by its name, with the numbers of what is lost', async ({ page }
   await expect(page.getByText(`${REPO} is deleted.`)).toBeVisible();
   await expect(places(page).locator('a.row:not(.org) > b')).toHaveText(['Your settings', 'Server', 'stratim']);
   expect(sent).toEqual(['DELETE repos/2?remove=true']);
+  // told till another page is opened, by whatever link
+  await expect(page.locator('.stg [aria-busy=true]')).toHaveCount(0);
+  await expect(page.getByText(`${REPO} is deleted.`)).toBeVisible();
+  await sections(page).getByRole('link', { name: 'Builds' }).click();
+  await expect(page.getByText(`${REPO} is deleted.`)).toHaveCount(0);
   await page.goto(AT);
   await expect(page.getByText('Not found')).toBeVisible();
 });

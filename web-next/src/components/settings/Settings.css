@@ -108,20 +108,23 @@
   .stg .own.bad {
     color: var(--fail-ink);
   }
+  .stg .own.warn {
+    color: var(--gold-ink);
+  }
   .stg .own.n {
     font-weight: 450;
   }
   /* the list of places beside the page */
-  .stg .head:first-child {
+  .stg .whose {
     min-height: 76px;
     margin: 0;
   }
-  .stg .head:first-child h1 {
+  .stg .whose h1 {
     flex: 0 1 auto;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .stg .head:first-child .btn,
+  .stg .whose .btn,
   .stg .to-p {
     margin-left: auto;
     flex: none;
@@ -132,7 +135,7 @@
     text-decoration-color: var(--line2);
     text-underline-offset: 4px;
   }
-  .stg .head:first-child + .sum {
+  .stg .whose + .sum {
     margin-top: -10px;
   }
   .stg .open {
