@@ -178,6 +178,12 @@ func Analyze(ctx context.Context, in *Input) ([]Cause, error) {
 		}
 	}
 	if len(causes) == 0 {
+		if c := playwrightFailed(in, true); c != nil {
+			c.Kind = playwrightKind
+			causes = append(causes, finish(c))
+		}
+	}
+	if len(causes) == 0 {
 		causes = append(causes, finish(generic(in)))
 	}
 	if in.After {

@@ -55,7 +55,7 @@ var headMarks = containsAny(headMarkList...)
 // headHints are bytes one of which a line has if it may be a mark: what
 // headMark looks for, checked before the line is made a string.
 var headHints = func() [][]byte {
-	hints := [][]byte{[]byte("panic: "), []byte("fatal error: "), []byte(" Killed "), []byte(" › "), []byte(" failed")}
+	hints := [][]byte{[]byte("panic: "), []byte("fatal error: "), []byte(" Killed "), []byte(" › "), []byte(" failed"), []byte("Running "), []byte(" flaky"), []byte(" passed (")}
 	for _, m := range headMarkList {
 		hints = append(hints, []byte(m))
 	}

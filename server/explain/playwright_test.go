@@ -43,6 +43,14 @@ func TestPlaywright(t *testing.T) {
 			header + "    TypeError: x is not a function\n\n" + failed,
 			"menus.spec.ts:430 › on a phone › the menus: TypeError: x is not a function", 3,
 		},
+		"an error with a code": {
+			header + "    AssertionError [ERR_ASSERTION]: 1 == 2\n\n" + failed,
+			"menus.spec.ts:430 › on a phone › the menus: AssertionError: 1 == 2", 3,
+		},
+		"a run of other tests passed after it": {
+			header + "    Error: boom\n\n" + failed + "Running 2 tests using 1 worker\n\n  2 passed (1.0s)\n",
+			"menus.spec.ts:430 › on a phone › the menus: boom", 3,
+		},
 		"a config without projects": {
 			"  1) tests/a.spec.ts:3:1 › adds ───\n\n    Error: boom\n\n  1 failed\n    tests/a.spec.ts:3:1 › adds ───\n",
 			"a.spec.ts:3 › adds: boom", 3,
@@ -70,4 +78,33 @@ func TestPlaywright(t *testing.T) {
 	}
 	assert.False(t, headMark("  ✓   1 [webkit] › tests/menus.spec.ts:2:1 › passes (4ms)"), "of a long log the tests that passed are not kept")
 	assert.True(t, headMark(strings.SplitN(header, "\n", 2)[0]))
+}
+
+// A failure that a later run passed gives way to what failed the step after
+// it, one that no later run passed does not; also far before the end of the log.
+func TestPlaywrightRunAgain(t *testing.T) {
+	const failed = "Running 5 tests using 1 worker\n\n  1) a.spec.ts:3:1 › adds ───\n\n    Error: boom\n\n  1 failed\n    a.spec.ts:3:1 › adds ───\n  4 passed (1.0s)\n"
+	const compile = "a.cc:1:2: error: no such thing\n"
+	far := strings.Repeat("noise\n", 100)
+	for name, tc := range map[string]struct{ log, kind string }{
+		"passed":           {failed + "Running 1 test using 1 worker\n\n  1 passed (1.0s)\n" + compile, "compile"},
+		"passed on retry":  {failed + "Running 1 test using 1 worker\n\n  1 flaky\n    a.spec.ts:3:1 › adds ───\n" + compile, "compile"},
+		"failed again":     {failed + failed, playwrightKind},
+		"did not end":      {failed + "Running 1 test using 1 worker\n", playwrightKind},
+		"passed, far":      {failed + far + "Running 1 test using 1 worker\n" + far + "  1 passed (1.0s)\n" + far + compile, "compile"},
+		"only failed once": {far + failed, playwrightKind},
+	} {
+		for where, end := range map[string]string{"in the tail": "", "before the tail": filler()} {
+			t.Run(name+"/"+where, func(t *testing.T) {
+				logs := newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, tc.log+end)})
+				r, err := New(logs, Options{}).Explain(t.Context(), failedStep(1))
+				require.NoError(t, err)
+				require.NotEmpty(t, r.Causes)
+				assert.Equal(t, tc.kind, r.Causes[0].Kind, r.Causes[0].Title)
+				if tc.kind == playwrightKind {
+					assert.Equal(t, "a.spec.ts:3 › adds: boom", r.Causes[0].Title)
+				}
+			})
+		}
+	}
 }

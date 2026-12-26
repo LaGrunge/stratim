@@ -25,16 +25,24 @@ const playwrightKind = "playwright"
 
 // playwrightTest is a test as Playwright's reporters for the terminal name it,
 // in a rule of dashes if there is room: "[webkit] › tests/menus.spec.ts:430:5
-// › on a phone › the menus ────", without the project if the config has none. A line that starts with a mark
-// tells a run of it as it ends.
+// › on a phone › the menus ────", without the project if the config has none. A
+// line that starts with a mark tells a run of it as it ends.
 var playwrightTest = regexp.MustCompile(`^ +(\d+\) )?(?:\[[^\]]*\] › )?([^\s✓✘›-][^›]*?):(\d+)(?::\d+)? › (.+?)[ ─]*$`)
 
 // playwrightFailedList is the header of the list of the tests that failed,
 // those that passed on a retry being in another.
 var playwrightFailedList = regexp.MustCompile(`^ +\d+ failed$`)
 
-// playwrightError is the first line of an error: "Error: ...", "TimeoutError: ...".
-var playwrightError = regexp.MustCompile(`^\s+(\w*Error): (.*)$`)
+// playwrightStart is the first line of a run, playwrightEnd one of its end
+// when tests passed, at once or on a retry.
+var (
+	playwrightStart = regexp.MustCompile(`^Running \d+ tests? using \d+ workers?`)
+	playwrightEnd   = regexp.MustCompile(`^ +\d+ (?:flaky$|passed \()`)
+)
+
+// playwrightError is the first line of an error: "Error: ...",
+// "TimeoutError: ...", "AssertionError [ERR_ASSERTION]: ...".
+var playwrightError = regexp.MustCompile(`^\s+(\w*Error)(?: \[[^\]]*\])?: ?(.*)$`)
 
 // playwrightName is the name of a test in the summary, or of its failure: the
 // latter may go on with the step it failed in. Empty if the line has none.
@@ -55,18 +63,27 @@ func playwrightMark(s string) bool {
 		// not the lines of the tests that passed, of which there are many
 		return playwrightTest.MatchString(s)
 	}
-	return strings.HasSuffix(s, " failed") && playwrightFailedList.MatchString(s)
+	return strings.HasSuffix(s, " failed") && playwrightFailedList.MatchString(s) ||
+		strings.HasPrefix(s, "Running ") && playwrightStart.MatchString(s) ||
+		strings.HasPrefix(s, " ") && playwrightEnd.MatchString(s)
 }
 
-// playwright is the first test of Playwright's list of those that failed,
+func playwright(in *Input) *Cause { return playwrightFailed(in, false) }
+
+// playwrightFailed is the first test of Playwright's list of those that failed,
 // with its first error. The title leaves out the browser: a test that fails
-// alike in several has one cause.
-func playwright(in *Input) *Cause {
+// alike in several has one cause. Failures before a later run that had none
+// say less of why the step did, as that may have run them again: they are
+// given only with less.
+func playwrightFailed(in *Input, less bool) *Cause {
 	// of runs one after another the last with failures
 	list := lastIndex(in, func(s string) bool {
 		return strings.HasSuffix(s, " failed") && playwrightFailedList.MatchString(s)
 	})
 	if list < 0 {
+		return nil
+	}
+	if next := in.find(list, playwrightStart.MatchString); !less && next >= 0 && in.find(next, playwrightEnd.MatchString) >= 0 {
 		return nil
 	}
 	first := ""
