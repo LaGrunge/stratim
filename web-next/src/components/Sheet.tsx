@@ -93,9 +93,10 @@ export function SheetHead({ title, onClose, children }: { title: string; onClose
   );
 }
 
-export function Close({ onClick }: { onClick: () => void }) {
+/** first: the focus of the sheet begins at it, whatever is before it. */
+export function Close({ onClick, first }: { onClick: () => void; first?: boolean }) {
   return (
-    <button type="button" className="btn icon quiet" aria-label="Close" onClick={onClick}>
+    <button type="button" className="btn icon quiet" aria-label="Close" onClick={onClick} data-first={first}>
       <Icon name="x" />
     </button>
   );
