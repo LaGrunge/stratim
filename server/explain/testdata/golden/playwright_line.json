@@ -1,0 +1,67 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "playwright",
+      "title": "menus.spec.ts:6 › on a phone › the menus at 390 (+1 more): expect(received).toBe(expected)",
+      "line": 31,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 29,
+          "text": "  2) [chromium] › tests/menus.spec.ts:6:3 › on a phone › the menus at 390 ──────────────────────────"
+        },
+        {
+          "n": 31,
+          "text": "    Error: expect(received).toBe(expected) // Object.is equality"
+        },
+        {
+          "n": 33,
+          "text": "    Expected: false"
+        },
+        {
+          "n": 34,
+          "text": "    Received: true"
+        },
+        {
+          "n": 36,
+          "text": "       6 |   test('the menus at 390', async ({ page }) =\u003e {"
+        },
+        {
+          "n": 37,
+          "text": "       7 |     await page.setContent('\u003cp\u003ex\u003c/p\u003e');"
+        },
+        {
+          "n": 38,
+          "text": "    \u003e  8 |     expect(true).toBe(false);"
+        },
+        {
+          "n": 39,
+          "text": "         |                  ^"
+        },
+        {
+          "n": 40,
+          "text": "       9 |   });"
+        },
+        {
+          "n": 41,
+          "text": "      10 |   test('the button', async ({ page }) =\u003e {"
+        },
+        {
+          "n": 42,
+          "text": "      11 |     await page.setContent('\u003cp\u003ex\u003c/p\u003e');"
+        },
+        {
+          "n": 43,
+          "text": "        at /woodpecker/src/github.com/example/app/tests/menus.spec.ts:8:18"
+        }
+      ]
+    }
+  ],
+  "line_count": 227,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

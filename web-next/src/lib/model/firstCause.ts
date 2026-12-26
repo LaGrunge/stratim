@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Why a pipeline failed, as a row of a list tells it.
-import type { Pipeline } from '../api/types';
+import type { Cause, Pipeline } from '../api/types';
 
 /** The first cause of a pipeline's failed steps, and how many other causes there are. */
 export function firstCause(p: Pipeline) {
@@ -22,4 +22,11 @@ export function firstCause(p: Pipeline) {
   if (!first) return undefined;
   const titles = new Set(failed.map((s) => s.cause?.title ?? `${s.workflow}/${s.name}`));
   return { step: first, cause: first.cause, more: titles.size - 1 };
+}
+
+const bare = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** The kind of a cause, to go before its title; none when the title begins with it ("exit code 1: …"). */
+export function kindBefore({ kind, title }: Pick<Cause, 'kind' | 'title'>): string | undefined {
+  return bare(title.split(': ', 1)[0]!).includes(bare(kind)) ? undefined : kind;
 }

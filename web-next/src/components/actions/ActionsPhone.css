@@ -132,6 +132,11 @@
       white-space: normal;
       overflow-wrap: anywhere;
     }
+    .act .pr .s.on-fail,
+    .act .pr .s.on-fail .path {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
     .act .pr .s .repo-n {
       max-width: 100%;
     }

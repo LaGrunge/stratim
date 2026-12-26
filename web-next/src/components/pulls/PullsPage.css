@@ -275,7 +275,7 @@
     font-weight: 600;
     flex: none;
   }
-  .pulls .it .s .bad {
+  .pulls .it .s :is(.bad, .fail) {
     color: var(--fail-ink);
     font-weight: 600;
     flex: none;
@@ -296,6 +296,14 @@
   .pulls .it .s .more {
     color: var(--ink3);
     flex: none;
+  }
+  /* what failed of a run that goes on, in one line; how far it is, all of it */
+  .pulls .it .s:is(.on-fail, .on-run) {
+    display: block;
+    text-overflow: ellipsis;
+  }
+  .pulls .it .s.on-run {
+    white-space: normal;
   }
   .pulls .it .pb {
     width: 90px;

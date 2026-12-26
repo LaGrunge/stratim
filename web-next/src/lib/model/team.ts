@@ -94,6 +94,7 @@ export const personKey = (login: string, forgeId?: number) =>
 
 type Own = [tone: MoveTone, slot: Slot, verb: string, words: string, why: string];
 const RED: Own = ['bad', 'fix', 'Fix CI', 'to fix', 'CI failed'];
+const FAILING: Own = ['bad', 'fix', 'Fix CI', 'to fix', 'CI is failing, the run goes on'];
 
 /** What the author has to do in a group, and why. */
 const OWN: Record<string, Own> = {
@@ -123,6 +124,7 @@ const MAIN: Own = ['bad', 'fix', 'Fix the base', 'to fix', 'its base branch is r
 function ownOf(p: PullView): Own {
   const group = p.group ?? '';
   if (p.mover_role === 'main_owner') return MAIN;
+  if ((group === 'ready_red' || group === 'draft_red') && p.also?.includes('ci_running')) return FAILING;
   if (group === 'no_ci' || group === 'draft_no_ci') return p.head ? OWN.no_ci! : NO_RUN;
   if (group === 'no_reviewer' && p.reviewers?.some((r) => r.team && r.requested))
     return ['warn', 'sort', 'Ask a reviewer', 'no reviewer', 'only a team was asked to review it'];
@@ -197,10 +199,12 @@ export const asleep = (p: PullView) => p.group === 'dormant' || !!p.also?.includ
  * reminder, but the review it is for; an answer is while it is the move.
  */
 export function isLate({ p, of, since }: Stand, now: number, after = SILENT_AFTER_S): boolean {
-  if (p.draft || p.group === 'dnm' || !since || now - Date.parse(since) <= after * 1000) return false;
-  if (of === 'review') return true;
+  // the time is read last: it is asked of every pull request, many times
+  const recent = () => now - Date.parse(since!) <= after * 1000;
+  if (p.draft || p.group === 'dnm' || !since) return false;
+  if (of === 'review') return !recent();
   if (of === 'answer' && p.group !== 'awaiting_author') return false;
-  return !!p.mover_role && p.mover_role !== 'none' && p.group !== 'reviewers_silent' && !asleep(p);
+  return !!p.mover_role && p.mover_role !== 'none' && p.group !== 'reviewers_silent' && !asleep(p) && !recent();
 }
 
 const byTime = (a: { since: string | undefined }, b: { since: string | undefined }) =>
@@ -324,10 +328,12 @@ export const longWaits = (pulls: readonly PullView[], now: number, after?: numbe
 
 /** The one to tell the age of: the oldest of those that are late, else the oldest. */
 export function oldest<T extends { since: string | undefined }>(all: readonly T[], late: (x: T) => boolean): T {
-  return all.reduce((a, b) => {
-    const [x, y] = [late(a), late(b)];
-    return x === y ? (byTime(b, a) < 0 ? b : a) : y ? b : a;
-  });
+  let [first, isLate] = [all[0]!, late(all[0]!)];
+  for (const x of all.slice(1)) {
+    const y = late(x);
+    if (y === isLate ? byTime(x, first) < 0 : y) [first, isLate] = [x, y];
+  }
+  return first;
 }
 
 /** Whether it is to repair the base branch, which is of everybody and no one's pull request. */

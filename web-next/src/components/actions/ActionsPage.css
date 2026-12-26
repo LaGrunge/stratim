@@ -252,6 +252,14 @@
     color: var(--fail-ink);
     font-weight: 600;
   }
+  /* what failed of a run that goes on, in one line; how far it is, all of it */
+  .act .pr .s:is(.on-fail, .on-run) {
+    display: block;
+    text-overflow: ellipsis;
+  }
+  .act .pr .s.on-run {
+    white-space: normal;
+  }
   .act .pb {
     flex: 1;
     height: 6px;

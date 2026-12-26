@@ -15,7 +15,7 @@
 // What a pipeline that waits for an approval is answered with: the buttons that let
 // it run or decline it. A phone has them in the bar of the header, else they are in
 // the card that tells why it waits (WhyItWaits.tsx).
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { decidePipeline, HttpError, keepAnswer, keys, type Decision } from '../../lib/api/client';
 import type { ApprovalList, PipelineSummary } from '../../lib/api/types';
@@ -71,32 +71,40 @@ export function useDecide(p: PipelineSummary): Deciding {
     if (here && document.activeElement === document.body) document.querySelector<HTMLElement>('.ppl .state')?.focus();
   }, [id, status, outdated]);
 
-  const decide = (d: Decision) => {
-    if (sent.current.has(id)) return;
-    sent.current.add(id);
-    setLast({ id, busy: d });
-    const ended = (answer: Answer) => {
-      sent.current.delete(id);
-      setLast((l) => (l?.id === id ? answer : l));
-    };
-    decidePipeline(qc, id, d).then(
-      (s) => {
-        keepAnswer(qc, s);
-        decided(qc, id);
-        ended({ id });
-      },
-      (e: unknown) => {
-        ended({ id, error: actionError(d, repo, e) });
-        // somebody else decided it, or it was canceled
-        if (e instanceof HttpError) {
-          void qc.invalidateQueries({ queryKey: keys.pipeline(id), exact: true });
-          void qc.invalidateQueries({ queryKey: keys.allApprovals });
-        }
-      },
-    );
-  };
+  const decide = useCallback(
+    (d: Decision) => {
+      if (sent.current.has(id)) return;
+      sent.current.add(id);
+      setLast({ id, busy: d });
+      const ended = (answer: Answer) => {
+        sent.current.delete(id);
+        setLast((l) => (l?.id === id ? answer : l));
+      };
+      decidePipeline(qc, id, d).then(
+        (s) => {
+          keepAnswer(qc, s);
+          decided(qc, id);
+          ended({ id });
+        },
+        (e: unknown) => {
+          ended({ id, error: actionError(d, repo, e) });
+          // somebody else decided it, or it was canceled
+          if (e instanceof HttpError) {
+            void qc.invalidateQueries({ queryKey: keys.pipeline(id), exact: true });
+            void qc.invalidateQueries({ queryKey: keys.allApprovals });
+          }
+        },
+      );
+    },
+    [qc, id, repo],
+  );
   const onLost = useCallback(() => void (refocus.current = id), [id]);
-  return { outdated, busy, error, decide, onLost, dismiss: useCallback(() => setLast(undefined), []) };
+  const dismiss = useCallback(() => setLast(undefined), []);
+  // the same one as long as nothing of it changed: the header is drawn again with it
+  return useMemo(
+    () => ({ outdated, busy, error, decide, onLost, dismiss }),
+    [outdated, busy, error, decide, onLost, dismiss],
+  );
 }
 
 /** Busy they keep the focus, and do nothing. */

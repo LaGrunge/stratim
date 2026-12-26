@@ -17,6 +17,7 @@
 // They change the URL only; the list follows the URL. The repositories are
 // those of the switcher in the rail, unless the URL names some.
 import { useState, type RefObject } from 'react';
+import { Address } from '../filters/Address';
 import { OnlyRepos } from '../filters/OnlyRepos';
 import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';
@@ -32,8 +33,6 @@ export interface FilterBarProps {
   css: string;
   search: ListSearch;
   counts: ListCounts;
-  /** The address of the list as it stands, to show that filters live in it. */
-  href: string;
   firstRef: RefObject<HTMLButtonElement | null>;
   onChange: (next: ListSearch) => void;
 }
@@ -55,7 +54,7 @@ const NONE: Partial<ListSearch> = {
   status: undefined,
 };
 
-export function FilterBar({ css, search, counts, href, firstRef, onChange }: FilterBarProps) {
+export function FilterBar({ css, search, counts, firstRef, onChange }: FilterBarProps) {
   const set = (patch: Partial<ListSearch>) => {
     const next: ListSearch = { ...search, ...patch };
     for (const k of Object.keys(next) as (keyof ListSearch)[]) {
@@ -162,11 +161,9 @@ export function FilterBar({ css, search, counts, href, firstRef, onChange }: Fil
           );
         })}
       </div>
-      <span className="fb-url" title={href}>
-        <Icon name="filter" size={14} />
-        <span className="u">{href}</span>
+      <Address>
         <span className="h">filters live in the URL</span>
-      </span>
+      </Address>
     </div>
   );
 }

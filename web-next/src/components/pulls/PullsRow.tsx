@@ -27,6 +27,7 @@ import type { HeadLine } from '../../lib/model/pulls';
 import { isReady, READY, readyWhy } from '../../lib/model/ready';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
+import { FailingRun } from '../FailingRun';
 import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { pullLink } from '../../lib/links';
@@ -94,15 +95,21 @@ export const PullsRow = memo(function PullsRow({
             {p.draft && <span className="df">draft</span>}
             <ThreadsMark n={p.threads_open} />
           </div>
-          <div className="s">
-            <RepoName repo={p.repo} names={names} />
-            {isReady(p) && (
-              <span className="rdy" title={readyWhy(p)} data-testid="ready">
-                {READY}
-              </span>
-            )}
-            <Says it={it} readAt={readAt} now={now} />
-          </div>
+          {it.line.t === 'failing' && p.head ? (
+            <FailingRun line={it.line} head={p.head} eta={etaLeft(p.head.eta_s, readAt, now)}>
+              <RepoName repo={p.repo} names={names} />
+            </FailingRun>
+          ) : (
+            <div className="s">
+              <RepoName repo={p.repo} names={names} />
+              {isReady(p) && (
+                <span className="rdy" title={readyWhy(p)} data-testid="ready">
+                  {READY}
+                </span>
+              )}
+              <Says it={it} readAt={readAt} now={now} />
+            </div>
+          )}
         </div>
         <div className="br">
           <div title={it.source}>{it.source}</div>

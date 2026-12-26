@@ -229,8 +229,9 @@ type Event struct {
 // and excerpt may quote the log, text of whoever wrote the step, so it is
 // marked untrusted.
 type Cause struct {
-	// Kind names what found it: oom, timeout, error, mtr, panic, gtest,
-	// crash, ctest, cmake, ninja, compile, dh_install, debhelper or exit.
+	// Kind names what found it: oom, timeout, error, mtr, gotest,
+	// playwright, panic, gtest, crash, ctest, cmake, ninja, compile,
+	// dh_install, debhelper or exit.
 	Kind string `json:"kind"`
 	// Title is one line about it, at most 160 characters.
 	Title string `json:"title"`

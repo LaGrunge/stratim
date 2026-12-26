@@ -72,12 +72,20 @@ function concerns(ev: PipelineEvent, { queryKey, state }: Query): boolean {
   return d.commits.some((c) => c.attempts.some((a) => a.pipeline.id === ev.pipeline_id));
 }
 
+/** The page draws first what the event is of: asking for a file is work in the same frame. */
+const spare = () =>
+  typeof requestIdleCallback === 'undefined'
+    ? Promise.resolve()
+    : new Promise<void>((done) => requestIdleCallback(() => done(), { timeout: 200 }));
+
 export function createRollupLive(
   qc: QueryClient,
   waitMs = 1500,
   setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms),
   loadPulls: () => Promise<Pick<RollupLive, 'apply'>> = () =>
-    import('./pullsLive').then((m) => m.createPullsLive({ qc, fetchSome: api.pulls })),
+    spare()
+      .then(() => import('./pullsLive'))
+      .then((m) => m.createPullsLive({ qc, fetchSome: api.pulls })),
 ): RollupLive {
   let pulls: ReturnType<typeof loadPulls> | undefined;
   let again = false;

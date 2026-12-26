@@ -13,21 +13,12 @@
 // limitations under the License.
 
 // Open pull requests as Actions v0 and the PR page show them: the buckets of
-// CI (the server decides them; this orders and names them), the short ages,
-// and the matrix of checks × commits with a verdict per check.
-import {
-  type Bucket,
-  type Cause,
-  type Pipeline,
-  type PullCommit,
-  type PullDetail,
-  type PullView,
-  type Step,
-  type WorkflowCell,
-} from '../api/types';
+// CI (the server decides them; this orders and names them), the next moves,
+// and the causes of the failed steps.
+import { type Bucket, type Cause, type Pipeline, type PullView, type Step } from '../api/types';
 import { BUCKETS } from './pullsSearch';
 import { KIND_WORD } from './words';
-import { kindOf, type Kind } from './kind';
+import { kindOf, runsStill } from './kind';
 import { BUCKET_META, type BucketMeta } from './moves';
 import { firstCause } from './firstCause';
 import { isReady, READY } from './ready';
@@ -75,6 +66,14 @@ export function nextMove(p: PullView): NextMove {
       if (stopError(p.head)) return { t: 'error', label: 'Open error' };
       // no workflow ran: nothing failed to restart, all of it runs again
       if (!p.workflows?.length) return { t: 'restart', label: 'Restart', failedOnly: false };
+      // it runs on and no check of it ended yet: nothing to restart, the log tells why
+      if (
+        p.head &&
+        runsStill(p.head.status) &&
+        p.head.failed_steps?.length &&
+        !p.workflows.some((w) => kindOf(w.status) === 'fail')
+      )
+        return { t: 'cause', label: 'Open cause' };
       // no cause: the run may be infra, restart what failed
       return { t: 'restart', label: 'Restart from failed', failedOnly: true };
     case 'rerun_ci':
@@ -109,6 +108,8 @@ export type HeadLine =
   /** it stopped with an error; word: whether any step of it ran */
   | { t: 'error'; error: string; word: 'did not run' | 'failed' }
   | { t: 'failed'; step: Step; cause: Cause | undefined; more: string }
+  /** it runs on and failed something; no step: a check failed without one */
+  | { t: 'failing'; step?: Step; cause?: Cause; more: string }
   /** it failed, no failed step is known */
   | { t: 'red' }
   | { t: 'stopped'; text: string }
@@ -123,12 +124,12 @@ export function headLine(p: PullView): HeadLine {
   if (!head) return { t: p.bucket === 'rerun_ci' ? 'norun' : 'unknown' };
   switch (p.bucket) {
     case 'fix_ci': {
+      const first = firstCause(head);
+      const more = first ? moreCauses(head, first.more) : '';
+      if (runsStill(head.status)) return { t: 'failing', step: first?.step, cause: first?.cause, more };
       const error = stopError(head);
       if (error) return { t: 'error', error, word: head.steps_ok || head.steps_failed ? 'failed' : 'did not run' };
-      const first = firstCause(head);
-      return first
-        ? { t: 'failed', step: first.step, cause: first.cause, more: moreCauses(head, first.more) }
-        : { t: 'red' };
+      return first ? { t: 'failed', step: first.step, cause: first.cause, more } : { t: 'red' };
     }
     case 'rerun_ci':
       return { t: 'stopped', text: stoppedText(head) };
@@ -183,160 +184,4 @@ export function causeGroups(failed: readonly Step[]): CauseGroup[] {
     else groups.set(k, { cause: s.cause, steps: [s] });
   }
   return [...groups.values()].sort((a, b) => Number(!!b.cause) - Number(!!a.cause));
-}
-
-// ---------- the matrix of the PR page ----------
-
-export interface MatrixColumn {
-  commit: PullCommit;
-  /** the attempt's index in its commit, 1-based */
-  attempt: number;
-  /** attempts of its commit */
-  of: number;
-  cells: Map<string, WorkflowCell>;
-  superseded: boolean;
-  pipelineId: number;
-  pipelineNumber: number;
-  pipelineStatus: string;
-  finishedAt?: string;
-  createdAt?: string;
-  /** the column where the current red streak of some check began */
-  brokeIt: boolean;
-  head: boolean;
-}
-
-export interface MatrixRow {
-  name: string;
-  verdict: Verdict;
-}
-
-export interface Verdict {
-  text: string;
-  tone: 'fail' | 'ok' | 'flaky' | 'run' | 'idle' | 'killed';
-}
-
-export interface Matrix {
-  columns: MatrixColumn[];
-  rows: MatrixRow[];
-  /** the newest attempt of the head commit; undefined when the head has none */
-  latest: MatrixColumn | undefined;
-}
-
-const sha7 = (sha: string) => sha.slice(0, 7);
-
-/** The columns (attempts by commit, oldest left) and the verdict of each check. */
-export function buildMatrix(d: PullDetail): Matrix {
-  const columns: MatrixColumn[] = [];
-  for (const c of d.commits) {
-    for (const a of c.attempts) {
-      columns.push({
-        commit: c,
-        attempt: a.attempt,
-        of: c.attempts.length,
-        cells: new Map(a.workflows.map((w) => [w.name, w])),
-        superseded: a.superseded,
-        pipelineId: a.pipeline.id,
-        pipelineNumber: a.pipeline.number,
-        pipelineStatus: a.pipeline.status,
-        finishedAt: a.pipeline.finished_at,
-        createdAt: a.pipeline.created_at,
-        brokeIt: false,
-        head: c.is_head,
-      });
-    }
-  }
-  const real = columns.filter((c) => !c.superseded);
-  const headCols = real.filter((c) => c.head);
-  const latest = headCols.at(-1);
-  const rows = d.rows.map((name) => ({ name, verdict: verdictOf(name, real, latest) }));
-  // the column where a check that is red now turned red
-  for (const name of d.rows) {
-    const start = redStreakStart(name, real);
-    if (start && latest && kindOf(latest.cells.get(name)?.status ?? '') === 'fail') start.brokeIt = true;
-  }
-  return { columns, rows, latest };
-}
-
-/**
- * The first column of the red run of a check that reaches the newest column:
- * walking back from the newest, columns that did not run the check are passed over.
- */
-function redStreakStart(name: string, cols: readonly MatrixColumn[]): MatrixColumn | undefined {
-  let start: MatrixColumn | undefined;
-  for (let i = cols.length - 1; i >= 0; i--) {
-    const cell = cols[i]!.cells.get(name);
-    if (!cell) continue;
-    if (kindOf(cell.status) !== 'fail') break;
-    start = cols[i];
-  }
-  return start;
-}
-
-function verdictOf(name: string, cols: readonly MatrixColumn[], latest: MatrixColumn | undefined): Verdict {
-  const cell = latest?.cells.get(name);
-  if (!latest || !cell) return { text: 'not run on the head', tone: 'idle' };
-  const kind: Kind = kindOf(cell.status);
-  if (cell.flaky) return { text: 'flake: passed on retry', tone: 'flaky' };
-  switch (kind) {
-    case 'fail': {
-      const start = redStreakStart(name, cols);
-      const everGreen = cols.some((c) => kindOf(c.cells.get(name)?.status ?? '') === 'ok');
-      if (start && start !== cols[0] && everGreen) return { text: `red since ${sha7(start.commit.sha)}`, tone: 'fail' };
-      return { text: everGreen ? 'red' : 'never passed', tone: 'fail' };
-    }
-    case 'killed': {
-      const earlier = cols.filter((c) => c.head && c !== latest).map((c) => c.cells.get(name)?.status);
-      return { text: earlier.length ? `killed on try ${latest.attempt} only` : 'killed', tone: 'killed' };
-    }
-    case 'run':
-    case 'pend':
-      return { text: kind === 'run' ? 'running' : 'waiting', tone: 'run' };
-    case 'ok': {
-      // passed now after failing on the head before: a flake on this commit
-      const headFailed = cols.some((c) => c.head && c !== latest && kindOf(c.cells.get(name)?.status ?? '') === 'fail');
-      return headFailed ? { text: 'flake: failed, then passed', tone: 'flaky' } : { text: 'green', tone: 'ok' };
-    }
-    case 'skip':
-      return { text: 'skipped', tone: 'idle' };
-    default:
-      return { text: cell.status, tone: 'idle' };
-  }
-}
-
-/** The sentence of the PR page's CI line: what CI says about the head, in one line. */
-export function blockerLine(p: PullView, m: Matrix): { title: string; detail: string } {
-  const failing = m.rows.filter((r) => r.verdict.tone === 'fail').length;
-  const passing = m.rows.filter((r) => r.verdict.tone === 'ok' || r.verdict.tone === 'flaky').length;
-  const flaky = m.rows.filter((r) => r.verdict.tone === 'flaky').length;
-  const total = m.rows.length;
-  const head = sha7(p.head_sha);
-  const tries = m.columns.filter((c) => c.head && !c.superseded).length;
-  switch (p.bucket) {
-    case 'fix_ci':
-      return {
-        title: `${failing || 'Some'} check${failing === 1 ? '' : 's'} fail${failing === 1 ? 's' : ''} on the head ${head}${tries > 1 ? `, ${tries} attempts` : ''}`,
-        detail: [`${passing} of ${total} checks pass`, flaky ? `${flaky} passed only on retry (a flake)` : '']
-          .filter(Boolean)
-          .join(' · '),
-      };
-    case 'rerun_ci':
-      return {
-        title: p.head ? `The run on the head ${head} was stopped` : `No run on the head ${head} yet`,
-        detail: p.head ? 'restart it to know whether the head is green' : 'push again or start a run on the branch',
-      };
-    case 'approve':
-      return { title: `The run on ${head} waits for approval`, detail: 'a maintainer of the repository approves it' };
-    case 'running':
-      return {
-        title: `CI runs on the head ${head}`,
-        detail: p.head ? `${p.head.steps_ok} of ${p.head.steps_total} steps passed so far` : '',
-      };
-    case 'green':
-      return {
-        title: `All ${total} checks pass on the head ${head}`,
-        detail: flaky ? `${flaky} passed only on retry` : '',
-      };
-    default:
-      return { title: p.bucket, detail: '' };
-  }
 }

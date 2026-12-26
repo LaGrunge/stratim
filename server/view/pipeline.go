@@ -283,8 +283,9 @@ type AfterView struct {
 // CauseView is the short first cause of a failed step, as a step.explained
 // event tells it, without the lines of the log.
 type CauseView struct {
-	// Kind names what found it: oom, timeout, error, mtr, panic, gtest,
-	// crash, ctest, cmake, ninja, compile, dh_install, debhelper or exit.
+	// Kind names what found it: oom, timeout, error, mtr, gotest,
+	// playwright, panic, gtest, crash, ctest, cmake, ninja, compile,
+	// dh_install, debhelper or exit.
 	Kind string `json:"kind"`
 	// Title is one line about it, at most 160 characters: text of the log.
 	Title string `json:"title"`

@@ -43,7 +43,9 @@ type PullTurnView struct {
 	WaitingSince string `json:"waiting_since,omitempty"`
 	// Also are the other obstacles: open_threads, conflicts, behind,
 	// ci_outdated (the last pipeline ran on an older head), no_ci (none ran, and
-	// none is waited for any more), no_reviewer, base_gone, dormant.
+	// none is waited for any more), no_reviewer, base_gone, dormant, ci_running
+	// (the head pipeline still runs: more may fail, and what failed can be
+	// restarted now).
 	Also []string `json:"also,omitempty"`
 	// Orphan is why nobody will ever move it: no_author, bot_author,
 	// no_main_owner, no_reviewer or parked.

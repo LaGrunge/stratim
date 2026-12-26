@@ -26,9 +26,11 @@ import { clock, KIND_WORD } from '../../lib/model/words';
 import { kindOf, type Kind } from '../../lib/model/kind';
 import { MAX_LISTED_CHECKS, type PullItem } from '../../lib/model/pullList';
 import { type PullState } from '../../lib/model/pullsSearch';
+import { kindBefore } from '../../lib/model/firstCause';
 import { causeGroups, runWord, stopError, type HeadLine } from '../../lib/model/pulls';
 import { shortAge, shortAgo } from '../../lib/time';
 import { reasonOf } from '../../lib/reason';
+import { MoreFailed } from '../MoreFailed';
 import { Glyph, Icon } from '../glyphs';
 
 const MAX_RUNS = 6;
@@ -131,12 +133,13 @@ function Causes({ it }: { it: PullItem }) {
       </h3>
       {groups.map(({ cause, steps }, i) => {
         const first = steps[0]!;
+        const kind = cause ? kindBefore(cause) : first.exit_code === undefined ? 'failed' : `exit ${first.exit_code}`;
         return (
           <div key={first.id} className={'cz' + (i === 0 ? ' first' : '')}>
             <Glyph kind={i === 0 ? 'cause' : 'fail'} />
             <div>
               <div className="x">
-                <b>{cause?.kind ?? (first.exit_code === undefined ? 'failed' : `exit ${first.exit_code}`)}</b>
+                {kind && <b>{kind}</b>}
                 {cause ? cause.title : 'cause not found yet'}
               </div>
               {steps.map((x) => (
@@ -224,7 +227,9 @@ function Checks({ it, checks, partial }: { it: PullItem; checks: Check[]; partia
             <span className="nm" title={names[i]}>
               {names[i]}
             </span>
-            <span title={c.failed_step?.name}>{c.failed_step?.name ?? word}</span>
+            <span title={c.failed_step_names?.join('\n')}>
+              {c.failed_step?.name ?? word} <MoreFailed names={c.failed_step_names} />
+            </span>
             <span className="d">{clock(c.duration_s)}</span>
           </div>
         );

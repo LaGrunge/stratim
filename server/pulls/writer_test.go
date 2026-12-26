@@ -272,7 +272,8 @@ func TestShown(t *testing.T) {
 		"reviewer asked": {func(p *model.Pull) { p.Reviewers = nil }, true},
 		"answered":       {func(p *model.Pull) { p.Reviewers[0].AnsweredAt = 9 }, false},
 		"CI runs":        {func(p *model.Pull) { p.HeadStatus, p.HeadCreatedAt, p.HeadFinishedAt = model.StatusRunning, 8, 9 }, false},
-		"main broken":    {func(p *model.Pull) { p.MainOwner, p.MainOwnerAt = "dora", 9 }, false}, // but what it waits for then
+		"main broken":    {func(p *model.Pull) { p.MainOwner, p.MainOwnerAt = "dora", 9 }, false},                               // but what it waits for then
+		"CI fails":       {func(p *model.Pull) { p.HeadFailingAt, p.Also = 9, []model.PullTag{model.PullTagCIRunning} }, false}, // but what it waits for then
 		"told of review": {func(p *model.Pull) { p.Reviews = model.PullReviewsRead }, true},
 	} {
 		is := base()

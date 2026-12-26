@@ -13,62 +13,11 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import type { Pipeline, PullAttempt, PullCommit, PullDetail, PullView, WorkflowCell } from '../api/types';
-import { blockerLine, buildMatrix, causeGroups, groupByBucket, headLine, nextMove, runWord, stopError } from './pulls';
+import type { Pipeline } from '../api/types';
+import { causeGroups, groupByBucket, headLine, nextMove, runWord, stopError } from './pulls';
 import { myMoves } from './moves';
+import { pipe, pull } from '../testing';
 import { began, shortAge, shortAgo } from '../time';
-
-function pipe(id: number, status: string, extra: Partial<Pipeline> = {}): Pipeline {
-  return {
-    id,
-    repo_id: 2,
-    repo: 'o/r',
-    number: id,
-    trigger: 'pull_request',
-    commit: 'c' + id,
-    url: '',
-    status,
-    steps_total: 10,
-    steps_ok: 10,
-    steps_failed: 0,
-    ...extra,
-  };
-}
-
-function pull(number: number, bucket: string, extra: Partial<PullView> = {}): PullView {
-  return {
-    repo: 'o/r',
-    repo_id: 2,
-    number,
-    title: 'PR ' + number,
-    draft: false,
-    head_sha: 'aaaaaaa1',
-    bucket,
-    attempt: 1,
-    head: null,
-    workflows: [],
-    ...extra,
-  };
-}
-
-const cell = (name: string, status: string, extra: Partial<WorkflowCell> = {}): WorkflowCell => ({
-  name,
-  pid: 1,
-  status,
-  failed_step: null,
-  flaky: false,
-  ...extra,
-});
-
-function attempt(id: number, status: string, cells: WorkflowCell[], extra: Partial<PullAttempt> = {}): PullAttempt {
-  return { pipeline: pipe(id, status), attempt: 1, superseded: false, workflows: cells, ...extra };
-}
-
-const commit = (sha: string, attempts: PullAttempt[], head = false): PullCommit => ({
-  sha,
-  is_head: head,
-  attempts: attempts.map((a, i) => ({ ...a, attempt: i + 1 })),
-});
 
 describe('groupByBucket', () => {
   it('puts the buckets in their order and an unknown one last', () => {
@@ -134,6 +83,25 @@ describe('nextMove', () => {
     });
   });
 
+  it('of a run that fails and goes on: the log until a check of it ended, there is nothing to restart yet', () => {
+    const at = (status: string, cause = false) =>
+      nextMove(
+        pull(1, 'fix_ci', {
+          head: pipe(1, 'running', { failed_steps: [step(cause)] }),
+          workflows: [
+            { name: 'w', status },
+            { name: 'v', status: 'running' },
+          ],
+        }),
+      );
+    expect(at('running')).toEqual({ t: 'cause', label: 'Open cause' });
+    expect(at('failure')).toEqual({ t: 'restart', label: 'Restart from failed', failedOnly: true });
+    expect(at('failure', true)).toEqual({ t: 'cause', label: 'Open cause' });
+    // a check that failed without a step
+    const lost = pull(1, 'fix_ci', { head: pipe(1, 'running'), workflows: [{ name: 'w', status: 'failure' }] });
+    expect(nextMove(lost).label).toBe('Restart from failed');
+  });
+
   it('restarts a stopped run and asks for a run without one', () => {
     expect(nextMove(pull(1, 'rerun_ci', { head: pipe(1, 'killed') }))).toEqual({
       t: 'restart',
@@ -166,6 +134,25 @@ describe('headLine', () => {
     expect(line('fix_ci', 'failure')).toEqual({ t: 'red' });
     expect(stopError(pipe(1, 'error', { error, failed_steps: [failed(1)] }))).toBeUndefined();
     expect(stopError(null)).toBeUndefined();
+  });
+
+  it('tells what failed of a run that goes on, also before its cause is found', () => {
+    const steps = [failed(1), failed(2, 'x'), failed(3, 'y')];
+    expect(line('fix_ci', 'running', { steps_failed: 3, failed_steps: steps })).toEqual({
+      t: 'failing',
+      step: steps[1],
+      cause: steps[1]!.cause,
+      more: '+2 more',
+    });
+    expect(line('fix_ci', 'running', { steps_failed: 1, failed_steps: [failed(1)] })).toEqual({
+      t: 'failing',
+      step: failed(1),
+      cause: undefined,
+      more: '',
+    });
+    expect(line('fix_ci', 'pending')).toEqual({ t: 'failing', step: undefined, cause: undefined, more: '' });
+    // what only the default branch fails too: nobody has to fix it yet
+    expect(line('running', 'running', { steps_failed: 1, failed_steps: [failed(1)] })).toEqual({ t: 'running' });
   });
 
   it('counts the other causes exactly only when every failed step is named', () => {
@@ -238,94 +225,5 @@ describe('shortAge', () => {
     expect(shortAgo('2026-12-01T11:52:00Z', now)).toBe('8m ago');
     expect(shortAgo('2026-12-01T11:59:50Z', now)).toBe('just now');
     expect(shortAgo(undefined, now)).toBe('');
-  });
-});
-
-describe('buildMatrix', () => {
-  // the mockup's #3312: green on the first commit, arm64 broken by the second,
-  // two checks broken by the head; autopilot failed then passed on the head
-  const detail: PullDetail = {
-    pull: pull(3312, 'fix_ci', { head_sha: 'head' }),
-    rows: ['amd64', 'arm64', 'autopilot', 'debian', 'pkg'],
-    event_id: 1,
-    commits: [
-      commit('first00', [
-        attempt(1, 'success', [
-          cell('amd64', 'success'),
-          cell('arm64', 'success'),
-          cell('autopilot', 'success'),
-          cell('debian', 'success'),
-          cell('pkg', 'success'),
-        ]),
-      ]),
-      commit('second0', [
-        attempt(2, 'failure', [
-          cell('amd64', 'success'),
-          cell('arm64', 'failure'),
-          cell('autopilot', 'success'),
-          cell('debian', 'success'),
-        ]),
-      ]),
-      commit(
-        'head',
-        [
-          attempt(3, 'killed', [cell('amd64', 'killed')], { superseded: true }),
-          attempt(4, 'failure', [
-            cell('amd64', 'failure'),
-            cell('arm64', 'failure'),
-            cell('autopilot', 'failure'),
-            cell('debian', 'success'),
-            cell('pkg', 'success'),
-          ]),
-          attempt(5, 'failure', [
-            cell('amd64', 'failure'),
-            cell('arm64', 'failure'),
-            cell('autopilot', 'success', { flaky: true }),
-            cell('debian', 'killed'),
-            cell('pkg', 'success'),
-          ]),
-        ],
-        true,
-      ),
-    ],
-  };
-  const m = buildMatrix(detail);
-  const verdict = (name: string) => m.rows.find((r) => r.name === name)!.verdict.text;
-
-  it('makes a column per attempt, oldest left, and knows the newest of the head', () => {
-    expect(m.columns.map((c) => c.pipelineId)).toEqual([1, 2, 3, 4, 5]);
-    expect(m.latest?.pipelineId).toBe(5);
-    expect(m.columns[3]!.of).toBe(3);
-  });
-
-  it('says since which commit a check is red', () => {
-    expect(verdict('amd64')).toBe('red since head');
-    expect(verdict('arm64')).toBe('red since second0');
-  });
-
-  it('marks the commits that broke a check, not a superseded one', () => {
-    expect(m.columns.filter((c) => c.brokeIt).map((c) => c.pipelineId)).toEqual([2, 4]);
-  });
-
-  it('tells a flake and a check killed on the last try only', () => {
-    expect(verdict('autopilot')).toBe('flake: passed on retry');
-    expect(verdict('debian')).toBe('killed on try 3 only');
-    expect(verdict('pkg')).toBe('green');
-  });
-
-  it('says which checks fail in the CI line', () => {
-    const line = blockerLine(detail.pull, m);
-    expect(line.title).toBe('2 checks fail on the head head, 2 attempts');
-    expect(line.detail).toContain('2 of 5 checks pass');
-    expect(line.detail).toContain('1 passed only on retry');
-  });
-
-  it('says never passed when a check was red from the start', () => {
-    const d: PullDetail = {
-      ...detail,
-      rows: ['x'],
-      commits: [commit('head', [attempt(9, 'failure', [cell('x', 'failure')])], true)],
-    };
-    expect(buildMatrix(d).rows[0]!.verdict.text).toBe('never passed');
   });
 });

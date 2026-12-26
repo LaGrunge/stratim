@@ -41,14 +41,14 @@ type Bucket string //	@name	Bucket
 
 // The buckets, in the order the list has them.
 const (
-	// BucketFixCI: its head pipeline failed.
+	// BucketFixCI: its head pipeline failed, or runs and will, as it is in its group.
 	BucketFixCI Bucket = "fix_ci"
 	// BucketRerunCI: no pipeline ran on its head, or the one that did was
 	// stopped.
 	BucketRerunCI Bucket = "rerun_ci"
 	// BucketApprove: its head pipeline waits for an approval.
 	BucketApprove Bucket = "approve"
-	// BucketRunning: its head pipeline runs or waits to.
+	// BucketRunning: its head pipeline runs or waits to, and nobody has to fix it yet.
 	BucketRunning Bucket = "running"
 	// BucketGreen: its head pipeline succeeded.
 	BucketGreen Bucket = "green"
@@ -107,8 +107,9 @@ type PullView struct {
 	PullReviewView
 	PullTurnView
 	Bucket Bucket `json:"bucket"`
-	// Since is when it came to its bucket: when its head pipeline finished,
-	// or was made; when it was updated if no pipeline ran on its head.
+	// Since is when it came to its bucket: when its head pipeline was seen to
+	// fail while it ran, else finished, or was made; when it was updated if no
+	// pipeline ran on its head.
 	Since string `json:"since,omitempty"`
 	// Attempt counts the pipelines of the pull request on its head commit;
 	// 0 when none ran.
@@ -412,7 +413,7 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 			}
 		}
 		for _, r := range rp.rows {
-			list.Counts.add(bucketOf(r.head))
+			list.Counts.add(bucketOf(r.pull, r.head))
 			if (q.Author == "" || strings.EqualFold(r.pull.Author, q.Author)) && (q.Person == "" || concerns(r.pull, q.Person)) &&
 				(len(q.Numbers) == 0 || slices.Contains(q.Numbers, r.pull.Number)) {
 				rows = append(rows, row{repo: repo, of: rp, pullRow: r})
@@ -429,7 +430,7 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 		v := newPullView(r.repo, r.pull, r.of.sync)
 		v.ReviewsStale = pulls.ReviewsAreStale(r.of.reviews, r.pull, now)
 		v.Attempt = r.n
-		v.Bucket = bucketOf(r.head)
+		v.Bucket = bucketOf(r.pull, r.head)
 		v.Since = TimeAt(r.pull.ForgeUpdatedAt)
 		v.Workflows = []WorkflowChip{}
 		if r.head != nil {
@@ -437,7 +438,7 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 			head := newPipelineView(r.repo, r.head, in)
 			v.Head = &head
 			v.adoptHead(&head)
-			v.Since = sinceOf(r.head)
+			v.Since = sinceOf(r.pull, r.head)
 			v.Workflows = chipsOf(r.head.Workflows)
 		}
 		list.Items = append(list.Items, v)
@@ -446,11 +447,26 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	return list, nil
 }
 
-// bucketOf is the bucket of a pull request whose head pipeline is p, nil
-// when none ran on its head.
-func bucketOf(p *model.Pipeline) Bucket {
+// failingAt is since when p, the head pipeline of the pull request, fails, which
+// was seen while it ran; 0 when it was not, or the pull request has no row.
+func failingAt(row *model.Pull, p *model.Pipeline) int64 {
+	if row == nil || row.HeadPipelineID != p.ID {
+		return 0
+	}
+	if ci := pulls.CIOf(p.Status); ci != pulls.CIRunning && ci != pulls.CIRed {
+		return 0 // ended since the row was read
+	}
+	return row.HeadFailingAt
+}
+
+// bucketOf is the bucket of a pull request, nil when it has no row, whose head
+// pipeline is p, nil when none ran on its head.
+func bucketOf(row *model.Pull, p *model.Pipeline) Bucket {
 	if p == nil {
 		return BucketRerunCI
+	}
+	if failingAt(row, p) != 0 {
+		return BucketFixCI
 	}
 	switch pulls.CIOf(p.Status) {
 	case pulls.CIRed:
@@ -468,7 +484,10 @@ func bucketOf(p *model.Pipeline) Bucket {
 
 // sinceOf is when a pull request came to the bucket its head pipeline puts
 // it in.
-func sinceOf(p *model.Pipeline) string {
+func sinceOf(row *model.Pull, p *model.Pipeline) string {
+	if at := failingAt(row, p); at != 0 {
+		return TimeAt(at)
+	}
 	if p.Finished > 0 {
 		return TimeAt(p.Finished)
 	}

@@ -1081,10 +1081,12 @@ func TestPulls(t *testing.T) {
 	asked.Unanswered = []view.PullUnanswered{{Login: "anna", Since: since(26 * time.Hour)}}
 	bot := view.PullView{Repo: "lagrunge/stratim", Number: 9, Title: "Bump", Author: "dep[bot]", PullTurnView: turn("ready_red", "author", time.Hour)}
 	bot.Orphan = "bot_author"
+	fails := view.PullView{Repo: "lagrunge/stratim", Number: 11, Title: "Steps", Author: "anna", PullTurnView: turn("ready_red", "author", 2*time.Minute, "anna")}
+	fails.Also = []string{"ci_running"}
 	runs := view.PullView{Repo: "lagrunge/stratim", Number: 10, Title: "Cache", Author: "anna", PullTurnView: turn("in_progress", "none", time.Minute)}
 	h.backend.pulls = &view.PullList{
-		Items:  []view.PullView{{Repo: "lagrunge/stratim", Number: 6, Title: "New"}, runs, bot, owed, asked},
-		Counts: view.PullCounts{Total: 6}, Errors: []view.RepoError{{Repo: "lagrunge/stratim", Code: "stale"}},
+		Items:  []view.PullView{{Repo: "lagrunge/stratim", Number: 6, Title: "New"}, runs, fails, bot, owed, asked},
+		Counts: view.PullCounts{Total: 7}, Errors: []view.RepoError{{Repo: "lagrunge/stratim", Code: "stale"}},
 	}
 	golden(t, "pulls", h.ok("ci_pulls", map[string]any{"repo": "lagrunge/stratim", "person": "@bert"}), 250)
 	assert.Equal(t, view.PullQuery{Repos: []string{"lagrunge/stratim"}, Person: "@bert"}, h.backend.pullsQuery)

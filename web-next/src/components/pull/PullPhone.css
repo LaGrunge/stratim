@@ -35,5 +35,40 @@
       margin-inline: -16px;
       padding-inline: 16px;
     }
+    /* one or two runs and the verdict fit the window: what is long goes on in the next line */
+    .pull .mx.few {
+      table-layout: fixed;
+      font-size: 13px;
+    }
+    .pull .mx.few :is(th, td, .w) {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .pull .mx.few .nm {
+      min-width: 0;
+      width: 29%;
+      padding: 4px 4px 4px 12px;
+    }
+    .pull .mx.few .vd {
+      min-width: 0;
+      width: 22%;
+      padding: 4px 6px;
+    }
+    .pull .mx.few .colh {
+      padding: 4px 6px;
+    }
+    .pull .mx.few .colh .a {
+      flex-wrap: wrap;
+      gap: 0 6px;
+    }
+    .pull .mx.few td a {
+      flex-wrap: wrap;
+      align-content: center;
+      gap: 0 5px;
+      padding: 4px 6px;
+    }
+    .pull .mx.few td .w {
+      max-width: calc(100% - 17px);
+    }
   }
 }

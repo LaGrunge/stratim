@@ -17,7 +17,7 @@
 // loading older pages as it scrolls. Virtualised; j/k move, Enter opens, f filters.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { getRouteApi, useNavigate, useRouterState } from '@tanstack/react-router';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { q } from '../../lib/api/client';
 import type { PipelinesQuery } from '../../lib/api/types';
@@ -84,7 +84,6 @@ export function PipelinesPage() {
     query === undefined &&
     ((search.repo === undefined && scopeState.auto && !scopeState.mine) || (search.scope === 'mine' && !who.data));
   const now = useClock(30_000);
-  const href = useRouterState({ select: (s) => s.location.pathname + s.location.searchStr });
   const filterRef = useRef<HTMLButtonElement>(null);
   const phone = useLayout() === 'phone';
   const styled = useStyled(narrow);
@@ -141,7 +140,7 @@ export function PipelinesPage() {
         </div>
         <RunButton repos={search.repo ?? scope} />
       </div>
-      <FilterBar css={narrow} search={search} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
+      <FilterBar css={narrow} search={search} counts={counts} firstRef={filterRef} onChange={setSearch} />
       {unread.error ? (
         <Unread title="The pipelines could not be read." error={unread.error} onRetry={unread.retry}>
           <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />

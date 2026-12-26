@@ -521,7 +521,7 @@ func TestTurnIsKept(t *testing.T) {
 			MergeState: pick(r, model.PullMergeStateReady, model.PullMergeStateBehind, model.PullMergeStateBlocked, model.PullMergeStateUnknown),
 			MergeHeld:  pick(r, "", model.PullMergeStateReady, model.PullMergeStateConflicts), ConflictSince: at(), BehindSince: at(), BaseGoneSince: pick(r, 0, 0, at()),
 			HeadPipelineID: r.Int64N(4), HeadStatus: pick(r, model.StatusSuccess, model.StatusSuccess, model.StatusFailure, model.StatusRunning, model.StatusBlocked, model.StatusKilled),
-			HeadFinishedAt: at(), HeadStale: r.IntN(3) == 0, MainOwner: pick(r, "", "carl"), ReviewOf: r.Int64N(3), OpenThreads: r.IntN(2),
+			HeadFinishedAt: at(), HeadFailingAt: pick(r, 0, at()), HeadStale: r.IntN(3) == 0, MainOwner: pick(r, "", "carl"), ReviewOf: r.Int64N(3), OpenThreads: r.IntN(2),
 		}
 		for _, login := range []string{"bert", "dora"} {
 			if r.IntN(3) > 0 {

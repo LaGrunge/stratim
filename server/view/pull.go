@@ -79,6 +79,9 @@ type WorkflowCell struct {
 	DurationS *int64 `json:"duration_s,omitempty"`
 	// FailedStep is its first step that failed, its failure not ignored.
 	FailedStep *FailedStepRef `json:"failed_step"`
+	// FailedStepNames are the names of all its steps that failed, that of
+	// FailedStep first.
+	FailedStepNames []string `json:"failed_step_names,omitempty"`
 	// Flaky marks one that succeeded after it failed in an earlier attempt
 	// of the same commit.
 	Flaky bool `json:"flaky"`
@@ -181,13 +184,13 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 
 	v.Workflows = []WorkflowChip{}
 	head, attempts := headAttempt(pr, pipelines, headSHA)
-	v.Bucket = bucketOf(head)
+	v.Bucket = bucketOf(pr, head)
 	v.Since = v.UpdatedAt
 	if head != nil {
 		hv := newPipelineView(repo, head, in)
 		v.Head = &hv
 		v.adoptHead(&hv)
-		v.Since = sinceOf(head)
+		v.Since = sinceOf(pr, head)
 		v.Workflows = chipsOf(head.Workflows)
 		v.Attempt = attempts
 	}
@@ -295,12 +298,15 @@ func cellsOf(workflows []*model.Workflow, causes Causes) []WorkflowCell {
 			cell.DurationS = &d
 		}
 		for _, step := range w.Children {
-			if summary.StepFailed(step) {
+			if !summary.StepFailed(step) {
+				continue
+			}
+			cell.FailedStepNames = append(cell.FailedStepNames, step.Name)
+			if cell.FailedStep == nil {
 				cell.FailedStep = &FailedStepRef{ID: step.ID, Name: step.Name}
 				if cause := causes.of(step); cause != nil {
 					cell.FailedStep.CauseTitle = cause.Title
 				}
-				break
 			}
 		}
 		cells = append(cells, cell)

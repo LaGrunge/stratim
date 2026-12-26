@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -58,6 +59,9 @@ func (w *Writer) settle(repo *model.Repo) func(*model.Pull, model.PullAround) bo
 		if changed {
 			row.MainOwner, row.MainOwnerAt = around.MainOwner, w.now().Unix()
 		}
+		if at := failingAt(row, around.Failing, w.now()); at != row.HeadFailingAt {
+			row.HeadFailingAt, changed = at, true
+		}
 		// a forge that is not known just now tells what it did before
 		tells := tells || err != nil && row.Reviews != model.PullReviewsUnsupported
 		turn := turnOf(row, around.Settings, tells, w.now())
@@ -65,6 +69,18 @@ func (w *Writer) settle(repo *model.Repo) func(*model.Pull, model.PullAround) bo
 		row.PullTurn = turn
 		return changed
 	}
+}
+
+// failingAt is since when the head of the row fails, as seen at now: since it was
+// first seen to while it runs, and once it ended red.
+func failingAt(row *model.Pull, failing bool, now time.Time) int64 {
+	switch {
+	case failing:
+		return cmp.Or(row.HeadFailingAt, now.Unix())
+	case row.HeadStatus.Failed():
+		return row.HeadFailingAt
+	}
+	return 0
 }
 
 // during is the Writer of a read: types.ErrPullReadOver once a later one of
@@ -111,6 +127,19 @@ func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change f
 	return w.applied(repo, number, was, is, err)
 }
 
+// applyCI is Apply when only the CI may have changed. It tells whether the head of
+// the pull request is the pipeline, and fails by now though it runs.
+func (w *Writer) applyCI(repo *model.Repo, number, pipelineID int64) (failing bool, err error) {
+	settle := w.settle(repo)
+	was, is, err := w.store.PullApply(repo, number, w.read, unchanged, func(row *model.Pull, around model.PullAround) bool {
+		changed := settle(row, around)
+		failing = row.HeadPipelineID == pipelineID && row.HeadFailingAt != 0
+		return changed
+	})
+	_, err = w.applied(repo, number, was, is, err)
+	return failing, err
+}
+
 // applyReview is Apply of a read of the review of the pull request: change
 // gives its threads too, nil for those kept to stay.
 func (w *Writer) applyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool)) (bool, error) {
@@ -139,13 +168,17 @@ func (w *Writer) applied(repo *model.Repo, number int64, was, is *model.Pull, er
 
 // shown tells whether anything one looking at the pull request sees changed
 // that no other event tells: not when it was read, nor what is only counted
-// with, nor how far its head pipeline is, whose own events tell that, but for
-// its approval, which has none, and what it waits for since.
+// with, nor how far its head pipeline is, whose own events tell that, its end too,
+// but for its approval, which has none, and what it waits for since.
 func shown(was, is *model.Pull) bool {
 	seen := func(p *model.Pull) model.Pull {
 		s := *p
 		s.ID, s.Rev, s.SyncedAt, s.UnlistedAt = 0, 0, 0, 0
-		s.LastPushAt, s.LastAuthorAt, s.HeadFinishedAt, s.HeadCreatedAt, s.ReopenedAt = 0, 0, 0, 0, 0
+		s.LastPushAt, s.LastAuthorAt, s.HeadFinishedAt, s.HeadCreatedAt, s.HeadFailingAt, s.ReopenedAt = 0, 0, 0, 0, 0, 0
+		s.Also = slices.DeleteFunc(slices.Clone(s.Also), func(tag model.PullTag) bool { return tag == model.PullTagCIRunning })
+		if len(s.Also) == 0 {
+			s.Also = nil
+		}
 		if s.HeadStatus != model.StatusBlocked {
 			s.HeadStatus = ""
 		}

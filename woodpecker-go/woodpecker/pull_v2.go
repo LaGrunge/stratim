@@ -88,7 +88,8 @@ type PullView struct {
 	Unreviewed bool `json:"unreviewed,omitempty"`
 	// Unanswered are those whose word the author has yet to answer.
 	Unanswered []PullUnanswered `json:"unanswered,omitempty"`
-	// Bucket is fix_ci, rerun_ci, approve, running or green.
+	// Bucket is fix_ci (its head failed, or runs and will), rerun_ci, approve,
+	// running or green.
 	Bucket    string         `json:"bucket"`
 	Since     string         `json:"since,omitempty"`
 	Attempt   int            `json:"attempt"`
@@ -181,7 +182,10 @@ type WorkflowCell struct {
 	Status     string         `json:"status"`
 	DurationS  *int64         `json:"duration_s,omitempty"`
 	FailedStep *FailedStepRef `json:"failed_step"`
-	Flaky      bool           `json:"flaky"`
+	// FailedStepNames are the names of all its steps that failed, that of
+	// FailedStep first.
+	FailedStepNames []string `json:"failed_step_names,omitempty"`
+	Flaky           bool     `json:"flaky"`
 }
 
 // FailedStepRef is a failed step, with the title of its cause once found.

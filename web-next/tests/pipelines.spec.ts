@@ -174,3 +174,13 @@ test('Pull requests of other repositories begin at the top too', async ({ page }
   await expect(n).toContainText('200 open');
   await expect.poll(() => scroller.evaluate((e) => e.scrollTop)).toBe(0);
 });
+
+test('every state is drawn', async ({ page }) => {
+  await page.goto('/pipelines');
+  await expect(page.locator('.prow svg.g').first()).toBeVisible();
+  expect(await page.locator('svg.g').evaluateAll((l) => l.filter((e) => !e.querySelector('circle, path')).length)).toBe(
+    0,
+  );
+  // nothing of them comes with the text that is copied
+  expect(await page.locator('svg.g').evaluateAll((l) => l.map((e) => e.textContent).join(''))).toBe('');
+});
