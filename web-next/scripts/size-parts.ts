@@ -38,7 +38,7 @@ export const BUDGETS: Record<string, Budget> = {
   pulls: { name: 'Pull requests', js: 29.45, css: 3.4 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 12.7, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
-  pipelines: { name: 'Pipelines', js: 23.9, css: 2.2 },
+  pipelines: { name: 'Pipelines', js: 24, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 66, css: 7.7 },
   'r._owner._repo.settings.crons': { name: 'the crons of a repository', js: 25, css: 3.8 },
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 33.4, css: 3.12 },
@@ -93,7 +93,7 @@ export const BUDGETS: Record<string, Budget> = {
   AgentForm: { name: 'the form of an agent', js: 3, within: 'Agents' },
   Queue: { name: 'the queue in the settings', js: 11, css: 2.35, within: 'settings_._level._-_section_' },
   About: { name: 'the version in the settings', js: 1.4, css: 0.7, within: 'settings_._level._-_section_' },
-  Forges: { name: 'the forges in the settings', js: 13.7, css: 1.45, within: 'settings_._level._-_section_' },
+  Forges: { name: 'the forges in the settings', js: 13.75, css: 1.45, within: 'settings_._level._-_section_' },
   ForgeForm: { name: 'the form of a forge', js: 5.1, within: 'Forges' },
   Repository: {
     name: 'the repository in the settings',

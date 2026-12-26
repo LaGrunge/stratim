@@ -18,17 +18,16 @@ import type { RefObject } from 'react';
 import { optionsOf, SORT_META, type PullItem } from '../../lib/model/pullList';
 import { PULL_SORTS, type PullSort, type PullsSearch } from '../../lib/model/pullsSearch';
 import { Avatar } from '../avatar';
+import { Address } from '../filters/Address';
 import { Find } from '../filters/Find';
 import { OnlyRepos } from '../filters/OnlyRepos';
 import { Pick } from '../filters/Pick';
-import { Icon } from '../glyphs';
 
 export function PullsFilters({
   items,
   search,
   text,
   me,
-  href,
   inputRef,
   onText,
   onChange,
@@ -39,8 +38,6 @@ export function PullsFilters({
   /** what is typed in the search, before the URL has it */
   text: string;
   me?: string;
-  /** the address of the list as it stands, to show that filters live in it */
-  href: string;
   inputRef: RefObject<HTMLInputElement | null>;
   onText: (text: string) => void;
   onChange: (patch: Partial<PullsSearch>) => void;
@@ -80,10 +77,7 @@ export function PullsFilters({
         options={optionsOf(items, (it) => it.target, search.into)}
         onPick={(into) => onChange({ into })}
       />
-      <span className="fb-url" title={href}>
-        <Icon name="filter" size={14} />
-        <span className="u">{href}</span>
-      </span>
+      <Address />
     </div>
   );
 }

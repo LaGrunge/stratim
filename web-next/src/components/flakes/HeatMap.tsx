@@ -37,6 +37,7 @@ export function HeatMap({ steps, dates, counted, open, now, onOpen }: StepsProps
     () => new Set(steps.flatMap((s) => dates.map((_, d) => cellOf(s, d, counted).look))),
     [steps, dates, counted],
   );
+  const labels = useMemo(() => steps.map((s) => `${stepSaid(s, now)}. Left and Right go over the days`), [steps, now]);
   // of the box, not of each row: a row is drawn again only when it changes
   const rowOf = (e: { target: EventTarget }) => {
     const id = (e.target as Element).closest<HTMLElement>('[data-row]')?.dataset.row;
@@ -70,36 +71,8 @@ export function HeatMap({ steps, dates, counted, open, now, onOpen }: StepsProps
       onFocus={(e) => setOn(rowOf(e))}
       onBlur={() => setOn(undefined)}
     >
-      <div className="hr hh" aria-hidden="true">
-        <span />
-        <div className="ws">
-          {weeks.map((first) => (
-            <span key={first}>
-              <b>
-                {first === n - WEEK ? (
-                  <>
-                    <s>Last </s>7 days
-                  </>
-                ) : (
-                  <>
-                    <s>Week of </s>
-                    {dayName(dates[first]!)}
-                  </>
-                )}
-              </b>
-              <span className="ds">
-                {dates.slice(first, first + WEEK).map((date) => (
-                  <i key={date} className={/^S/.test(weekday(date)) ? 'we' : undefined}>
-                    {Number(date.slice(8))}
-                  </i>
-                ))}
-              </span>
-            </span>
-          ))}
-        </div>
-        <span className="num">Flakes</span>
-      </div>
-      {steps.map((s) => (
+      <Head dates={dates} weeks={weeks} />
+      {steps.map((s, i) => (
         <Row
           key={s.id}
           s={s}
@@ -108,7 +81,7 @@ export function HeatMap({ steps, dates, counted, open, now, onOpen }: StepsProps
           counted={counted}
           open={s.id === open}
           at={s.id === on ? day : undefined}
-          label={`${stepSaid(s, now)}. Left and Right go over the days`}
+          label={labels[i]!}
         />
       ))}
       <Legend looks={looks} />
@@ -118,6 +91,40 @@ export function HeatMap({ steps, dates, counted, open, now, onOpen }: StepsProps
     </CellTips>
   );
 }
+
+const Head = memo(function Head({ dates, weeks }: { dates: readonly string[]; weeks: readonly number[] }) {
+  return (
+    <div className="hr hh" aria-hidden="true">
+      <span />
+      <div className="ws">
+        {weeks.map((first) => (
+          <span key={first}>
+            <b>
+              {first === dates.length - WEEK ? (
+                <>
+                  <s>Last </s>7 days
+                </>
+              ) : (
+                <>
+                  <s>Week of </s>
+                  {dayName(dates[first]!)}
+                </>
+              )}
+            </b>
+            <span className="ds">
+              {dates.slice(first, first + WEEK).map((date) => (
+                <i key={date} className={/^S/.test(weekday(date)) ? 'we' : undefined}>
+                  {Number(date.slice(8))}
+                </i>
+              ))}
+            </span>
+          </span>
+        ))}
+      </div>
+      <span className="num">Flakes</span>
+    </div>
+  );
+});
 
 const Row = memo(function Row({
   s,
@@ -146,18 +153,14 @@ const Row = memo(function Row({
       <StepName s={s} />
       <span className="ws" aria-hidden="true">
         {weeks.map((first) => (
-          <span key={first} className="wc">
-            {dates.slice(first, first + WEEK).map((date, i) => {
-              const d = first + i;
-              const cell = cellOf(s, d, counted);
-              return (
-                <i key={date} className={'c-' + cell.look + (d === at ? ' at' : '')} data-cell={`${s.id}.${d}`}>
-                  {cell.flakes > 0 && <b>{cell.flakes}</b>}
-                  {cell.real > 0 && <Glyph kind="fail" size={8} />}
-                </i>
-              );
-            })}
-          </span>
+          <Days
+            key={first}
+            s={s}
+            dates={dates}
+            first={first}
+            counted={counted}
+            at={at !== undefined && at >= first && at < first + WEEK ? at : undefined}
+          />
         ))}
       </span>
       <span className="tot">
@@ -165,6 +168,30 @@ const Row = memo(function Row({
         <small>{percent(s.flakes, s.runs)}</small>
       </span>
     </button>
+  );
+});
+
+/** A week of a step by itself: a key goes on by a day, not over all of them. */
+const Days = memo(function Days({
+  s,
+  dates,
+  first,
+  counted,
+  at,
+}: Pick<StepsProps, 'dates' | 'counted'> & { s: Step; first: number; at?: number }) {
+  return (
+    <span className="wc">
+      {dates.slice(first, first + WEEK).map((date, i) => {
+        const d = first + i;
+        const cell = cellOf(s, d, counted);
+        return (
+          <i key={date} className={'c-' + cell.look + (d === at ? ' at' : '')} data-cell={`${s.id}.${d}`}>
+            {cell.flakes > 0 && <b>{cell.flakes}</b>}
+            {cell.real > 0 && <Glyph kind="fail" size={8} />}
+          </i>
+        );
+      })}
+    </span>
   );
 });
 
@@ -180,7 +207,7 @@ const LOOKS: [Cell['look'], string][] = [
 /** Told only when the map has some. */
 const RARE = new Set<Cell['look']>(['unknown', 'open']);
 
-function Legend({ looks }: { looks: ReadonlySet<Cell['look']> }) {
+const Legend = memo(function Legend({ looks }: { looks: ReadonlySet<Cell['look']> }) {
   return (
     <div className="lgd">
       {LOOKS.filter(([look]) => !RARE.has(look) || looks.has(look)).map(([look, words]) => (
@@ -196,4 +223,4 @@ function Legend({ looks }: { looks: ReadonlySet<Cell['look']> }) {
       <em>Click a day for its failures, a step for its panel</em>
     </div>
   );
-}
+});

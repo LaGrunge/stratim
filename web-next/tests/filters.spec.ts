@@ -226,3 +226,25 @@ test('Jump to finds any repository of the user, read once it is opened', async (
   await expect(page).toHaveURL(/repo=acme(\/|%2F)tool-190/);
   expect(asked).toHaveLength(1);
 });
+
+test('the address that is shown follows the filters, back and forward', async ({ page }) => {
+  const shown = page.locator('.fb-url');
+  const same = async () => {
+    const { pathname, search } = new URL(page.url());
+    await expect(shown.locator('.u')).toHaveText(pathname + search);
+    await expect(shown).toHaveAttribute('title', pathname + search);
+  };
+  await page.goto('/pipelines?status=failure');
+  await same();
+  await page.goto('/pulls?state=failing');
+  await same();
+  await page.locator('[data-tab=all]').click();
+  await expect(page).toHaveURL(/pulls$/);
+  await same();
+  await page.goBack();
+  await expect(page).toHaveURL(/failing/);
+  await same();
+  await page.goForward();
+  await expect(page).toHaveURL(/pulls$/);
+  await same();
+});

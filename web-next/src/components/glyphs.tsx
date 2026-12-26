@@ -15,7 +15,7 @@
 // Status glyphs and icons, drawn from the SVG sprite in index.html. Each
 // status has its own shape (ring, disc, half disc, ring with a dot, struck
 // ring, dash) so that it reads without color.
-import { useState } from 'react';
+import { useState, type SVGProps } from 'react';
 import type { Kind } from '../lib/model/kind';
 
 /** The period of the running glyph's beat: here only, the glyph sets its duration from it. */
@@ -27,21 +27,29 @@ export const BEAT_MS = 2400;
  */
 export const beatDelay = (now = performance.now()) => `-${Math.round(now % BEAT_MS)}ms`;
 
+/**
+ * What is in the symbol of a glyph, read from the sprite once: a list has
+ * hundreds of glyphs, and for each use of a symbol the browser makes a tree of
+ * elements of its own. Without its line breaks, which would be text of the page.
+ * There is no sprite in a test without a page.
+ */
+const insides: Record<string, { __html: string }> = {};
+const insideOf = (kind: string) =>
+  (insides[kind] ??= {
+    __html: globalThis.document?.getElementById('g-' + kind)?.innerHTML.replace(/\n\s*/g, '') ?? '',
+  });
+
 export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause' | 'credit'; size?: number; label?: string }) {
-  const a11y = { 'aria-hidden': label ? undefined : true, 'aria-label': label, role: label ? 'img' : undefined };
-  if (kind === 'run') return <RunGlyph size={size} a11y={a11y} />;
-  return (
-    <svg
-      className={'g g-' + kind}
-      width={size}
-      height={size}
-      aria-hidden={label ? undefined : true}
-      aria-label={label}
-      role={label ? 'img' : undefined}
-    >
-      <use href={'#g-' + kind} />
-    </svg>
-  );
+  const svg = {
+    className: 'g g-' + kind,
+    width: size,
+    height: size,
+    viewBox: '0 0 12 12',
+    'aria-hidden': label ? undefined : true,
+    'aria-label': label,
+    role: label ? 'img' : undefined,
+  };
+  return kind === 'run' ? <RunGlyph svg={svg} /> : <svg {...svg} dangerouslySetInnerHTML={insideOf(kind)} />;
 }
 
 /**
@@ -49,10 +57,10 @@ export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause' | 'cred
  * beat; a ring with a dot, still, when motion is reduced. Its place in the
  * beat is taken once, when it is first drawn: a render does not move it.
  */
-function RunGlyph({ size, a11y }: { size: number; a11y: Record<string, unknown> }) {
+function RunGlyph({ svg }: { svg: SVGProps<SVGSVGElement> }) {
   const [delay] = useState(() => beatDelay());
   return (
-    <svg className="g g-run" width={size} height={size} viewBox="0 0 12 12" {...a11y}>
+    <svg {...svg}>
       <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
       <circle
         className="beat"
