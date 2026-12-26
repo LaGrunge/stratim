@@ -1083,7 +1083,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Deletes the given org with its repos, their pipelines and logs, and its secrets, registries\nand agents. Requires admin rights.",
+                "description": "Deletes the given org with its repos, their pipelines and logs, and its secrets, registries\nand agents. Requires admin rights. 409 with how many while pipelines of its repos are not\nover.",
                 "produces": [
                     "text/plain"
                 ],
@@ -4866,7 +4866,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Deletes the given user, and the organization that is theirs alone with all of it. The only\nadmin who has signed in stays: 409. Requires admin rights.",
+                "description": "Deletes the given user, and the organization that is theirs alone with all of it. The only\nadmin who has signed in stays: 409. So does who has such an organization while pipelines of its\nrepos are not over. Requires admin rights.",
                 "produces": [
                     "text/plain"
                 ],
@@ -6262,7 +6262,7 @@ const docTemplate = `{
         },
         "/v2/orgs/{org_id}/contents": {
             "get": {
-                "description": "How many repos it has, with how many pipelines, and how many secrets, registries and agents of its own. For\nadmins of the server, who alone may delete it; not with a bot token.",
+                "description": "How many repos it has, with how many pipelines, and how many secrets, registries and agents of its own; and\nwhich pipelines are not over: it is not deleted before they are. For admins of the server, who alone may\ndelete it; not with a bot token.",
                 "produces": [
                     "application/json"
                 ],
@@ -14026,6 +14026,13 @@ const docTemplate = `{
                 },
                 "secrets": {
                     "type": "integer"
+                },
+                "unfinished": {
+                    "description": "Unfinished are the pipelines of its repos that are not over: it is not deleted\nbefore they are.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/UnfinishedPipeline"
+                    }
                 }
             }
         },

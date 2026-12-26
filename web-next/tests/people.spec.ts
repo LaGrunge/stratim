@@ -247,6 +247,51 @@ test('one that somebody else deleted meanwhile is not asked about any more', asy
   await expect(row(page, 5)).toHaveCount(0);
 });
 
+for (const of of [
+  { path: ORGS, name: ACME, word: 'it' },
+  { path: USERS, name: 'bob', word: 'bob' },
+])
+  test(`${of.name} is not deleted before the pipelines are over, which can be canceled`, async ({ page }) => {
+    const sent = changes(page);
+    await fixture(page, 'running=2');
+    await open(page, of.path);
+    await pick(page, of.name, 'Delete…');
+    await expect(question(page)).toContainText(
+      `2 pipelines have not finished: ${of.word} can be deleted once they are over.`,
+    );
+    await expect(button(page, 'Delete')).toHaveCount(0);
+    const name = page.getByLabel(`Type ${ACME} to delete it`);
+    if (of.path === ORGS) {
+      await name.fill(ACME);
+      await page.keyboard.press('Enter');
+    }
+    await button(page, 'Cancel them').click();
+    await expect(question(page)).toContainText('1 canceled pipeline is still to stop on its agent');
+    await expect(button(page, 'Delete')).toHaveCount(0);
+    expect(sent.filter((s) => s.method === 'DELETE')).toEqual([]);
+    // read again by itself; what began meanwhile is refused in words, then told
+    await expect(button(page, 'Delete')).toBeVisible({ timeout: 10_000 });
+    await fixture(page, 'running=1');
+    await button(page, 'Delete').click();
+    await expect(question(page).getByRole('alert').filter({ hasText: 'not deleted' })).toContainText(
+      '1 pipeline has not finished',
+    );
+    await expect(button(page, 'Cancel it')).toBeVisible();
+  });
+
+test('a deletion that went halfway is told, and goes on once more', async ({ page }) => {
+  await open(page, ORGS);
+  await pick(page, ACME, 'Delete…');
+  await page.getByLabel(`Type ${ACME} to delete it`).fill(ACME);
+  await fixture(page, 'answers=part');
+  await button(page, 'Delete').click();
+  await expect(question(page).getByRole('alert').filter({ hasText: 'not deleted' })).toHaveText(
+    'It was not deleted. Its repositories are turned off, and deleted only in part: the store of the logs failed. Delete it once more.',
+  );
+  await button(page, 'Delete').click();
+  await expect(said(page)).toContainText(`${ACME} is deleted.`);
+});
+
 test('an organization is deleted once its name is typed, with what is lost told', async ({ page }) => {
   const sent = changes(page);
   await open(page, ORGS);

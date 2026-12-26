@@ -95,6 +95,9 @@ type OrgContents struct {
 	Secrets    int64 `json:"secrets"`
 	Registries int64 `json:"registries"`
 	Agents     int64 `json:"agents"`
+	// Unfinished are the pipelines of its repos that are not over: it is not deleted
+	// before they are.
+	Unfinished []UnfinishedPipeline `json:"unfinished"`
 } //	@name	OrgContents
 
 // ServerOrgList are the organizations of the server, but those of users.
@@ -220,8 +223,21 @@ func (s *Service) OrgContents(a *Access, org *model.Org) (*OrgContents, error) {
 	if err != nil {
 		return nil, err
 	}
+	repos, err := a.Store().OrgRepoList(org, everyone())
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(repos))
+	for _, repo := range repos {
+		ids = append(ids, repo.ID)
+	}
+	left, err := a.Store().PipelinesUnfinished(ids...)
+	if err != nil {
+		return nil, err
+	}
 	return &OrgContents{
 		Name: org.Name, Repos: has.Repos, Pipelines: has.Pipelines, Secrets: has.Secrets, Registries: has.Registries, Agents: has.Agents,
+		Unfinished: Unfinished(left),
 	}, nil
 }
 

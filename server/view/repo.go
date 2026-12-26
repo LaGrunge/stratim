@@ -275,6 +275,17 @@ type UnfinishedPipeline struct {
 	Canceled bool `json:"canceled"`
 } //	@name	UnfinishedPipeline
 
+// Unfinished tells of the pipelines the store has as unfinished.
+func Unfinished(left []*model.Pipeline) []UnfinishedPipeline {
+	list := make([]UnfinishedPipeline, 0, len(left))
+	for _, pl := range left {
+		list = append(list, UnfinishedPipeline{
+			ID: pl.ID, Number: pl.Number, Canceled: pl.Status == model.StatusKilled || pl.Status == model.StatusCanceled,
+		})
+	}
+	return list
+}
+
 // RepoContents are how many things there are of a repo that go with it when it is
 // deleted.
 type RepoContents struct {

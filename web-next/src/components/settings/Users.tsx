@@ -17,7 +17,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { addUser, deleteUser, resetToken, setAdmin, type NewUser } from '../../lib/api/people';
+import { addUser, deleteUser, resetToken, setAdmin, whyNot, type NewUser } from '../../lib/api/people';
 import { userContentsQ, usersQ } from '../../lib/api/peopleList';
 import { keys } from '../../lib/api/client';
 import type { UserList, UserRow } from '../../lib/api/types';
@@ -45,6 +45,7 @@ import type { HandOverProps } from './HandOver';
 import { Ask, RowMenu } from './Ask';
 import { NotDone } from './HeldParts';
 import { ServerList, Unlisted } from './ServerList';
+import { Unfinished, untilOver } from './Unfinished';
 import type { UserFormProps } from './UserForm';
 import { useRows } from './useRows';
 
@@ -285,8 +286,14 @@ function Delete({
   onYes: () => void;
   onNo: () => void;
 }) {
-  const read = useQuery({ ...userContentsQ(of.id), enabled: !last });
+  const contents = userContentsQ(of.id);
+  const read = useQuery({
+    ...contents,
+    enabled: !last,
+    refetchInterval: ({ state }) => untilOver.refetchInterval({ state: { data: state.data?.org } }),
+  });
   const is = read.data;
+  const waits = !!is?.org?.unfinished?.length;
   const left = is ? leftBehind(is).length : 0;
   const lost = is?.org && lostWord(is.org);
   return (
@@ -297,7 +304,7 @@ function Delete({
       yes="Delete"
       doing="Deleting…"
       bad
-      onYes={last ? undefined : is && onYes}
+      onYes={last || !is || waits ? undefined : onYes}
     >
       {last ? (
         LAST
@@ -321,6 +328,12 @@ function Delete({
             `${count(is.tokens, 'token')} for bots of theirs ${is.tokens === 1 ? 'stops' : 'stop'} to work. `}
           {mine && 'It is you: you are signed out. '}
           {backWord(of, open)}
+          <Unfinished
+            left={is.org?.unfinished}
+            what={`${of.login} can be deleted`}
+            contents={contents.queryKey}
+            whyNot={whyNot}
+          />
         </>
       ) : read.error && !read.isFetching ? (
         <span role="alert">

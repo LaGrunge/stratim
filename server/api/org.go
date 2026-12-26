@@ -15,8 +15,10 @@
 package api
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // GetOrgs
@@ -239,7 +242,8 @@ func PatchOrg(c *gin.Context) {
 //
 //	@Summary		Delete an organization
 //	@Description	Deletes the given org with its repos, their pipelines and logs, and its secrets, registries
-//	@Description	and agents. Requires admin rights.
+//	@Description	and agents. Requires admin rights. 409 with how many while pipelines of its repos are not
+//	@Description	over.
 //	@Router			/orgs/{org_id} [delete]
 //	@Produce		plain
 //	@Success		204
@@ -251,32 +255,53 @@ func DeleteOrg(c *gin.Context) {
 	org := session.Org(c)
 
 	if err := withoutOrg(c, org, func() error { return _store.OrgDelete(org.ID) }); err != nil {
-		handleDBError(c, err)
+		abortWithoutOrg(c, err, org.Name, "Its", "it")
 		return
 	}
 
 	c.Status(http.StatusNoContent)
 }
 
+// deletedPart is why not all was deleted: what failed after the repos were turned off.
+type deletedPart struct {
+	what string
+	error
+}
+
+func (e *deletedPart) Unwrap() error { return e.error }
+
 // withoutOrg has deletes delete the organization in the store, and all of it that is not
 // there: before, the logs of its repos, which are turned off; after, the work of its agents.
+// Nothing is touched while a pipeline of them is not over, see refuseUnfinished. The error
+// is a *deletedPart once something is.
 func withoutOrg(c *gin.Context, org *model.Org, deletes func() error) error {
-	_store, all := store.FromContext(c), &model.ListOptionsWithAll{All: true}
-	repos, err := _store.OrgRepoList(org, all)
+	_store := store.FromContext(c)
+	repos, unlock, err := lockReposOf(c, _store, org)
 	if err != nil {
 		return err
 	}
-	for _, repo := range repos {
-		if err := turnOffForGood(c, _store, repo); err != nil {
+	defer unlock()
+	agents, err := _store.AgentListForOrg(org.ID, &model.ListOptionsWithAll{All: true})
+	if err != nil {
+		return err
+	}
+	if err := turnOffFinished(_store, repos); err != nil {
+		return err
+	}
+
+	part := func(what string, err error) error {
+		if len(repos) == 0 || errors.Is(err, types.ErrRecordNotExist) {
 			return err
 		}
+		return &deletedPart{what, err}
 	}
-	agents, err := _store.AgentListForOrg(org.ID, all)
-	if err != nil {
-		return err
+	for _, repo := range repos {
+		if err := deleteStoredRepoLogs(c, _store, repo); err != nil {
+			return part("the store of the logs", err)
+		}
 	}
 	if err := deletes(); err != nil {
-		return err
+		return part("the database", err)
 	}
 	for _, agent := range agents {
 		server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
@@ -284,21 +309,102 @@ func withoutOrg(c *gin.Context, org *model.Org, deletes func() error) error {
 	return nil
 }
 
-// turnOffForGood turns the repo off, so that it gets no more logs, and deletes those it has.
-func turnOffForGood(c *gin.Context, _store store.Store, repo *model.Repo) error {
-	_, unlock, err := lockRepo(c, _store, repo)
-	if errors.Is(err, types.ErrRecordNotExist) {
-		return nil // deleted meanwhile
+// lockReposOf holds all repos of the organization, see lockRepo, and gives them as they are
+// then. One that is of another organization by then is left out. It is a conflict when the
+// organization has another one by the time all are held.
+func lockReposOf(c *gin.Context, _store store.Store, org *model.Org) (held []*model.Repo, unlock func(), err error) {
+	var unlocks []func()
+	unlockAll := func() {
+		for _, unlock := range unlocks {
+			unlock()
+		}
 	}
+	defer func() {
+		if err != nil {
+			unlockAll()
+		}
+	}()
+
+	all := &model.ListOptionsWithAll{All: true}
+	listed, err := _store.OrgRepoList(org, all)
 	if err != nil {
+		return nil, nil, err
+	}
+	// by the ID: two that hold many never wait for each other
+	slices.SortFunc(listed, func(a, b *model.Repo) int { return cmp.Compare(a.ID, b.ID) })
+	ids := make(map[int64]bool, len(listed))
+	for _, repo := range listed {
+		_, release, err := lockRepo(c, _store, repo)
+		if errors.Is(err, types.ErrRecordNotExist) {
+			continue // deleted meanwhile
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if repo.OrgID != org.ID {
+			release()
+			continue
+		}
+		unlocks = append(unlocks, release)
+		held, ids[repo.ID] = append(held, repo), true
+	}
+
+	now, err := _store.OrgRepoList(org, all)
+	if err != nil {
+		return nil, nil, err
+	}
+	if slices.ContainsFunc(now, func(repo *model.Repo) bool { return !ids[repo.ID] }) {
+		return nil, nil, view.Errorf(view.Conflict, "The repositories changed meanwhile: try again.")
+	}
+	return held, unlockAll, nil
+}
+
+// turnOffFinished turns off the repos, which are held, when no pipeline of them is
+// unfinished; else all stay as they are.
+func turnOffFinished(_store store.Store, repos []*model.Repo) (err error) {
+	ids := make([]int64, 0, len(repos))
+	for _, repo := range repos {
+		ids = append(ids, repo.ID)
+	}
+	if err := refuseUnfinished(_store, ids...); err != nil {
 		return err
 	}
-	defer unlock()
-	if repo.IsActive {
+	var off []*model.Repo
+	defer func() {
+		if err == nil {
+			return
+		}
+		for _, repo := range off {
+			repo.IsActive = true
+			if err := _store.UpdateRepo(repo); err != nil {
+				log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot turn a repo on again that is not deleted")
+			}
+		}
+	}()
+	for _, repo := range repos {
+		if !repo.IsActive {
+			continue
+		}
 		repo.IsActive = false
+		off = append(off, repo)
 		if err := _store.UpdateRepo(repo); err != nil {
 			return err
 		}
 	}
-	return deleteStoredRepoLogs(c, _store, repo)
+	// one may have begun before that
+	return refuseUnfinished(_store, ids...)
+}
+
+// abortWithoutOrg answers with the error of withoutOrg; whose repos were turned off, and
+// what is to be deleted once more.
+func abortWithoutOrg(c *gin.Context, err error, name, whose, again string) {
+	if part, ok := errors.AsType[*deletedPart](err); ok {
+		deletedInPart(c, name, whose+" repositories are turned off", again, part, part.what)
+		return
+	}
+	if _, refused := errors.AsType[*view.Error](err); refused {
+		abortUnfinished(c, err)
+		return
+	}
+	handleDBError(c, err)
 }

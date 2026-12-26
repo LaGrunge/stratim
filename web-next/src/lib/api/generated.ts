@@ -871,6 +871,7 @@ export interface OrgContents {
   registries?: number;
   repos?: number;
   secrets?: number;
+  unfinished?: UnfinishedPipeline[];
 }
 
 export interface OrgRights {

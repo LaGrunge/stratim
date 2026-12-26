@@ -99,8 +99,9 @@ func UserContentsV2(views *view.Service) gin.HandlerFunc {
 // OrgContentsV2 tells what is lost with an organization.
 //
 //	@Summary		Tell what is lost with an organization
-//	@Description	How many repos it has, with how many pipelines, and how many secrets, registries and agents of its own. For
-//	@Description	admins of the server, who alone may delete it; not with a bot token.
+//	@Description	How many repos it has, with how many pipelines, and how many secrets, registries and agents of its own; and
+//	@Description	which pipelines are not over: it is not deleted before they are. For admins of the server, who alone may
+//	@Description	delete it; not with a bot token.
 //	@Router			/v2/orgs/{org_id}/contents [get]
 //	@Produce		json
 //	@Success		200	{object}	view.OrgContents

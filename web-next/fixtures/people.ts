@@ -65,6 +65,9 @@ let last = 100;
 let answers = '';
 /** the repositories nobody they are handed over to administers on the forge */
 let refuses = new Set<number>();
+/** the pipelines of each organization that are not over; until: when the agent of one has stopped */
+let unfinished: { id: number; number: number; canceled: boolean; until?: number }[] = [];
+const left = () => (unfinished = unfinished.filter((p) => !p.until || p.until > Date.now()));
 
 const user = (id: number, login: string, more: Partial<User> = {}): User => ({
   id,
@@ -88,13 +91,15 @@ const repo = (id: number, org: number, by: number, more: Partial<Repo> = {}): Re
 });
 
 /** mode, or what becomes of what is there: gone, admin: a user by the id; org: one that is deleted;
- * open=0: registration is closed; twin: another of one's own login; answers=lost|away|slow|refused; refuses=id,id: the forge, of repositories. */
+ * open=0: registration is closed; twin: another of one's own login; answers=lost|away|slow|refused|part;
+ * running: how many pipelines are not over; refuses=id,id: the forge, of repositories. */
 export function setPeople(to?: PeopleMode, given: Record<string, string> = {}) {
   if (to) {
     mode = to;
     open = true;
     answers = '';
     refuses = new Set();
+    unfinished = [];
     last = 100;
     users = [
       user(1, ME, { admin: true, admin_by_config: true, tokens: 3 }),
@@ -149,9 +154,22 @@ export function setPeople(to?: PeopleMode, given: Record<string, string> = {}) {
   if (given.email) users.find((u) => u.id === 5)!.email = given.email;
   if (given.open) open = given.open !== '0';
   if (given.answers !== undefined) answers = given.answers;
+  if (given.running !== undefined)
+    unfinished = Array.from({ length: Number(given.running) }, (_, i) => ({
+      id: 980_001 + i,
+      number: 71 + i,
+      canceled: false,
+    }));
   if (given.refuses !== undefined) {
     refuses = new Set(given.refuses.split(',').filter(Boolean).map(Number));
   }
+}
+
+/** A cancel of one of them: the first waits for its agent. */
+export function cancelOfOrg(id: number): number | undefined {
+  const p = unfinished.find((p) => p.id === id);
+  if (p) Object.assign(p, { canceled: true, until: Date.now() + (p === unfinished[0] ? 4000 : 0) });
+  return p && 200;
 }
 
 export const peopleDown = () => mode === 'down';
@@ -165,6 +183,7 @@ const orgHas = (id: number) => {
     secrets: id === 9 ? 0 : 4,
     registries: id === 9 ? 0 : 1,
     agents: id === 1 ? 3 : 0,
+    unfinished: left().map(({ until: _, ...p }) => p),
   };
 };
 const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
@@ -245,9 +264,14 @@ export interface Answer {
 /** What a change does, and how it is answered. */
 export async function peopleChange(does: () => Answer): Promise<Answer> {
   const how = answers;
-  if (how === 'away' || how === 'refused') answers = '';
+  if (['away', 'refused', 'part'].includes(how)) answers = '';
   if (how === 'refused') return { status: 403, body: 'User not authorized' };
   if (how === 'away') return { status: 0 };
+  if (how === 'part')
+    return {
+      status: 500,
+      body: 'Its repositories are turned off, and deleted only in part: the store of the logs failed. Delete it once more.',
+    };
   if (how === 'slow') await new Promise((r) => setTimeout(r, 700));
   const a = does();
   if (how !== 'lost') return a;
@@ -287,15 +311,25 @@ export function usersApi(
   if (token) u.tokens = 0;
   else {
     if (isLast(u)) return { status: 409, body: onlyAdmin(u) };
-    users = users.filter((x) => x !== u);
     const own = OWN.get(u.id);
-    if (own) dropOrg(own);
+    const kept = own ? dropOrg(own) : undefined;
+    if (kept?.status === 409) return kept;
+    users = users.filter((x) => x !== u);
     for (const r of repos) if (r.user === u.id) r.user = 0;
   }
   return { status: 204 };
 }
 export function dropOrg(id: number): Answer {
   if (!orgs.some((o) => o.id === id)) return { status: 404, body: '' };
+  const n = left().length;
+  if (n)
+    return {
+      status: 409,
+      body:
+        n === 1
+          ? '1 pipeline has not finished: cancel it first, or wait for it'
+          : `${n} pipelines have not finished: cancel them first, or wait for them`,
+    };
   orgs = orgs.filter((o) => o.id !== id);
   repos = repos.filter((r) => r.org !== id);
   return { status: 204 };

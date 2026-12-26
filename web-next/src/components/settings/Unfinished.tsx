@@ -12,26 +12,34 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The pipelines of a repository that are not over: it is neither turned off
-// nor deleted before they are.
+// The pipelines that are not over: a repository is neither turned off nor
+// deleted before they are, nor is an organization of such ones deleted.
 import { useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { cancelUnfinished, contentsQ } from '../../lib/api/changeRepo';
-import { unfinishedText } from '../../lib/model/repository';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { cancelUnfinished } from '../../lib/api/cancelUnfinished';
+import type { UnfinishedPipeline } from '../../lib/api/generated';
+import { unfinishedText } from '../../lib/model/unfinished';
 
-/** What there is of the repository, read again until its pipelines are over. waits: they are not. */
-export function useContents(id: number) {
-  const read = useQuery({
-    ...contentsQ(id),
-    refetchInterval: ({ state }) => (state.data?.unfinished?.length ? 2000 : false),
-  });
-  return { ...read, waits: !!read.data?.unfinished?.length };
-}
+/** What there is of one, for its query: read again until its pipelines are over. */
+export const untilOver = {
+  refetchInterval: ({ state }: { state: { data?: { unfinished?: readonly UnfinishedPipeline[] } } }) =>
+    state.data?.unfinished?.length ? 2000 : (false as const),
+};
 
-/** In the question, before it is asked: how many there are, and their cancel. */
-export function Unfinished({ id, off }: { id: number; off?: boolean }) {
+/** In the question, before it is asked: how many there are, and their cancel. what: “it can be deleted”; contents:
+ * the key of the query that tells of them. */
+export function Unfinished({
+  left = [],
+  what,
+  contents,
+  whyNot,
+}: {
+  left?: readonly UnfinishedPipeline[];
+  what: string;
+  contents: QueryKey;
+  whyNot: (e: unknown) => string;
+}) {
   const qc = useQueryClient();
-  const left = useContents(id).data?.unfinished ?? [];
   const [busy, setBusy] = useState(false);
   const [not, setNot] = useState<ReadonlyMap<number, string>>(new Map());
   const [had, setHad] = useState(false);
@@ -48,13 +56,13 @@ export function Unfinished({ id, off }: { id: number; off?: boolean }) {
     setBusy(true);
     setHad(true);
     setNot(new Map());
-    setNot(await cancelUnfinished(qc, id, left));
+    setNot(await cancelUnfinished(qc, contents, left, whyNot));
     setBusy(false);
   };
   return (
     <>
       <span className="lo" role="status" tabIndex={-1} ref={told}>
-        {left.length > 0 ? unfinishedText(left, off ? 'turned off' : 'deleted') : had && 'Its pipelines are over.'}
+        {left.length > 0 ? unfinishedText(left, what) : had && 'Its pipelines are over.'}
       </span>
       {some && (
         <button type="button" className="btn sm" aria-disabled={busy} onClick={() => void cancel()}>

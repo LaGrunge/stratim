@@ -22,7 +22,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -170,13 +169,7 @@ func RepoContentsV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
-	unfinished := make([]view.UnfinishedPipeline, 0, len(left))
-	for _, pl := range left {
-		unfinished = append(unfinished, view.UnfinishedPipeline{
-			ID: pl.ID, Number: pl.Number, Canceled: pl.Status == model.StatusKilled || pl.Status == model.StatusCanceled,
-		})
-	}
 	c.JSON(http.StatusOK, view.RepoContents{
-		Pipelines: has.Pipelines, Secrets: has.Secrets, Registries: has.Registries, Crons: has.Crons, Unfinished: unfinished,
+		Pipelines: has.Pipelines, Secrets: has.Secrets, Registries: has.Registries, Crons: has.Crons, Unfinished: view.Unfinished(left),
 	})
 }

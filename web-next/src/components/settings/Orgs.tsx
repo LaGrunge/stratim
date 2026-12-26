@@ -17,7 +17,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { deleteOrg } from '../../lib/api/people';
+import { deleteOrg, whyNot } from '../../lib/api/people';
 import { orgContentsQ, orgsQ } from '../../lib/api/peopleList';
 import type { ServerOrg } from '../../lib/api/types';
 import { count } from '../../lib/format';
@@ -28,6 +28,7 @@ import { Item } from '../crons/CronMenu';
 import { Ask, RowMenu } from './Ask';
 import { NotDone } from './HeldParts';
 import { ServerList, Unlisted } from './ServerList';
+import { Unfinished, untilOver } from './Unfinished';
 import { useRows } from './useRows';
 
 const ABOUT = 'The owners of the repositories on this server. What an organization sets holds for each of its own.';
@@ -107,10 +108,13 @@ function Delete({
   const input = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState('');
   const [fault, setFault] = useState(false);
-  const read = useQuery(orgContentsQ(of.id));
+  const contents = orgContentsQ(of.id);
+  const read = useQuery({ ...contents, ...untilOver });
   const is = read.data;
+  const waits = !!is?.unfinished?.length;
   const lost = is && lostWord(is);
   const yes = () => {
+    if (waits) return;
     if (typed.trim() === of.name) return onYes();
     setFault(true);
     input.current?.focus();
@@ -123,12 +127,13 @@ function Delete({
       yes="Delete"
       doing="Deleting…"
       bad
-      onYes={is && yes}
+      onYes={is && !waits ? yes : undefined}
     >
       {is ? (
         <>
           {lost ? <>With it go {lost}, for good.</> : 'Nothing is of it but its settings.'}{' '}
           {is.repos > 0 && 'The repositories stay on the forge, and their webhooks there too. '}
+          <Unfinished left={is.unfinished} what="it can be deleted" contents={contents.queryKey} whyNot={whyNot} />
           <span className="nm-q">
             <label htmlFor={id}>
               Type <b>{of.name}</b> to delete it

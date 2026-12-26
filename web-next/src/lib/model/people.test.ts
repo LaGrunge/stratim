@@ -58,7 +58,7 @@ it('hands over only to who has signed in from the same forge', () => {
 });
 
 it('tells what goes with an organization, and leaves out what it has none of', () => {
-  const none = { name: 'acme', repos: 0, pipelines: 0, secrets: 0, registries: 0, agents: 0 };
+  const none = { name: 'acme', repos: 0, pipelines: 0, secrets: 0, registries: 0, agents: 0, unfinished: [] };
   expect(lostWord(none)).toBe('');
   expect(lostWord({ ...none, agents: 2 })).toBe('2 agents');
   expect(lostWord({ ...none, repos: 1 })).toBe('1 repository');

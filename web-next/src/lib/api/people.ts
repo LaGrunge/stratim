@@ -15,18 +15,18 @@
 // The users, organizations and repositories of the server: read from API v2, for
 // its admins alone, and changed with v1. After a change without an answer the list
 // is read again, and tells what became of it.
-import type { QueryClient } from '@tanstack/react-query';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { isLost, whyOf } from './changeHeld';
 import { HttpError, post, postHeaders, withCsrf } from './client';
 import { apiPath } from '../base';
-import { orgsQ, people, reposQ, usersQ, type listQ } from './peopleList';
+import { orgContentsQ, orgsQ, people, reposQ, userContentsQ, usersQ, type listQ } from './peopleList';
 import type { ServerOrg, ServerRepo, UserList, UserRow } from './types';
 import { sendV1 } from './v1';
 
 export type Ended = { is: 'done' } | { is: 'failed'; known: boolean; why: string };
 
-const why = (e: unknown) => whyOf(e, { level: 'server' });
-const failed = (e: unknown, known = !isLost(e)): Ended => ({ is: 'failed', known, why: why(e) });
+export const whyNot = (e: unknown) => whyOf(e, { level: 'server' });
+const failed = (e: unknown, known = !isLost(e)): Ended => ({ is: 'failed', known, why: whyNot(e) });
 const isGone = (e: unknown) => e instanceof HttpError && e.status === 404;
 const GONE: Ended = { is: 'failed', known: true, why: 'Somebody else deleted it meanwhile.' };
 const DONE: Ended = { is: 'done' };
@@ -65,14 +65,21 @@ async function change(qc: QueryClient, does: () => Promise<unknown>, came: () =>
   return DONE;
 }
 
-/** One that is gone already is gone. */
-const drop = async (qc: QueryClient, path: string, there: () => Promise<boolean>) => {
+/** One that is gone already is gone. contents: what there was of one that is not: less now, or a pipeline more. */
+const drop = async (
+  qc: QueryClient,
+  path: string,
+  contents: { queryKey: QueryKey },
+  there: () => Promise<boolean>,
+): Promise<Ended> => {
   const r = await change(
     qc,
     () => sendV1(qc, 'DELETE', apiPath(path)),
     async () => !(await there()),
   );
-  return r === GONE ? DONE : r;
+  if (r === GONE) return DONE;
+  if (r.is === 'failed') void qc.invalidateQueries({ queryKey: contents.queryKey });
+  return r;
 };
 
 /** A user by the login and the forge, and by the ID there once it is known. */
@@ -125,10 +132,10 @@ export async function resetToken(qc: QueryClient, u: UserRow): Promise<Ended> {
 }
 
 export const deleteUser = (qc: QueryClient, u: UserRow) =>
-  drop(qc, userPath(u), async () => (await users(qc)).some((x) => x.id === u.id));
+  drop(qc, userPath(u), userContentsQ(u.id), async () => (await users(qc)).some((x) => x.id === u.id));
 
 export const deleteOrg = (qc: QueryClient, id: number) =>
-  drop(qc, `api/orgs/${id}`, async () =>
+  drop(qc, `api/orgs/${id}`, orgContentsQ(id), async () =>
     (await fresh<{ items: ServerOrg[] }>(qc, orgsQ())).items.some((o) => o.id === id),
   );
 

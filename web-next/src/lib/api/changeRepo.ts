@@ -18,8 +18,8 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { isBroken } from '../model/repositoryMark';
 import { reasonOf } from '../reason';
-import { cancelPipeline, get, HttpError, keys } from './client';
-import type { RepoContents, UnfinishedPipeline } from './generated';
+import { get, HttpError, keys } from './client';
+import type { RepoContents } from './generated';
 import { readRepo, type RepoView } from './repository';
 import { allSettings } from './settings';
 import { askV1, sendV1 } from './v1';
@@ -39,28 +39,6 @@ export const contentsQ = (id: number) =>
     staleTime: 0,
     retry: false,
   });
-
-/**
- * Those that no cancel reached yet; what an agent still runs goes on to its end. The answer is why
- * some were not, by the id: one that finished meanwhile is among them, and not in the contents.
- */
-export async function cancelUnfinished(
-  qc: QueryClient,
-  repo: number,
-  left: readonly UnfinishedPipeline[],
-): Promise<ReadonlyMap<number, string>> {
-  const not = new Map<number, string>();
-  for (const { id, canceled } of left) {
-    if (canceled) continue;
-    try {
-      await cancelPipeline(qc, id!);
-    } catch (e) {
-      not.set(id!, whyNot(e));
-    }
-  }
-  await qc.invalidateQueries({ queryKey: contentsQ(repo).queryKey });
-  return not;
-}
 
 /** A repository of the forge, as API v1 lists it. */
 export interface ForgeRepo {

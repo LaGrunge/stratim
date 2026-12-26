@@ -242,7 +242,8 @@ func PostUser(c *gin.Context) {
 //
 //	@Summary		Delete a user
 //	@Description	Deletes the given user, and the organization that is theirs alone with all of it. The only
-//	@Description	admin who has signed in stays: 409. Requires admin rights.
+//	@Description	admin who has signed in stays: 409. So does who has such an organization while pipelines of its
+//	@Description	repos are not over. Requires admin rights.
 //	@Router			/users/{login} [delete]
 //	@Produce		plain
 //	@Success		204
@@ -260,7 +261,7 @@ func DeleteUser(c *gin.Context) {
 		c.String(http.StatusConflict, lastAdmin, user.Login)
 		return
 	} else if err != nil {
-		handleDBError(c, err)
+		abortWithoutOrg(c, err, user.Login, "Their", "the user")
 		return
 	}
 	c.Status(http.StatusNoContent)

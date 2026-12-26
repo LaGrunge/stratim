@@ -52,6 +52,12 @@
     align-items: center;
   }
 
+  /* the pipelines that are to be over first */
+  .stg .card.server .h-q .lo:not(:empty) {
+    display: block;
+    margin: 6px 0;
+  }
+
   /* the name to type before an organization is deleted */
   .stg .nm-q {
     display: grid;

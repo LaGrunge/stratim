@@ -365,6 +365,11 @@ func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
 		return fmt.Errorf("failed to delete user: %w", err)
 	}
 
+	// a repo that is turned off keeps who turned it on for statuses alone: they are of nobody now
+	if _, err := sess.Where("user_id = ? AND active = ?", user.ID, false).Cols("user_id").Update(new(model.Repo)); err != nil {
+		return fmt.Errorf("failed to have the repos turned off forget the user: %w", err)
+	}
+
 	if _, err := sess.Where("user_id = ?", user.ID).Delete(new(model.Perm)); err != nil {
 		return fmt.Errorf("failed to delete perms: %w", err)
 	}

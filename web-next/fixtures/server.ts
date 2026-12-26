@@ -49,7 +49,7 @@
 // POST /__fixture/queue?mode=&paused=&skew= what the queue of the server holds (QueueMode),
 // POST /__fixture/forges?mode=&gone=&client= the forges of the server (ForgesMode), and what others do,
 // POST /__fixture/repository?state=&as=&off=&private=&last= how the repositories stand with the forge (setRepository),
-// POST /__fixture/people?mode=&gone=&org=&admin=&open=&answers=&refuses= the users, organizations and repositories of
+// POST /__fixture/people?mode=&gone=&org=&admin=&open=&answers=&refuses=&running= the users, organizations and repositories of
 // the server (PeopleMode), and what others do,
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
@@ -68,6 +68,7 @@ import { agentsApi, agentsDown, agentsV2, orgApi, setAgents, type AgentsMode } f
 import { putFirstInQueue, queueDown, queueV2, setPausedInQueue, setQueue, type QueueMode } from './queue.ts';
 import { forgesApi, forgesDown, forgesV2, setForges, type ForgesMode } from './forges.ts';
 import {
+  cancelOfOrg,
   dropOrg,
   handOver,
   peopleChange,
@@ -1043,7 +1044,8 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
-  const canceled = (m = /^\/api\/v2\/pipelines\/(\d+)\/cancel$/.exec(path)) && cancelOf(Number(m[1]));
+  const canceled =
+    (m = /^\/api\/v2\/pipelines\/(\d+)\/cancel$/.exec(path)) && (cancelOf(Number(m[1])) ?? cancelOfOrg(Number(m[1])));
   if (canceled === 200) return send(req, res, 200, {});
   if (canceled)
     return send(req, res, canceled, {

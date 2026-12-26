@@ -96,7 +96,7 @@ func TestServerLists(t *testing.T) {
 	assert.Equal(t, view.ServerRepo{ID: env.mine.ID, FullName: "owner/mine", ForgeID: env.mine.ForgeID, Active: true, ActsAsID: env.owner.ID, Forge: &view.RepoForge{
 		State: model.ForgeNoAccess, Reason: "The forge refused.", CheckedAt: "1970-01-01T00:01:00Z", ActsAs: "owner",
 	}}, repos[1])
-	assert.Equal(t, view.OrgContents{Name: "acme", Repos: 1}, tell[view.OrgContents](t, env, paths[4], auth))
+	assert.Equal(t, view.OrgContents{Name: "acme", Repos: 1, Unfinished: []view.UnfinishedPipeline{}}, tell[view.OrgContents](t, env, paths[4], auth))
 }
 
 // TestHandOver: a repo is handed over by an admin of the server alone, and to one whom the

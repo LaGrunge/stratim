@@ -7075,6 +7075,12 @@
         },
         "secrets": {
           "type": "integer"
+        },
+        "unfinished": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/UnfinishedPipeline"
+          }
         }
       }
     },
