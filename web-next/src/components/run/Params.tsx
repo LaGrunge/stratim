@@ -15,6 +15,7 @@
 // The variables of a run: the parameters its workflows declare, each with its
 // default, and any others.
 import { useRef, type ComponentProps } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from '@tanstack/react-router';
 import type { RunParam, RunPreview } from '../../lib/api/types';
 import { withModifier } from '../../lib/focus';
@@ -76,8 +77,9 @@ export function Params({
     onChange((vars) => vars.filter((v) => v.id !== id));
   };
   const add = () => {
-    onChange((vars) => [...vars, newVariable('', '', true)], true);
-    requestAnimationFrame(() => [...(box.current?.querySelectorAll<HTMLElement>('.free .name') ?? [])].at(-1)?.focus());
+    // at once: later it would take the focus from what is typed by then
+    flushSync(() => onChange((vars) => [...vars, newVariable('', '', true)], true));
+    [...(box.current?.querySelectorAll<HTMLElement>('.free .name') ?? [])].at(-1)?.focus();
   };
   return (
     <section className="f after" ref={box}>

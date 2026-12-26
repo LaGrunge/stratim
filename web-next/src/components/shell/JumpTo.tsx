@@ -28,7 +28,7 @@ import { useBackCloses } from '../../lib/sheets';
 import { repoTag } from '../../lib/model/kind';
 import { findRepos } from '../../lib/model/findRepos';
 import { repoParams } from '../../lib/model/pipelines';
-import { beside } from '../../lib/settingsLinks';
+import { isBeside } from '../../lib/settingsLinks';
 import './JumpTo.css';
 
 interface Entry {
@@ -90,7 +90,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
             label,
             hint: 'screen',
             icon,
-            go: () => void ((to === '/settings' && beside.open) || navigate({ to })),
+            go: () => void ((to === '/settings' && isBeside()) || navigate({ to })),
           }),
         ),
         ...found.repos.map(

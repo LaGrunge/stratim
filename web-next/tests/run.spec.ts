@@ -689,6 +689,27 @@ test('another can be started though the answer to the first was lost', async ({ 
   expect(seen[1]).not.toBe(seen[0]);
 });
 
+test('a variable that is added has the focus at once: it takes it from nothing that is typed after', async ({
+  page,
+}) => {
+  await page.goto(RUN);
+  await told(page, 4);
+  // a browser that is slow to draw
+  await page.evaluate(() => {
+    const later = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => window.setTimeout(() => later(f), 300);
+  });
+  await page.getByTestId('run-add').click();
+  await expect(page.getByLabel('Name').last()).toBeFocused({ timeout: 200 });
+  await page.keyboard.type('UPLOAD');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('a');
+  await page.waitForTimeout(400);
+  await page.keyboard.type('bc');
+  await expect(page.getByLabel('Name').last()).toHaveValue('UPLOAD');
+  await expect(page.getByLabel('Value').last()).toHaveValue('abc');
+});
+
 test('a start with a value the address does not tell is another one after a reload', async ({ page }) => {
   const seen: (string | undefined)[] = [];
   await page.route('**/api/v2/repos/2/pipelines', (r) => {

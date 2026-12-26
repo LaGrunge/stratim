@@ -17,7 +17,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { IconName } from '../glyphs';
-import { beside } from '../../lib/settingsLinks';
+import { isBeside } from '../../lib/settingsLinks';
 import type { RailCounts } from './railCounts';
 
 export interface NavItem {
@@ -73,7 +73,7 @@ export function NavLink({
       onClick={(e) => {
         onClick?.();
         // the place that is open is what it would lead to: nothing typed there is lost, and Back leads out of them
-        if (item.to === '/settings' && beside.open && !(e.metaKey || e.ctrlKey || e.shiftKey)) e.preventDefault();
+        if (item.to === '/settings' && isBeside() && !(e.metaKey || e.ctrlKey || e.shiftKey)) e.preventDefault();
       }}
       title={title}
       aria-label={name}

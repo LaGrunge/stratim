@@ -21,10 +21,13 @@ import type { Repo, RepoList } from './types';
 
 export type RunRepo = Pick<Repo, 'id' | 'full_name'> & Partial<Repo>;
 
-/** The repository of the address: one read already, else any the user may read; an error when there is none. */
+/** The repository of the address: one read lately, else any the user may read; an error when there is none. */
 async function repoOf(qc: QueryClient, name: string): Promise<RunRepo> {
-  for (const { queryKey } of [q.allRepos(), q.repos()]) {
-    const known = qc.getQueryData<RepoList>(queryKey)?.items.find((r) => r.full_name === name);
+  for (const { queryKey, staleTime } of [q.allRepos(), q.repos()]) {
+    const list = qc.getQueryState<RepoList>(queryKey);
+    // an old one, as of the last visit, may have other rights
+    if (!list?.data || list.isInvalidated || Date.now() - list.dataUpdatedAt >= (staleTime as number)) continue;
+    const known = list.data.items.find((r) => r.full_name === name);
     if (known) return known;
   }
   // by itself: a page does not wait for a list, which may be long

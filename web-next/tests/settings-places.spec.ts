@@ -167,6 +167,25 @@ test('the crons of a repository that is gone do not keep Settings from opening a
   await expect(lost).not.toContainText('Pick another');
 });
 
+test('Settings opens them also while one is on the way from them to another page', async ({ page }) => {
+  await page.goto(AT);
+  await whole(page);
+  // the code of the page is slow to come
+  let go = () => {};
+  const held = new Promise<void>((ok) => (go = ok));
+  await page.route(/\/assets\/stats[^/]*\.js/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Stats' }).click();
+  await expect(page).toHaveURL('/stats');
+  await rail(page).click();
+  await expect(page).toHaveURL(AT);
+  go();
+  await expect(h1(page)).toHaveText('mariadb-columnstore-engine');
+  await expect(page).toHaveURL(AT);
+});
+
 test('Settings leads nowhere else while a place is open: nothing typed is lost, Back leads out', async ({ page }) => {
   await page.goto('/pulls');
   await rail(page).click();

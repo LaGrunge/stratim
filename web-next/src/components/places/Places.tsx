@@ -90,14 +90,15 @@ function List({ open }: { open?: OpenPlace }) {
   const sets = open?.level === 'repo' || open?.level === 'org';
   const of = useLevel(open?.level === 'org' ? 'org' : 'repo', open?.name ?? '', sets);
   const opened = open && !of.gone && (open.level !== 'server' || user?.admin) ? open : undefined;
+  const path = useRouterState({ select: (s) => s.matches.at(-1)?.pathname });
   const isShown = !!opened && (!sets || !!of.settings);
   useEffect(() => {
     if (isShown) keepPlace(open!);
   }, [isShown, open]);
   useEffect(() => {
-    beside.open = !!opened;
-    return () => void (beside.open = false);
-  }, [!opened]);
+    beside.at = opened ? location.pathname : '';
+    return () => void (beside.at = '');
+  }, [!opened, path]);
 
   // last of all: the page is there by then
   const marks = usePlaceMarks(open, useAfterPaint() && (isShown || !!of.error), !!admin);
