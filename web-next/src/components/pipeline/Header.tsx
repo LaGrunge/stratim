@@ -74,20 +74,22 @@ import { DecideButtons, type Deciding } from './Approval';
 import { CHOICES, loadRestart, PLAN_TO_COME, PlanLine, RestartChoice, RestartOf, type Choice } from './restartChoice';
 import './Header.css';
 
-/** The links of a pipeline on its forge: the PR, the commit, and (on GitHub) its branch. */
+/** The links of a pipeline on its forge: the PR, the commit, (on GitHub) its branch, and the repository. */
 function forgeLinks(p: PipelineSummary): { label: string; href: string; mono?: string }[] {
   const out: { label: string; href: string; mono?: string }[] = [];
   if (p.pull_request && p.pull_request_url)
     out.push({ label: `Pull request #${p.pull_request}`, href: p.pull_request_url });
   if (p.commit_url) out.push({ label: 'Commit', mono: p.commit.slice(0, 7), href: p.commit_url });
+  const base = p.commit_url?.replace(/(\/-)?\/commits?\/[^/]+$/, '');
+  if (!base || base === p.commit_url) return out;
   // a branch page only where its URL is known: GitHub's /tree/; a PR's branch may be on a fork
-  const base = p.commit_url && forgeName(p.commit_url) === 'GitHub' ? p.commit_url.replace(/\/commit\/[^/]+$/, '') : '';
-  if (base && !p.pull_request && p.branch && p.trigger !== 'tag')
+  if (forgeName(base) === 'GitHub' && !p.pull_request && p.branch && p.trigger !== 'tag')
     out.push({
       label: 'Branch',
       mono: p.branch,
       href: `${base}/tree/${p.branch.split('/').map(encodeURIComponent).join('/')}`,
     });
+  out.push({ label: 'Repository on ' + (forgeName(base) ?? 'the forge'), href: base });
   return out;
 }
 

@@ -249,6 +249,20 @@ func TestPullFromFork(t *testing.T) {
 	assert.True(t, pullViewOfPipeline(repo, 3, &model.Pipeline{Event: model.EventPull, FromFork: true}).FromFork)
 }
 
+func TestStepViewBackground(t *testing.T) {
+	w := &model.Workflow{ID: 1, Name: "test"}
+	for _, tc := range []struct {
+		step *model.Step
+		want bool
+	}{
+		{&model.Step{Type: model.StepTypeService}, true},
+		{&model.Step{Type: model.StepTypeCommands, StallAfter: model.StallNever}, true},
+		{&model.Step{Type: model.StepTypeCommands, StallAfter: 600}, false},
+	} {
+		assert.Equal(t, tc.want, newStepView(w, tc.step, nil).Background)
+	}
+}
+
 func TestStepViewCause(t *testing.T) {
 	repo := &model.Repo{ID: 7, FullName: "o/r"}
 	p := failingPipeline(2, "test")

@@ -133,9 +133,11 @@ export function deepLink(p: PipelineSummary, pid: number, causes: Map<number, Ca
   return { workflow, step, line: (causes.get(step.id) ?? step.cause)?.line };
 }
 
-/** The step to open first of a workflow: one that failed, else one that runs. */
-export const stepToOpen = (w: Workflow): Step | undefined =>
-  w.steps.find((s) => stepKind(s) === 'fail') ?? w.steps.find((s) => stepKind(s) === 'run') ?? w.steps[0];
+/** The step to open first of a workflow: one that failed, else one that runs, a service last. */
+export const stepToOpen = (w: Workflow): Step | undefined => {
+  const running = w.steps.filter((s) => stepKind(s) === 'run');
+  return w.steps.find((s) => stepKind(s) === 'fail') ?? running.find((s) => !s.background) ?? running[0] ?? w.steps[0];
+};
 
 /** What a run in a list of runs came to, in a phrase its data supports. */
 export function runPhrase(p: Pipeline, now: number): string {

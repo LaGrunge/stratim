@@ -438,6 +438,7 @@ function RunningNow({ p, onOpen, now }: { p: PipelineSummary; onOpen: (s: Step) 
                 <div className="a">{s.name}</div>
                 <div className="s">
                   {s.workflow}
+                  {s.background && ' · background'}
                   {was && ` · last time failed: ${was.title}`}
                 </div>
               </div>

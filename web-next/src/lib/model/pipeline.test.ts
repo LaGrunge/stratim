@@ -22,6 +22,7 @@ import {
   killedNote,
   moveCursor,
   stepKind,
+  stepToOpen,
   treeRows,
   workflowCounts,
   workflowKind,
@@ -51,6 +52,13 @@ describe('kindOf and stepKind', () => {
     expect(stepKind(step(1, 'failure', { ignored: true }))).toBe('ok');
     expect(stepKind(step(1, 'killed', { ignored: true }))).toBe('killed');
   });
+});
+
+it('opens the step that works, not the service beside it', () => {
+  const db = step(1, 'running', { background: true });
+  expect(stepToOpen(workflow(1, [db, step(2, 'success'), step(3, 'running')]))?.id).toBe(3);
+  expect(stepToOpen(workflow(1, [db, step(2, 'success')]))?.id).toBe(1);
+  expect(stepToOpen(workflow(1, [db, step(2, 'failure'), step(3, 'running')]))?.id).toBe(2);
 });
 
 describe('countSteps', () => {

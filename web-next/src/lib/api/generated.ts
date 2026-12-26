@@ -1956,6 +1956,7 @@ export interface StepTestsSummary {
 
 export interface StepView {
   after?: AfterView;
+  background?: boolean;
   cause?: StepCause;
   duration_s?: number;
   error?: string;

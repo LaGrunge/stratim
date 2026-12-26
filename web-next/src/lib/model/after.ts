@@ -63,3 +63,6 @@ export function afterOf(s: Step): AfterTold | undefined {
     from: a.log_from,
   };
 }
+
+/** Of a service, or a detached step. */
+export const BESIDE = 'Runs beside the other steps, and is stopped once they end';

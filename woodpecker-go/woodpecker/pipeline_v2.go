@@ -166,7 +166,10 @@ type StepView struct {
 	// ExitCode is set once a step that started ended.
 	ExitCode *int `json:"exit_code,omitempty"`
 	// Ignored marks a failed step whose failure does not fail its workflow.
-	Ignored    bool      `json:"ignored,omitempty"`
+	Ignored bool `json:"ignored,omitempty"`
+	// Background marks a service or a detached step: it runs beside the others,
+	// and is stopped once they ended.
+	Background bool      `json:"background,omitempty"`
 	StartedAt  time.Time `json:"started_at,omitzero"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
 	// DurationS is how long it ran, once it ended.
