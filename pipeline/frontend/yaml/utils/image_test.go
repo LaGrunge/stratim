@@ -170,12 +170,29 @@ func TestImageHasTag(t *testing.T) {
 			want: true,
 		},
 		{
+			// not a reference: its digest names no algorithm
 			from: "codeberg.org/6543/hello:latest@2c98dce11f78c2b4e40f513ca82f75035eb8cfa4957a6d8eb3f917ecaf77803",
+			want: false,
+		},
+		{
+			from: "codeberg.org/6543/hello@sha256:2c98dce11f78c2b4e40f513ca82f75035eb8cfa4957a6d8eb3f917ecaf77803b",
+			want: true,
+		},
+		{
+			from: "registry.local:5000/plugins/git",
+			want: false,
+		},
+		{
+			from: "registry.local:5000/plugins/git:1.0",
+			want: true,
+		},
+		{
+			from: "registry.local:5000/plugins/git@sha256:2c98dce11f78c2b4e40f513ca82f75035eb8cfa4957a6d8eb3f917ecaf77803b",
 			want: true,
 		},
 	}
 	for _, tt := range testdata {
-		assert.Equal(t, tt.want, imageHasTag(tt.from))
+		assert.Equal(t, tt.want, imageHasTag(tt.from), tt.from)
 	}
 }
 
@@ -306,6 +323,48 @@ func TestMatchImageDynamic(t *testing.T) {
 			from: "golang:1.0",
 			to:   []string{"golang:latest", "golang:1.0"},
 			want: true,
+		},
+		{
+			name: "the port of a registry is no tag",
+			from: "registry.local:5000/plugins/git:2.0",
+			to:   []string{"registry.local:5000/plugins/git"},
+			want: true,
+		},
+		{
+			name: "a registry with a port and another tag",
+			from: "registry.local:5000/plugins/git:2.0",
+			to:   []string{"registry.local:5000/plugins/git:1.0"},
+			want: false,
+		},
+		{
+			name: "a registry with a port and the same tag",
+			from: "registry.local:5000/plugins/git:1.0",
+			to:   []string{"registry.local:5000/plugins/git:1.0"},
+			want: true,
+		},
+		{
+			name: "a digest of a registry with a port",
+			from: "registry.local:5000/plugins/git@sha256:2c98dce11f78c2b4e40f513ca82f75035eb8cfa4957a6d8eb3f917ecaf77803b",
+			to:   []string{"registry.local:5000/plugins/git"},
+			want: true,
+		},
+		{
+			name: "that digest and another one",
+			from: "registry.local:5000/plugins/git@sha256:2c98dce11f78c2b4e40f513ca82f75035eb8cfa4957a6d8eb3f917ecaf77803b",
+			to:   []string{"registry.local:5000/plugins/git@sha256:2c98dce11f78c2b4e40f513ca82f75035eb8cfa4957a6d8eb3f917ecaf77803c"},
+			want: false,
+		},
+		{
+			name: "the same image of another port",
+			from: "registry.local:5001/plugins/git",
+			to:   []string{"registry.local:5000/plugins/git"},
+			want: false,
+		},
+		{
+			name: "an entry that is no reference lets no other image in",
+			from: "codeberg.org/6543/hello:latest",
+			to:   []string{"codeberg.org/6543/hello:latest@2c98dce11f78c2b4"},
+			want: false,
 		},
 	}
 	for _, tt := range testdata {
