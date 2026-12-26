@@ -27,27 +27,51 @@ export interface Budget {
   js: number;
   /** of a part that has CSS */
   css?: number;
-  /** the chunk of the only part that loads it: what that one has loaded is not counted again */
+  /**
+   * the chunk of the only part that loads it, or of the route it is nested in, which is loaded with it: what
+   * that one has loaded is not counted again
+   */
   within?: string;
 }
 
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
-  [ENTRY]: { name: 'every page', js: 126.85, css: 5.95 },
+  [ENTRY]: { name: 'every page', js: 126.9, css: 5.95 },
   routes: { name: 'Actions', js: 18.4, css: 1.9 },
   pulls: { name: 'Pull requests', js: 29.45, css: 3.4 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 12.7, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
   pipelines: { name: 'Pipelines', js: 24, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 66, css: 7.7 },
-  '_settings.r._owner._repo.settings.crons': { name: 'the crons of a repository', js: 25, css: 3.9 },
+  _settings: { name: 'the list of places in the settings', js: 16.6, css: 1.2 },
+  '_settings.r._owner._repo.settings.crons': {
+    name: 'the crons of a repository',
+    js: 17.7,
+    css: 3.95,
+    within: '_settings',
+  },
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 33.4, css: 3.12 },
   'r._owner._repo.settings.crons_._cron': { name: 'the form of a cron', js: 33.4, css: 3.12 },
-  '_settings.settings': { name: 'the page of all settings', js: 11.9, css: 1.78 },
+  '_settings.settings': { name: 'the page of all settings', js: 2.05, css: 1.9, within: '_settings' },
   'settings_.turn-on': { name: 'the page that turns on a repository', js: 9.6, css: 4.45 },
-  '_settings.settings_._level._-_section_': { name: 'the settings of the user and of the server', js: 22.3, css: 2.1 },
-  '_settings.r._owner._repo.settings._-_section_': { name: 'the settings of a repository', js: 22.3, css: 2.1 },
-  '_settings.o._org.settings._-_section_': { name: 'the settings of an organization', js: 22.3, css: 2.1 },
+  '_settings.settings_._level._-_section_': {
+    name: 'the settings of the user and of the server',
+    js: 13.4,
+    css: 2.15,
+    within: '_settings',
+  },
+  '_settings.r._owner._repo.settings._-_section_': {
+    name: 'the settings of a repository',
+    js: 13.4,
+    css: 2.15,
+    within: '_settings',
+  },
+  '_settings.o._org.settings._-_section_': {
+    name: 'the settings of an organization',
+    js: 13.4,
+    css: 2.15,
+    within: '_settings',
+  },
   login: { name: 'the page of the login', js: 3.75, css: 0.6 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
   stats: { name: 'Stats', js: 20.7, css: 4.3 },
@@ -78,7 +102,7 @@ export const BUDGETS: Record<string, Budget> = {
   },
   Registries: {
     name: 'the registries in the settings',
-    js: 12.7,
+    js: 12.8,
     css: 1.7,
     within: '_settings.r._owner._repo.settings._-_section_',
   },
@@ -91,7 +115,7 @@ export const BUDGETS: Record<string, Budget> = {
     within: '_settings.o._org.settings._-_section_',
   },
   AgentForm: { name: 'the form of an agent', js: 3, within: 'Agents' },
-  Queue: { name: 'the queue in the settings', js: 11, css: 2.35, within: '_settings.settings_._level._-_section_' },
+  Queue: { name: 'the queue in the settings', js: 11, css: 2.4, within: '_settings.settings_._level._-_section_' },
   About: { name: 'the version in the settings', js: 1.4, css: 0.7, within: '_settings.settings_._level._-_section_' },
   Forges: {
     name: 'the forges in the settings',
@@ -102,24 +126,24 @@ export const BUDGETS: Record<string, Budget> = {
   ForgeForm: { name: 'the form of a forge', js: 5.1, within: 'Forges' },
   Repository: {
     name: 'the repository in the settings',
-    js: 14.7,
+    js: 13.1,
     css: 1.95,
     within: '_settings.r._owner._repo.settings._-_section_',
   },
-  Users: { name: 'the users in the settings', js: 14.7, css: 2.35, within: '_settings.settings_._level._-_section_' },
+  Users: { name: 'the users in the settings', js: 14.7, css: 2.45, within: '_settings.settings_._level._-_section_' },
   Orgs: {
     name: 'the organizations in the settings',
     js: 13,
-    css: 2.35,
+    css: 2.45,
     within: '_settings.settings_._level._-_section_',
   },
   Repos: {
     name: 'the repositories in the settings',
     js: 5.5,
-    css: 2.35,
+    css: 2.45,
     within: '_settings.settings_._level._-_section_',
   },
-  HandOver: { name: 'the repositories to hand over', js: 27.95, css: 2.05 },
+  HandOver: { name: 'the repositories to hand over', js: 17.2 },
   UserForm: { name: 'the form of a user', js: 2.55, within: 'Users' },
   RegistryForm: { name: 'the form of a registry', js: 2.5, within: 'Registries' },
   SecretForm: { name: 'the form of a secret', js: 2.95, within: 'Secrets' },
@@ -147,9 +171,9 @@ export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   PipelinePhone: { name: 'a pipeline', css: 3.7 },
   FilesPhone: { name: 'the files of a pipeline', css: 0.8 },
   PullPhone: { name: 'a pull request', css: 0.36 },
-  CronsPhone: { name: 'the crons of a repository', css: 0.84 },
+  CronsPhone: { name: 'the crons of a repository', css: 0.8 },
   CronFormPhone: { name: 'the form of a cron', css: 0.56 },
-  SettingsPhone: { name: 'the settings', css: 2.25 },
+  SettingsPhone: { name: 'the settings', css: 2.2 },
   StatsPhone: { name: 'Stats', css: 0.24 },
   FlakesPhone: { name: 'Flakes', css: 0.2 },
   PipelinesPhone: { name: 'Pipelines', css: 1 },
@@ -250,7 +274,10 @@ export function partsOf(
     for (let o = outer; o; o = named.get(budgets[chunkOf(o)]?.within ?? '')) outers.push(o);
     const had = new Set(outers.flatMap((o) => [...load(o, shared)]));
     // loaded by another part as well, it would cost that one more than is counted here
-    const other = outer && files.find((f) => !had.has(f) && imports(code[f]!, DYNAMIC).includes(file));
+    const nested = chunkOf(file).startsWith(budget.within + '.');
+    const other =
+      outer &&
+      files.find((f) => !had.has(f) && !(nested && shared.has(f)) && imports(code[f]!, DYNAMIC).includes(file));
     if (other) throw new Error(`${file} is counted within ${budget.within}, but ${other} loads it too`);
     const read = [...first, ...outers.flatMap((o) => cssWith(o, code))];
     const css = file === entry ? [...first] : cssWith(file, code).filter((f) => !read.includes(f));

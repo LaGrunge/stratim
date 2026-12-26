@@ -32,6 +32,7 @@ export const SCREENS: Record<string, string> = {
   notfound: 'lost',
   pipeline: 'ppl',
   pipelines: 'pls',
+  places: 'places',
   pull: 'pull',
   pulls: 'pulls',
   run: 'rnp',

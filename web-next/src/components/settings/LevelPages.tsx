@@ -19,24 +19,21 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { queueQ } from '../../lib/api/queueRead';
-import { forgesQ } from '../../lib/api/forgeList';
 import type { SetsAt } from '../../lib/api/settings';
-import { tokensQ } from '../../lib/api/tokenList';
 import { useMe } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
-import { queueMark, queueSum } from '../../lib/model/queueMark';
-import { FORGES, QUEUE, SECTIONS, TOKENS, type Level, type Summary } from '../../lib/model/settings';
-import { tokensMark } from '../../lib/model/tokensMark';
+import { queueSum } from '../../lib/model/queueMark';
+import { SECTIONS, type Level, type Summary } from '../../lib/model/settings';
+import { isSection } from '../../lib/model/settingsPlaces';
 import { settingsLink } from '../../lib/settingsLinks';
 import { lazyPart } from '../lazyPart';
 import { OrgForge } from './level';
 import { Unread } from '../Unread';
 import { NotFound } from '../notfound/NotFound';
-import { OrgFrame, OwnFrame, RepoFrame } from './Frame';
+import { Gone, OrgFrame, OwnFrame, RepoFrame } from './Frame';
 import type { FieldsProps } from './Fields';
 import type { HeldProps } from './HeldCard';
 import { Pulls } from './Pulls';
-import { usePeopleMarks } from './peopleMarks';
 
 const Fields = lazyPart<FieldsProps>(
   'The settings could not be shown.',
@@ -134,8 +131,6 @@ const useSection = (level: Level, name: string, asked: string | undefined) => {
   return asked ?? (phone && !wide ? undefined : first);
 };
 
-const isHere = (at: Level, section: string | undefined) => !section || SECTIONS[at].some((s) => s.key === section);
-
 function Open({ at, name, section }: { at: SetsAt; name: string; section?: string }) {
   if (!section || section === firstOf(at)) return <Pulls at={at} name={name} />;
   const Held = HELD[section];
@@ -150,7 +145,7 @@ export function RepoSettings() {
   const { owner, repo, section: asked } = repoRoute.useParams();
   const full = `${owner}/${repo}`;
   const section = useSection('repo', full, asked);
-  if (!isHere('repo', section)) return <NotFound />;
+  if (!isSection('repo', section)) return <NotFound />;
   return (
     <RepoFrame key={full} repo={full} section={section}>
       <Open at="repo" name={full} section={section} />
@@ -162,7 +157,7 @@ export function OrgSettings() {
   const { org, section: asked } = orgRoute.useParams();
   const { forge } = orgRoute.useSearch();
   const section = useSection('org', org, asked);
-  if (!isHere('org', section)) return <NotFound />;
+  if (!isSection('org', section)) return <NotFound />;
   return (
     <OrgForge value={forge} key={org + (forge ?? '')}>
       <OrgFrame org={org} section={section}>
@@ -174,7 +169,7 @@ export function OrgSettings() {
 
 export function OwnSettings() {
   const { level, section } = ownRoute.useParams();
-  if ((level !== 'you' && level !== 'server') || !isHere(level, section)) return <NotFound />;
+  if ((level !== 'you' && level !== 'server') || !isSection(level, section)) return <NotFound />;
   return <Own key={level} level={level} asked={section} />;
 }
 
@@ -187,11 +182,8 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
   const me = useMe();
   const whoQ = useQuery(q.whoami());
   const section = useSection(level, '', asked);
-  const tokens = useQuery({ ...tokensQ(), enabled: level === 'you' }).data;
   const admin = level === 'server' && !!whoQ.data?.user?.admin;
   const queue = useQuery({ ...queueQ(), enabled: admin }).data;
-  const forges = useQuery({ ...forgesQ(), enabled: admin }).data?.items.length;
-  const marks = usePeopleMarks(admin);
   if (level === 'server') {
     // told to its admins alone
     if (!whoQ.data)
@@ -200,7 +192,7 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
       ) : (
         <p aria-busy="true" />
       );
-    if (!admin) return <NotFound />;
+    if (!admin) return <Gone level="server" name="" />;
   }
   const name = level === 'server' ? 'Server' : (me ?? 'You');
   const Held = HELD[section ?? firstOf(level)]!;
@@ -210,12 +202,6 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
       name={name}
       section={section}
       summary={(level === 'server' && queueSum(queue)) || SUMMARY[level]}
-      marks={{
-        ...marks,
-        [TOKENS.key]: tokensMark(tokens, Date.now()),
-        [QUEUE.key]: queueMark(queue),
-        [FORGES.key]: forges ? { text: String(forges), plain: true } : undefined,
-      }}
     >
       <Held key={section} level={level} name={name} />
     </OwnFrame>

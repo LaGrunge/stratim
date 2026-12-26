@@ -19,6 +19,9 @@
   .stg .h-r.tk {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 170px 224px;
   }
+  .stg.tight .h-r.tk {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 160px 44px;
+  }
   .stg .tk .mono {
     font-size: 12.5px;
   }

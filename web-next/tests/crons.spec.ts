@@ -46,6 +46,9 @@ async function told(page: Page) {
   await read;
 }
 
+/** What the page tells of an action; the list beside it has its own. */
+const says = (page: Page) => page.getByTestId('settings').getByRole('status');
+
 test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset?live=0');
 });
@@ -167,7 +170,7 @@ test.describe('in a wide window', () => {
     // the next to run stand higher: its place is of the hour the test runs at
     const place = (await names(page)).indexOf('warm-cache');
     await row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' }).click();
-    await expect(page.getByRole('status')).toContainText('warm-cache started as #4600.');
+    await expect(says(page)).toContainText('warm-cache started as #4600.');
     await expect(row(page, 'warm-cache').locator('.l a')).toHaveAttribute('href', /\/p\/4600$/);
     await expect(row(page, 'warm-cache').locator('.l')).toContainText('Runs, ');
     await expect(row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' })).toBeFocused();
@@ -201,7 +204,7 @@ test.describe('in a wide window', () => {
     // it is among its runs
     await expect(row(page, 'warm-cache').locator('.l a')).toHaveAttribute('href', /\/p\/4600$/);
     await run.click();
-    await expect(page.getByRole('status')).toContainText('warm-cache started as #4600.');
+    await expect(says(page)).toContainText('warm-cache started as #4600.');
     expect(asked).toBe(2);
   });
 
@@ -228,7 +231,7 @@ test.describe('in a wide window', () => {
       await page.reload();
       await expect(it.getByRole('alert')).toContainText('It is not known whether it started');
       await run();
-      await expect(page.getByRole('status')).toContainText('warm-cache started as #4600.');
+      await expect(says(page)).toContainText('warm-cache started as #4600.');
       await expect(it.getByRole('alert')).toHaveCount(0);
       expect(seen).toEqual([seen[0], seen[0]]);
     });
@@ -246,7 +249,7 @@ test.describe('in a wide window', () => {
     await it.getByRole('alert').getByRole('button', { name: 'Close' }).click();
     await expect(it.getByRole('alert')).toHaveCount(0);
     await run.click();
-    await expect(page.getByRole('status')).toContainText('warm-cache started as');
+    await expect(says(page)).toContainText('warm-cache started as');
     expect(seen).toHaveLength(2);
     expect(seen[1]).not.toBe(seen[0]);
   });
@@ -290,7 +293,7 @@ test.describe('in a wide window', () => {
     await remove();
     await page.getByTestId('delete-cron').getByRole('button', { name: 'Delete' }).click();
     await expect(row(page, 'warm-cache')).toHaveCount(0);
-    await expect(page.getByRole('status')).toContainText('warm-cache is deleted.');
+    await expect(says(page)).toContainText('warm-cache is deleted.');
     await expect(page.getByTestId('crons')).toBeFocused();
     await expect(page.getByRole('radio', { name: 'All 19' })).toBeVisible();
   });
@@ -377,8 +380,8 @@ test.describe('in a wide window', () => {
     await page.request.post('/__fixture/crons?mode=many&gone=warm-cache');
     await row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' }).click();
     await expect(row(page, 'warm-cache')).toHaveCount(0);
-    await expect(page.getByRole('status')).toHaveText('warm-cache is gone: somebody has deleted it.');
-    await expect(page.getByRole('status')).toBeInViewport();
+    await expect(says(page)).toHaveText('warm-cache is gone: somebody has deleted it.');
+    await expect(says(page)).toBeInViewport();
     await expect(page.getByTestId('crons')).toBeFocused();
   });
 
@@ -569,8 +572,7 @@ for (const width of [700, 820, 1000, 1180, 1440])
   });
 
 test('the runs go to a line of their own by the room of the page, not of the window', async ({ page }) => {
-  // the sections are above
-  await page.setViewportSize({ width: 1300, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   const under = () =>
     row(page, 'warm-cache').evaluate((r) => {
@@ -636,7 +638,7 @@ test.describe('on a phone', () => {
     await row(page, 'fuzz-parser').getByRole('button', { name: 'More for fuzz-parser' }).tap();
     await sheet.getByRole('menuitem', { name: 'Run now' }).tap();
     await expect(sheet).toHaveCount(0);
-    await expect(page.getByRole('status')).toContainText('fuzz-parser started as #4600.');
+    await expect(says(page)).toContainText('fuzz-parser started as #4600.');
     await expect(row(page, 'fuzz-parser').getByRole('button', { name: 'More for fuzz-parser' })).toBeFocused();
   });
 

@@ -14,15 +14,18 @@
  * limitations under the License.
  */
 
-/* The settings of a repository, an organization, the user and the server: the
-  sections stand beside the one that is open, over it where there is no room. */
+/* The settings of a repository, an organization, the user and the server. The sections are in the
+  list of places beside the page; in a window without that they stand over the open one. */
 @layer components {
   .stg {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    margin: 0 -24px;
-    padding: 0 24px 40px;
+    /* of the texts for a screen reader alone: the window would scroll by them */
+    position: relative;
+    /* beside the list of places the edge is another (Places.css) */
+    margin: 0 calc(-1 * var(--side, 24px));
+    padding: 0 var(--side, 24px) 40px;
     scrollbar-width: thin;
   }
   /* what depends on the room asks the page (@container), not the window. A phone has rules of its
@@ -108,25 +111,32 @@
   .stg .own.n {
     font-weight: 450;
   }
-  @media (width >= 1360px) {
-    .stg .fr {
-      display: grid;
-      grid-template-columns: 216px minmax(0, 1fr);
-      gap: 32px;
-    }
-    .stg .sn {
-      position: sticky;
-      top: 20px;
-      align-self: start;
-      display: block;
-      margin-bottom: 0;
-    }
-    .stg .sn .lst {
-      display: block;
-    }
-    .stg .sn .own {
-      margin-left: auto;
-    }
+  /* the list of places beside the page */
+  .stg .head:first-child {
+    min-height: 76px;
+    margin: 0;
+  }
+  .stg .head:first-child h1 {
+    flex: 0 1 auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .stg .head:first-child .btn,
+  .stg .to-p {
+    margin-left: auto;
+    flex: none;
+  }
+  .stg .to-p {
+    font-size: 13.5px;
+    text-decoration: underline;
+    text-decoration-color: var(--line2);
+    text-underline-offset: 4px;
+  }
+  .stg .head:first-child + .sum {
+    margin-top: -10px;
+  }
+  .stg .open {
+    margin-top: 26px;
   }
 
   /* a section */
@@ -212,7 +222,7 @@
   }
   .stg .tr {
     display: grid;
-    grid-template-columns: 96px minmax(0, 1fr) 170px 208px;
+    grid-template-columns: 72px minmax(0, 1fr) 170px 208px;
     gap: 16px;
     align-items: center;
     min-height: 60px;
@@ -258,9 +268,9 @@
     gap: 4px;
   }
   /* what is done with a tracker is under its address */
-  @container (width < 896px) {
+  @container (width < 830px) {
     .stg .tr {
-      grid-template-columns: 96px minmax(0, 1fr) auto;
+      grid-template-columns: 72px minmax(0, 1fr) auto;
       gap: 4px 16px;
     }
     .stg .tr .dos {

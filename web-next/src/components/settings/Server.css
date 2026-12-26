@@ -23,6 +23,35 @@
   .stg .server .h-r {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 210px 176px;
   }
+  /* only the menu stands at the end; what is to be done first is under how it stands */
+  .stg.tight .server .h-r {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 160px 44px;
+  }
+  .stg.tight .server .dos {
+    display: contents;
+  }
+  .stg.tight .server .dos .pop-anchor {
+    grid-area: 1 / 4;
+    justify-self: end;
+  }
+  .stg.tight .server .dos .ask-h {
+    grid-area: 1 / 3;
+    place-self: end start;
+  }
+  .stg.tight .server .h-r:has(.ask-h) .st {
+    grid-area: 1 / 3;
+    align-self: end;
+    padding-bottom: 40px;
+  }
+  /* a finger's button is higher */
+  @media (width < 1180px) {
+    .stg.tight .server .h-r:has(.ask-h) .st {
+      padding-bottom: 50px;
+    }
+  }
+  .stg.tight .server .to-s {
+    display: none;
+  }
   .stg .server .nm {
     display: flex;
     align-items: center;

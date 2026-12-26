@@ -18,6 +18,7 @@
 // names are and however wide the window.
 import { clashes } from './text';
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { places } from './places';
 
 const COL = 'mariadb-corporation/mariadb-columnstore-engine';
 const REPO = '/r/' + COL;
@@ -374,7 +375,6 @@ test.describe('where one is', () => {
       ...SCREENS.map((s) => [s.at, s.name] as const),
       ['/stats', 'Stats'] as const,
       ['/team', 'Team'] as const,
-      ['/settings', 'Settings'] as const,
     ]) {
       await page.goto(at);
       const title = page.getByRole('heading', { level: 1, name, exact: true });
@@ -384,11 +384,18 @@ test.describe('where one is', () => {
       const icon = (l: Locator) => l.locator('.ic use').getAttribute('href');
       expect(await icon(title.locator('.sign'))).toBe(await icon(page.locator('.rail nav a[aria-current="page"]')));
     }
-    for (const at of [REPO + '/p/4518', REPO + '/pull/3312', REPO + '/settings']) {
+    for (const at of [REPO + '/p/4518', REPO + '/pull/3312']) {
       await page.goto(at);
       const sign = await box(page.locator('.crumbs > .sign:first-child'));
       expect([sign.width, sign.height]).toEqual([24, 24]);
     }
+    // of the settings it stands over the list of places
+    await page.goto(REPO + '/settings');
+    const sign = places(page).locator('.ttl .sign');
+    const { width, height } = await box(sign);
+    expect([width, height]).toEqual([32, 32]);
+    const icon = (l: Locator) => l.locator('.ic use').getAttribute('href');
+    expect(await icon(sign)).toBe(await icon(page.locator('.rail nav a[aria-current="page"]')));
   });
 });
 

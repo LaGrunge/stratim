@@ -67,6 +67,7 @@ export function NavLink({
     <Link
       to={item.to}
       className={on ? 'on' : undefined}
+      activeOptions={{ exact: true }}
       aria-current={on ? 'page' : undefined}
       onClick={onClick}
       title={title}
@@ -81,8 +82,10 @@ export function NavLink({
 export function currentScreen(path: string, base: string): string {
   const p = path.startsWith(base) ? '/' + path.slice(base.length).replace(/^\/+/, '') : path;
   if (p.includes('/pull/')) return '/pulls';
+  // one's own are marked at the user
+  if (p.includes('/settings/you')) return '';
   // of a repository or an organization
-  if (/^\/(r\/[^/]+|o)\/[^/]+\/settings(\/|$)/.test(p)) return '/settings';
+  if (/^\/(r\/[^/]+|o)\/[^/]+\/settings\b/.test(p)) return '/settings';
   if (p.startsWith('/r/')) return '/pipelines';
-  return '/' + (p.split('/').filter(Boolean)[0] ?? '');
+  return p.replace(/(.)\/.*/, '$1');
 }

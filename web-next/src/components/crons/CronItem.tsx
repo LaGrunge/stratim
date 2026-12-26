@@ -388,11 +388,20 @@ export function CronItem({
 function useHeld(row: RefObject<HTMLElement | null>, till: readonly unknown[]): void {
   // the width of a row is known to nobody until it is measured again
   const [, measure] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, []);
   const was = useRef<{ till: readonly unknown[]; h: number }>(undefined);
+  useEffect(() => {
+    const e = row.current;
+    if (!e) return;
+    // of the row, not of the window: a list may come beside the page
+    let width = e.clientWidth;
+    const seen = new ResizeObserver(() => {
+      if (e.clientWidth === width) return;
+      width = e.clientWidth;
+      measure();
+    });
+    seen.observe(e);
+    return () => seen.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const e = row.current;
     if (!e) return;

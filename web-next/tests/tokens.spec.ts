@@ -16,6 +16,7 @@
 // their own.
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import { sections } from './places';
 
 const AT = '/settings/you/tokens';
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
@@ -49,8 +50,7 @@ async function hold(page: Page) {
   return () => go();
 }
 const leave = (page: Page) =>
-  page
-    .getByRole('navigation', { name: 'Sections' })
+  sections(page)
     .getByRole('link', { name: /^Secrets/ })
     .click();
 
@@ -106,7 +106,7 @@ test('tells what each may do, where, till when and when it was used', async ({ p
   await expect(row(page, 5)).toContainText('used 4m ago');
   await expect(row(page, 5)).toContainText('ends in 3 days');
   await expect(row(page, 3)).toContainText('never used');
-  const nav = page.getByRole('navigation', { name: 'Sections' });
+  const nav = sections(page);
   await expect(nav.getByRole('link', { name: /^Tokens/ })).toContainText('1 ends soon');
   await button(page, 'Show 2 that ended or were revoked').click();
   await expect(row(page, 2)).toContainText('all your repositories');
@@ -115,6 +115,7 @@ test('tells what each may do, where, till when and when it was used', async ({ p
   await expect(row(page, 1).getByRole('button')).toHaveText(['Calls']);
   await page.goto(AT + '#1');
   await expect(row(page, 1)).toBeInViewport();
+  await page.setViewportSize({ width: 900, height: 900 });
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'You' })).toContainText('1 token ends soon');
 });
@@ -153,8 +154,7 @@ test('is made with what is picked, shown once, and nowhere kept', async ({ page 
   ]);
   await expect(page).toHaveURL(AT);
   // leaving without it is asked about
-  await page
-    .getByRole('navigation', { name: 'Sections' })
+  await sections(page)
     .getByRole('link', { name: /^Secrets/ })
     .click();
   const asks = page.getByRole('group', { name: 'Leave without the token?' });
@@ -187,7 +187,7 @@ test('is renewed: the new one is shown, the old one works on for a day', async (
   await take(page);
   await expect(button(page, 'Renew birdwatcher')).toHaveAttribute('aria-disabled', 'false');
   // the renewed one does not end soon, nor does the old one matter any more
-  await expect(page.getByRole('navigation', { name: 'Sections' })).not.toContainText('soon');
+  await expect(sections(page)).not.toContainText('soon');
 });
 
 test('one that ended may be renewed; one for all repositories is not, by an admin of the server', async ({ page }) => {

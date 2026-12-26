@@ -46,9 +46,6 @@
     align-items: center;
     min-height: 44px;
   }
-  .stg .h-r {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 160px 44px;
-  }
   .stg .held .dos {
     margin: 0;
   }
@@ -101,9 +98,6 @@
     padding: 12px 0;
   }
   @media (width < 1000px) {
-    .stg .dos {
-      justify-content: flex-start;
-    }
     .stg .rad button {
       padding-block: 12px;
     }

@@ -37,24 +37,6 @@
     inset: -13px -4px;
   }
 
-  /* narrower, the page has no room for them, and says so itself: the same rules in CronsPage.css */
-  @media (width >= 1000px) {
-    .crons .cr-r {
-      grid-template-columns: minmax(0, 1fr) 116px 122px 126px;
-    }
-    .crons .cr-r:has(> .ex) {
-      grid-template-rows: auto auto 1fr;
-    }
-    .crons .a {
-      grid-column: 4;
-      grid-row: 1;
-    }
-    .crons .st {
-      grid-column: 1 / -1;
-      grid-row: 2;
-    }
-  }
-
   @media (width < 700px) {
     .crons .cr-g {
       right: 16px;

@@ -236,7 +236,7 @@
   }
 
   /* the runs have a line of their own */
-  @container (width < 896px) {
+  @container (width < 830px) {
     .crons .cr-r {
       grid-template-columns: minmax(0, 1fr) 116px 122px 126px;
     }

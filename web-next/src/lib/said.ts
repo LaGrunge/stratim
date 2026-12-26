@@ -17,14 +17,25 @@
 import { useEffect, useState } from 'react';
 
 let said: { at: string; text: string } | undefined;
+const heard = new Set<() => void>();
 
-/** at: the name of the page that is to tell it. */
-export const sayAt = (at: string, text: string) => void (said = { at, text });
+/** at: the name of the page that is to tell it, also when it is open already. */
+export function sayAt(at: string, text: string) {
+  said = { at, text };
+  heard.forEach((hear) => hear());
+}
 
 export function useSaid(at: string): string {
-  const [text] = useState(() => (said?.at === at ? said.text : ''));
+  const [text, setText] = useState(() => (said?.at === at ? said.text : ''));
   useEffect(() => {
-    if (said?.at === at) said = undefined;
+    const hear = () => {
+      if (said?.at !== at) return;
+      setText(said.text);
+      said = undefined;
+    };
+    hear();
+    heard.add(hear);
+    return () => void heard.delete(hear);
   }, [at]);
   return text;
 }

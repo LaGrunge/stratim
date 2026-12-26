@@ -65,10 +65,6 @@ export const SECTIONS: Record<Level, readonly Section[]> = {
   server: [QUEUE, SECRETS, REGISTRIES, AGENTS, USERS, ORGS, REPOS, FORGES, ABOUT],
 };
 
-/** Those the reader sees. */
-export const sectionsOf = (level: Level, s: LevelSettings | undefined) =>
-  SECTIONS[level].filter((of) => !of.needs || (s && of.needs in s.settings));
-
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const byKey = (keys: object, value: (key: string) => unknown) =>

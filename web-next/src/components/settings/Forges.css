@@ -19,6 +19,10 @@
   .stg .f-r {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) 150px 136px;
   }
+  /* one of the environment has a button there */
+  .stg.tight .f-r {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) 130px 64px;
+  }
   /* the address that is typed before a deletion */
   .stg .h-q label {
     margin: 10px 0 6px;

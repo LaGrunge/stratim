@@ -22,7 +22,9 @@ export type RunRepo = Pick<Repo, 'id' | 'full_name'> & Partial<Repo>;
 
 /** The repository of the address: of the user's, else any they may read; an error when there is none. */
 async function repoOf(qc: QueryClient, name: string, signal?: AbortSignal): Promise<RunRepo> {
-  const mine = await qc.fetchQuery(q.repos()).catch(() => undefined);
+  // the longer list, where the page reads that one anyway
+  const list = qc.getQueryState(q.allRepos().queryKey) ? q.allRepos() : q.repos();
+  const mine = await qc.fetchQuery(list as ReturnType<typeof q.repos>).catch(() => undefined);
   const known = mine?.items.find((r) => r.full_name === name);
   if (known) return known;
   const { items } = await api.repoStates({ repo: [name] }, signal);

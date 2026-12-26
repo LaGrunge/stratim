@@ -41,6 +41,7 @@ import { reasonOf } from '../../lib/reason';
 import { sayAt, useSaid } from '../../lib/said';
 import { useSecondClick } from '../../lib/secondClick';
 import { repoSettingsLink } from '../../lib/settingsLinks';
+import { forgetPlace } from '../../lib/settingsPlace';
 import { clearSnapshots } from '../../lib/snapshot';
 import { shortAgo } from '../../lib/time';
 import { useAct, type Failed } from '../../lib/useAct';
@@ -352,6 +353,7 @@ function Whole({ repo, name, settings }: { repo: RepoView; name: string; setting
                       () => remove(qc, repo),
                       ({ but }) => {
                         sayAt('/settings', `${name} is deleted.${but ? ' ' + but : ''}`);
+                        forgetPlace({ level: 'repo', name });
                         void navigate({ to: '/settings', replace: true }).then(() => forgetRepo(qc, name));
                       },
                       () => forgetRepo(qc, name),

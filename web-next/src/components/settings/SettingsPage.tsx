@@ -13,10 +13,11 @@
 // limitations under the License.
 
 // Settings: whose to set, a repository, an organization, one's own or those of
-// the server.
+// the server. With the list of places beside the page that tells it: then the
+// place opened last takes the place of this one.
 import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { MOST_REPOS, q } from '../../lib/api/client';
 import { queueQ } from '../../lib/api/queueRead';
 import { settingsQ } from '../../lib/api/settings';
@@ -28,9 +29,12 @@ import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { queueMark } from '../../lib/model/queueMark';
 import { cronsNote, repoCount } from '../../lib/model/settings';
+import { firstPlace } from '../../lib/model/settingsPlaces';
 import { tokensMark } from '../../lib/model/tokensMark';
+import { useBeside } from '../../lib/room';
 import { useSaid } from '../../lib/said';
 import { orgSettingsLink, ownSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
+import { isGone, lastPlace, leadTo, placeLink } from '../../lib/settingsPlace';
 import { clearSnapshots } from '../../lib/snapshot';
 import { RepoTag } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
@@ -39,7 +43,23 @@ import { ReadAgain } from './ReadAgain';
 import narrow from './SettingsPhone.css?url';
 import './Settings.css';
 
-export function SettingsPage() {
+export const SettingsPage = () => (useBeside() ? <Last /> : <All />);
+
+/** Nothing is under the address of all settings: another one is in its place in the history too. */
+function Last() {
+  const navigate = useNavigate();
+  const kept = lastPlace();
+  const { data, error } = useQuery({ ...q.allRepos(), enabled: !kept });
+  const to = kept ?? ((data || error) && firstPlace(data?.items.filter((r) => !isGone(r.full_name))));
+  useEffect(() => {
+    if (!to) return;
+    leadTo(to);
+    void navigate({ ...placeLink(to, to.section), replace: true });
+  }, [!to]);
+  return <p aria-busy="true" />;
+}
+
+function All() {
   const reposQ = useQuery(q.allRepos());
   const orgsQ = useQuery(settingsQ.orgs());
   // of the newest: the note of the others waits till they are opened

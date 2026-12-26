@@ -16,6 +16,7 @@
 // the secrets is in secrets.spec.ts.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import { sections } from './places';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const ORG = 'mariadb-corporation';
@@ -53,7 +54,7 @@ test.beforeEach(async ({ page }) => {
 test('tells which login holds, where it is from, what it hides and which is never used', async ({ page }) => {
   await open(page);
   await expect(card(page).getByRole('listitem')).toHaveCount(6);
-  const nav = page.getByRole('navigation', { name: 'Sections' });
+  const nav = sections(page);
   await expect(nav.getByRole('link', { name: /^Registries/ })).toHaveText('Registries6');
   await expect(row(page, 'docker.io')).toContainText('instead of the server');
   await expect(row(page, 'docker.io')).toContainText('login columnstore-ci');
@@ -216,7 +217,7 @@ test('who may not push does not see them; unread and none are told', async ({ pa
   await page.request.post('/__fixture/settings?mode=reader');
   await page.goto(AT);
   await expect(page.locator('.stg')).toContainText('Only who may push to the repository sees its registries.');
-  await expect(page.getByRole('navigation', { name: 'Sections' })).not.toContainText('Registries');
+  await expect(sections(page)).not.toContainText('Registries');
   await page.request.post('/__fixture/settings?mode=admin');
   await fixture(page, 'mode=down');
   await page.goto(AT);

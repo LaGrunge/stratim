@@ -13,8 +13,15 @@
 // limitations under the License.
 
 import { createFileRoute } from '@tanstack/react-router';
+import { q } from '../lib/api/client';
+import { loadKept, loadScreen } from '../lib/routeData';
+import { Layout } from '../components/places/Layout';
+import narrow from '../components/settings/SettingsPhone.css?url';
 
 // Around all pages of settings, with no part in their addresses; the forms of a
-// cron and the page that turns on a repository are not under it. With no
-// component it is an <Outlet/>, and no chunk to wait for.
-export const Route = createFileRoute('/_settings')({});
+// cron and the page that turns on a repository are not under it.
+export const Route = createFileRoute('/_settings')({
+  // void: nobody waits for the list; a repository in it is known by it too
+  loader: ({ context }) => loadScreen(narrow, void loadKept(context.queryClient, q.allRepos())),
+  component: Layout,
+});

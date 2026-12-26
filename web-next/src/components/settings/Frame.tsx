@@ -13,42 +13,29 @@
 // limitations under the License.
 
 // The frame of all settings, one for a repository, an organization, the user
-// and the server: the title, what is set in words, the sections beside the one
-// that is open. On a phone they are a page of their own, and a section is
-// opened from it.
-import { useEffect, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { q } from '../../lib/api/client';
-import { repositoryQ } from '../../lib/api/repository';
-import { settingsQ } from '../../lib/api/settings';
+// and the server: whose they are, what is set in words, the section that is
+// open. The sections are in the list of places beside it (components/places);
+// in a window without that they stand over the section, and on a phone they are
+// a page of their own.
+import { useContext, useEffect, type ReactNode } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { apiPath } from '../../lib/base';
 import { useLayout, useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
-import { agentsMark } from '../../lib/model/agentsMark';
-import {
-  AGENTS,
-  brokenCrons,
-  CRONS,
-  PULLS_KEYS,
-  REPOSITORY,
-  sectionsOf,
-  setHere,
-  summaryOf,
-  TITLES,
-  type Level,
-  type Mark,
-  type Section,
-  type Summary,
-} from '../../lib/model/settings';
+import { CRONS, summaryOf, TITLES, type Level, type Summary } from '../../lib/model/settings';
+import type { SettingsPlace } from '../../lib/model/settingsPlaces';
 import { repoName } from '../../lib/model/kind';
-import { repositoryMark } from '../../lib/model/repositoryMark';
+import { useBeside, useRoomy } from '../../lib/room';
 import { settingsLink } from '../../lib/settingsLinks';
+import { forgetPlace, wasLed } from '../../lib/settingsPlace';
+import { clearSnapshots } from '../../lib/snapshot';
 import { Icon } from '../glyphs';
 import { NotFound } from '../notfound/NotFound';
 import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Unread, Unstyled } from '../Unread';
-import { UNREAD, useAgents, useLevel, useRegistries, useSecrets, type LevelRead } from './level';
+import { OrgForge, UNREAD, useLevel, useRegistries, useSecrets, type LevelRead } from './level';
+import { useSections } from './useSections';
 import narrow from './SettingsPhone.css?url';
 import './Settings.css';
 
@@ -78,20 +65,23 @@ export function SectionHead({
   );
 }
 
-/** What of a repository its settings begin with; its crons tell which are broken. */
+/** In place of settings that are not there. Where only "Settings" led to them, another place is opened. */
+export function Gone(at: SettingsPlace) {
+  const navigate = useNavigate();
+  const led = wasLed(at);
+  useEffect(() => {
+    forgetPlace(at);
+    if (led) void navigate({ to: '/settings', replace: true });
+  }, []);
+  return led ? <p aria-busy="true" /> : <NotFound />;
+}
+
+/** What of a repository its settings begin with. */
 export function RepoFrame({ repo, section, children }: { repo: string; section?: string; children: ReactNode }) {
   const of = useLevel('repo', repo);
-  const headsQ = useQuery(q.heads([repo]));
-  const stands = repositoryMark(useQuery(repositoryQ(repo)).data);
-  if (of.gone) return <NotFound />;
+  if (of.gone) return <Gone level="repo" name={repo} />;
   return (
-    <Frame
-      level="repo"
-      of={of}
-      name={repo}
-      section={section}
-      marks={{ [CRONS.key]: brokenCrons(headsQ.data?.items), [REPOSITORY.key]: stands }}
-    >
+    <Frame level="repo" of={of} name={repo} section={section}>
       {children}
     </Frame>
   );
@@ -99,7 +89,8 @@ export function RepoFrame({ repo, section, children }: { repo: string; section?:
 
 export function OrgFrame({ org, section, children }: { org: string; section?: string; children: ReactNode }) {
   const of = useLevel('org', org);
-  if (of.gone) return <NotFound />;
+  const forge = useContext(OrgForge);
+  if (of.gone) return <Gone level="org" name={org} forge={forge} />;
   return (
     <Frame level="org" of={of} name={org} section={section}>
       {children}
@@ -112,7 +103,6 @@ export const OwnFrame = (props: {
   name: string;
   section?: string;
   summary: Summary;
-  marks?: Record<string, Mark | undefined>;
   children: ReactNode;
 }) => <Frame {...props} />;
 
@@ -120,13 +110,61 @@ export const OwnFrame = (props: {
 const countIn = ({ place, read }: ReturnType<typeof useSecrets | typeof useRegistries>) =>
   place && read.data?.items.filter((h) => h.mine).length;
 
+/** The sections over the one that is open; on a phone, the page of them. */
+function Sections({ level, name, section }: { level: Level; name: string; section?: string }) {
+  const phone = useLayout() === 'phone';
+  return (
+    <nav className="sn" aria-label="Sections">
+      <div className="lst">
+        {useSections(level, name)
+          .filter((s) => s.has ?? !!s.held)
+          .map(({ key, title, mark: m }) => (
+            <Link
+              key={key}
+              {...settingsLink(level, name, key)}
+              className={key === section ? 'on' : undefined}
+              aria-current={key === section ? 'page' : undefined}
+            >
+              {title}
+              {m && <span className={'own' + (m.bad ? ' bad' : m.plain ? ' n' : '')}>{m.text}</span>}
+              {phone && <Icon name="chev-r" size={14} />}
+            </Link>
+          ))}
+      </div>
+    </nav>
+  );
+}
+
+/** Whose they are, with the list of places beside the page. */
+function PlaceTitle({ level, name }: { level: Level; name: string }) {
+  return (
+    <div className="head">
+      <h1 title={level === 'repo' ? name : undefined}>
+        {level === 'repo' ? repoName(name) : level === 'org' ? name : TITLES[level]}
+      </h1>
+      {level === 'repo' && <RepoTag repo={name} />}
+      {level === 'org' && <span className="tag n">organization</span>}
+      {level === 'repo' && (
+        <Link className="to-p" to="/pipelines" search={{ repo: [name] }}>
+          Its pipelines
+        </Link>
+      )}
+      {/* what this tab keeps is of who leaves */}
+      {level === 'you' && (
+        <a className="btn" href={apiPath('logout')} onClick={clearSnapshots}>
+          Log out
+        </a>
+      )}
+    </div>
+  );
+}
+
 function Frame({
   level,
   of: { settings, error, retry } = {},
   name,
   section,
   summary,
-  marks = {},
   children,
 }: {
   level: Level;
@@ -135,63 +173,24 @@ function Frame({
   /** the one that is open; none on the first page of a phone */
   section?: string;
   summary?: Summary;
-  marks?: Record<string, Mark | undefined>;
   children?: ReactNode;
 }) {
-  const agents = useAgents(level, name);
-  const schema = useQuery({ ...settingsQ.schema(), enabled: !!settings }).data;
-  const lists = { secrets: useSecrets(level, name), registries: useRegistries(level, name) };
+  const [secrets, registries] = [useSecrets(level, name), useRegistries(level, name)];
   const styled = useStyled(narrow);
   const live = useLive();
   useEffect(() => live.start(), [live]);
   const phone = useLayout() === 'phone';
+  const beside = useBeside();
+  const roomy = useRoomy();
   const title = TITLES[level];
   if (!styled) return <Unstyled title={title} />;
-  const sees = (s: Section) =>
-    s === AGENTS ? agents.may && !!agents.place && !agents.refused : !s.held || !lists[s.held].refused;
-  const sections = sectionsOf(level, settings).filter(sees);
-  const { secrets, registries } = lists;
   // not till all of it is known: it would not be true yet
   if (settings && !summary && [secrets, registries].every(({ place, read }) => !place || read.data || read.error))
     summary = summaryOf(settings, { secrets: countIn(secrets), registries: countIn(registries) });
-  const countOf = (held: Section['held']): Mark | undefined => {
-    const count = held && lists[held].read.data?.items.length;
-    return count ? { text: String(count), plain: true } : undefined;
-  };
-  const mark = ({ key, held }: Section): Mark | undefined =>
-    marks[key] ??
-    (key === AGENTS.key ? agentsMark(agents.read.data?.items) : countOf(held)) ??
-    setHere(
-      settings,
-      key === sections[0]?.key
-        ? PULLS_KEYS
-        : schema?.settings?.flatMap((f) => (f.section === key && f.key ? f.key : [])),
-    );
-  const list = (
-    <nav className="sn" aria-label="Sections">
-      <div className="lst">
-        {sections.map((s) => {
-          const m = mark(s);
-          return (
-            <Link
-              key={s.key}
-              {...settingsLink(level, name, s.key)}
-              className={s.key === section ? 'on' : undefined}
-              aria-current={s.key === section ? 'page' : undefined}
-            >
-              {s.title}
-              {m && <span className={'own' + (m.bad ? ' bad' : m.plain ? ' n' : '')}>{m.text}</span>}
-              {phone && <Icon name="chev-r" size={14} />}
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
-  );
   // on a phone a section is a page of its own
   const alone = phone && !!section;
   return (
-    <div className="stg ph-full" data-testid="settings">
+    <div className={'stg ph-full' + (roomy || phone ? '' : ' tight')} data-testid="settings">
       {alone ? (
         <p className="up">
           <Link {...settingsLink(level, name)}>
@@ -203,28 +202,34 @@ function Frame({
         </p>
       ) : (
         <>
-          <div className="crumbs">
-            <Sign icon="gear" small />
-            {level === 'repo' ? (
-              <>
-                <RepoTag repo={name} />
-                <Link to="/pipelines" search={{ repo: [name] }}>
-                  {phone ? repoName(name) : name}
-                </Link>
-                <span>/</span>
-                <span>Settings</span>
-              </>
-            ) : (
-              <>
-                <Link to="/settings">Settings</Link>
-                <span>/</span>
-                <span>{name}</span>
-              </>
-            )}
-          </div>
-          <div className="head">
-            <h1>{title}</h1>
-          </div>
+          {beside ? (
+            <PlaceTitle level={level} name={name} />
+          ) : (
+            <>
+              <div className="crumbs">
+                <Sign icon="gear" small />
+                {level === 'repo' ? (
+                  <>
+                    <RepoTag repo={name} />
+                    <Link to="/pipelines" search={{ repo: [name] }}>
+                      {phone ? repoName(name) : name}
+                    </Link>
+                    <span>/</span>
+                    <span>Settings</span>
+                  </>
+                ) : (
+                  <>
+                    <Link to="/settings">Settings</Link>
+                    <span>/</span>
+                    <span>{name}</span>
+                  </>
+                )}
+              </div>
+              <div className="head">
+                <h1>{title}</h1>
+              </div>
+            </>
+          )}
           <p className="sum">
             {summary && (
               <>
@@ -239,8 +244,8 @@ function Frame({
         </>
       )}
       {/* the section stays as it is, with what is typed there, as the window gets narrow or wide */}
-      <div className={alone ? undefined : 'fr'}>
-        {!alone && list}
+      <div className={alone ? undefined : beside ? 'open' : 'fr'}>
+        {!alone && !beside && <Sections level={level} name={name} section={section} />}
         {(!phone || alone) && <div>{children}</div>}
       </div>
     </div>
