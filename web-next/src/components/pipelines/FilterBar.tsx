@@ -17,7 +17,7 @@
 // They change the URL only; the list follows the URL. The repositories are
 // those of the switcher in the rail, unless the URL names some.
 import { useState, type RefObject } from 'react';
-import { useRouterState } from '@tanstack/react-router';
+import { Address } from '../filters/Address';
 import { OnlyRepos } from '../filters/OnlyRepos';
 import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';
@@ -161,20 +161,10 @@ export function FilterBar({ css, search, counts, firstRef, onChange }: FilterBar
           );
         })}
       </div>
-      <Address />
+      <Address>
+        <span className="h">filters live in the URL</span>
+      </Address>
     </div>
-  );
-}
-
-/** The address of the list as it stands, to show that filters live in it. It alone is drawn again as another page is opened. */
-function Address() {
-  const href = useRouterState({ select: (s) => s.location.pathname + s.location.searchStr });
-  return (
-    <span className="fb-url" title={href}>
-      <Icon name="filter" size={14} />
-      <span className="u">{href}</span>
-      <span className="h">filters live in the URL</span>
-    </span>
   );
 }
 

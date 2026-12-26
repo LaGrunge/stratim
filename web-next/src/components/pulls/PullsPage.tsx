@@ -18,7 +18,7 @@
 // told here. Virtualised; j/k move, Enter opens, e unfolds, f searches.
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getRouteApi, Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { pullsLeft, q } from '../../lib/api/client';
 import type { PullList } from '../../lib/api/types';
@@ -95,7 +95,6 @@ export function PullsPage() {
   const live = useLive();
   const me = useMe();
   const now = useClock(30_000);
-  const href = useRouterState({ select: (s) => s.location.pathname + s.location.searchStr });
   const input = useRef<HTMLInputElement>(null);
 
   const eventId = list?.event_id;
@@ -166,7 +165,6 @@ export function PullsPage() {
         search={{ ...search, repo: named }}
         text={text}
         me={me}
-        href={href}
         inputRef={input}
         onText={onText}
         onChange={set}
