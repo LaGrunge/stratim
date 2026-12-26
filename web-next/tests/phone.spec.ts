@@ -55,7 +55,7 @@ test('More has the other screens that are there, the repositories and the theme'
   await open(page, '/');
   await more(page).tap();
   const menu = sheet(page, 'Menu');
-  await expect(menu.getByRole('link')).toHaveText(['Flakes', 'Stats', 'Team', 'Settings']);
+  await expect(menu.getByRole('link')).toHaveText(['Flakes', 'Stats', 'Team', 'Settings', 'LaGrunge']);
   await menu.getByRole('button', { name: /Theme/ }).tap();
   await page.getByText('Porcelain').tap();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'porcelain');
@@ -336,6 +336,23 @@ test('a phone that says it is offline is believed at once', async ({ page, conte
   // back again, the screen opens by itself
   await context.setOffline(false);
   await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+});
+
+test('the user in the menu leads to their own settings, and the menu is gone', async ({ page }) => {
+  await open(page, '/');
+  await more(page).tap();
+  const user = sheet(page, 'Menu').getByRole('link', { name: 'LaGrunge' });
+  expect((await user.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await user.tap();
+  await expect(page).toHaveURL('/settings/you');
+  await expect(sheet(page, 'Menu')).toHaveCount(0);
+});
+
+test('on a tablet the user in the rail is as big as a finger needs', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await open(page, '/');
+  const user = page.locator('.rail').getByRole('link', { name: 'LaGrunge' });
+  expect(await user.boundingBox()).toMatchObject({ width: 44, height: 44 });
 });
 
 test('a sheet comes with motion, and without it where it is not wanted', async ({ page }) => {

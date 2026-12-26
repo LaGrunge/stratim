@@ -56,7 +56,7 @@ export function Sheet({
       aria-modal="true"
       {...rest}
       role={rest.role ?? 'dialog'}
-      className={'sheet' + (className ? ' ' + className : '')}
+      className={'sheet ' + (className ?? '')}
       // by Esc, or by what a phone has for it; the browser does not always ask
       // first (cancel). React tells of a sheet within too, and late of a
       // closing that opened again
@@ -119,7 +119,7 @@ export function Pop({
   role: 'dialog' | 'menu' | 'note';
   children: ReactNode;
 }) {
-  const cls = 'pop' + (className ? ' ' + className : '');
+  const cls = 'pop ' + (className ?? '');
   return useLayout() === 'phone' ? (
     <Sheet className={cls} onClose={onClose} role={role === 'menu' ? undefined : role} aria-label={name}>
       <SheetHead title={name} onClose={onClose} />

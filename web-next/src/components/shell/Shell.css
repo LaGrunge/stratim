@@ -99,7 +99,8 @@
     flex-direction: column;
     gap: 2px;
   }
-  .rail nav a {
+  .rail nav a,
+  .scope {
     position: relative;
     height: 38px;
     padding: 0 10px;
@@ -110,7 +111,8 @@
     color: var(--ink2);
     font-weight: 500;
   }
-  .rail nav a:hover {
+  .rail nav a:hover,
+  .scope:hover {
     color: var(--ink);
   }
   .rail nav a.on {
@@ -156,14 +158,7 @@
     padding-top: 10px;
   }
   .scope {
-    height: 38px;
     width: 100%;
-    padding: 0 10px;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    color: var(--ink2);
     font: 500 14px/20px var(--sans);
     cursor: pointer;
   }
@@ -174,21 +169,32 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .scope:hover {
-    color: var(--ink);
-  }
   .me {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 9px;
+    /* also till it is known who the user is */
+    justify-content: flex-end;
+    gap: 4px;
     font-weight: 500;
     height: 40px;
-    padding: 0 4px 0 6px;
+    padding-right: 4px;
   }
-  .me .login {
+  /* the user, a link to their own settings */
+  .me a {
     flex: 1;
     min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 100%;
+    padding: 0 6px;
+    border-radius: 8px;
+  }
+  .me a:hover {
+    background: var(--s2);
+  }
+  .me .login {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -262,6 +268,11 @@
     height: auto;
     gap: 6px;
     padding: 4px 0 0;
+  }
+  :root[data-rail='narrow'] .me a {
+    flex: none;
+    justify-content: center;
+    height: 38px;
   }
   .av {
     width: 26px;

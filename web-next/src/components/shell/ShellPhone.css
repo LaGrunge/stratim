@@ -207,7 +207,7 @@ body {
     :root .rail nav a {
       flex: none;
     }
-    :root :is(.cmd, .rail nav a, .scope) {
+    :root :is(.cmd, .rail nav a, .scope, .me a) {
       width: 44px;
       height: 44px;
     }
@@ -437,7 +437,6 @@ body {
     }
     .rail .me {
       height: 52px;
-      padding: 0 0 0 10px;
       gap: 12px;
       font-size: 16px;
     }
