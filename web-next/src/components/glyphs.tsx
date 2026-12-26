@@ -27,6 +27,15 @@ export const BEAT_MS = 2400;
  */
 export const beatDelay = (now = performance.now()) => `-${Math.round(now % BEAT_MS)}ms`;
 
+/**
+ * What is in the symbol of a glyph, read from the sprite once: a list has
+ * hundreds of glyphs, and for each use of a symbol the browser makes a tree of
+ * elements of its own. There is no sprite in a test without a page.
+ */
+const insides: Record<string, { __html: string }> = {};
+const insideOf = (kind: string) =>
+  (insides[kind] ??= { __html: globalThis.document?.getElementById('g-' + kind)?.innerHTML ?? '' });
+
 export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause' | 'credit'; size?: number; label?: string }) {
   const a11y = { 'aria-hidden': label ? undefined : true, 'aria-label': label, role: label ? 'img' : undefined };
   if (kind === 'run') return <RunGlyph size={size} a11y={a11y} />;
@@ -35,12 +44,10 @@ export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause' | 'cred
       className={'g g-' + kind}
       width={size}
       height={size}
-      aria-hidden={label ? undefined : true}
-      aria-label={label}
-      role={label ? 'img' : undefined}
-    >
-      <use href={'#g-' + kind} />
-    </svg>
+      viewBox="0 0 12 12"
+      {...a11y}
+      dangerouslySetInnerHTML={insideOf(kind)}
+    />
   );
 }
 
