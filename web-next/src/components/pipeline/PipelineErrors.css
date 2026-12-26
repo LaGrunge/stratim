@@ -53,6 +53,12 @@
   .ppl .perr .lab .more {
     margin: 0;
   }
+  .ppl .perr summary {
+    margin-top: 8px;
+    font-size: 13.5px;
+    color: var(--ink2);
+    cursor: pointer;
+  }
   .ppl .perr .wl {
     margin-top: 12px;
   }

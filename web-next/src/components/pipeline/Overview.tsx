@@ -16,7 +16,7 @@
 // cause, the steps running now, what else needs attention, the workflows, run
 // details and the runs of its pull request or branch.
 import { Link } from '@tanstack/react-router';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { Cause, PipelineSummary, Reused, Step, Workflow } from '../../lib/api/types';
 import {
   agentNote,
@@ -35,6 +35,7 @@ import { nameOf } from '../../lib/model/actions';
 import { kindOf } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
 import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
+import { someOf, workflowErrors, type WorkflowError } from '../../lib/model/workflowErrors';
 import type { PipelineOutputs } from '../../lib/model/outputs';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
@@ -122,6 +123,17 @@ export function Overview({
   // it failed, but no step did: say why, never nothing
   const noStep = groups.length === 0 && (k === 'fail' || k === 'killed');
   const errors = hasPipelineErrors(p);
+  const own = useMemo(() => workflowErrors(p), [p]);
+  // else the card of that tells them
+  const beside = (!noStep || errors) && own.length > 0 && (
+    <section className="cause nostep perr" data-testid="workflow-errors">
+      <div className="lab">
+        <Glyph kind="fail" size={14} />
+        <b>{own.length === 1 ? 'Workflow error' : 'Workflow errors'}</b>
+      </div>
+      <OwnErrors list={own} />
+    </section>
+  );
   return (
     <div className="cols">
       <div className="colL">
@@ -129,10 +141,13 @@ export function Overview({
         {alone && <WaitsForAgent p={p} now={now} />}
         {showWarnings && !errors && <PipelineErrors p={p} warningsOnly />}
         {calm ? (
-          workflows
+          <>
+            {beside}
+            {workflows}
+          </>
         ) : (
           <>
-            {errors ? <PipelineErrors p={p} /> : noStep && <FailedWithoutStep p={p} />}
+            {errors ? <PipelineErrors p={p} /> : noStep && <FailedWithoutStep p={p} errors={own} />}
             <CauseCard
               p={p}
               group={first}
@@ -145,6 +160,7 @@ export function Overview({
               onAllFiles={onAllFiles}
               now={now}
             />
+            {beside}
             {entries && <div className="chips en">{entries}</div>}
             <RunningNow p={p} onOpen={onOpen} now={now} />
             {rest.length > 0 && (
@@ -172,13 +188,46 @@ export function Overview({
   );
 }
 
-/** A pipeline that failed with no failed step: the error a workflow tells, or that none ran. */
-function FailedWithoutStep({ p }: { p: PipelineSummary }) {
-  const w = p.workflows.find((w) => w.error);
-  const taken = w ? undefined : p.reused?.find(notPassed);
+/** Errors told in full: the others are counted, and open under them. */
+const SHOWN = 3;
+
+function OwnErrors({ list }: { list: WorkflowError[] }) {
+  const items = (of: WorkflowError[]) => (
+    <ul>
+      {of.map((e) => (
+        <li key={e.text}>
+          <div>
+            <p className="mono">{e.text}</p>
+            <p className="pl" title={e.of.join(', ')}>
+              in {someOf(e.of)}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+  const rest = list.slice(SHOWN);
+  return (
+    <>
+      {items(list.slice(0, SHOWN))}
+      {rest.length > 0 && (
+        <details>
+          <summary>
+            {rest.length} more error{rest.length === 1 ? '' : 's'}
+          </summary>
+          {items(rest)}
+        </details>
+      )}
+    </>
+  );
+}
+
+/** A pipeline that failed with no failed step: the errors its workflows tell, or that none ran. */
+function FailedWithoutStep({ p, errors }: { p: PipelineSummary; errors: WorkflowError[] }) {
+  const taken = errors.length ? undefined : p.reused?.find(notPassed);
   const k = kindOf(p.status);
   return (
-    <section className="cause nostep" data-testid="failed-without-step">
+    <section className="cause nostep perr" data-testid="failed-without-step">
       <div className="lab">
         <Glyph kind={k === 'killed' ? 'killed' : 'fail'} size={14} />
         <b>
@@ -188,12 +237,13 @@ function FailedWithoutStep({ p }: { p: PipelineSummary }) {
               ? taken.awaits_rerun
                 ? 'Not all workflows ran: restart the failed ones once more'
                 : 'Failed in a workflow of another pipeline'
-              : 'Failed before any step ran'}
+              : p.workflows.some((w) => w.steps.some((s) => s.started_at))
+                ? 'Failed, but not in a step'
+                : 'Failed before any step ran'}
         </b>
-        {w && <span>in {w.name}</span>}
         {taken && <span>{taken.name}</span>}
       </div>
-      {w?.error && <p className="mono">{w.error}</p>}
+      {errors.length > 0 && <OwnErrors list={errors} />}
     </section>
   );
 }
