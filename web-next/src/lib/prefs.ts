@@ -21,12 +21,6 @@ import { parseRepos } from './model/repos';
 
 export const THEMES = ['graphite', 'espresso', 'porcelain', 'linen'] as const;
 export type Theme = (typeof THEMES)[number];
-export const THEME_LABEL: Record<Theme, string> = {
-  graphite: 'Graphite',
-  espresso: 'Espresso',
-  porcelain: 'Porcelain',
-  linen: 'Linen',
-};
 
 export function load(key: string): string | null {
   try {
@@ -44,7 +38,7 @@ export function save(key: string, value: string) {
 }
 
 /** A value with listeners, for useSyncExternalStore. */
-function store<T>(initial: T) {
+export function store<T>(initial: T) {
   let value = initial;
   const listeners = new Set<() => void>();
   return {
@@ -109,15 +103,6 @@ export function setRail(r: Rail) {
   applyRail();
 }
 export const useRail = () => useSyncExternalStore(rail.subscribe, rail.get);
-
-/** Where the time goes (Stats) as a map; the list unless the viewer chose it. */
-const statsMap = store(load('stratim.stats') === 'map');
-export function setStatsMap(on: boolean) {
-  save('stratim.stats', on ? 'map' : 'list');
-  statsMap.set(on);
-}
-export const getStatsMap = statsMap.get;
-export const useStatsMap = () => useSyncExternalStore(statsMap.subscribe, statsMap.get, statsMap.get);
 
 function remove(key: string) {
   try {

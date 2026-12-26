@@ -18,7 +18,7 @@ import { loadScreen } from '../lib/routeData';
 import { RepoSettings } from '../components/settings/LevelPages';
 import narrow from '../components/settings/SettingsPhone.css?url';
 
-export const Route = createFileRoute('/r/$owner/$repo/settings/{-$section}')({
+export const Route = createFileRoute('/_settings/r/$owner/$repo/settings/{-$section}')({
   loader: ({ context: { queryClient }, params }) => {
     void queryClient.prefetchQuery(runRepoQ(queryClient, `${params.owner}/${params.repo}`));
     return loadScreen(narrow);

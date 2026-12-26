@@ -16,7 +16,9 @@
 
 /* The crons in a narrow window: the runs have a line of their own; on a phone the calm ones are folded. */
 @layer phone {
+  /* taller than its bars: all of it is what a finger aims at */
   .crons .strip {
+    min-height: 44px;
     touch-action: manipulation;
   }
   .crons .sb {
@@ -35,7 +37,8 @@
     inset: -13px -4px;
   }
 
-  @media (width >= 700px) {
+  /* narrower, the page has no room for them, and says so itself: the same rules in CronsPage.css */
+  @media (width >= 1000px) {
     .crons .cr-r {
       grid-template-columns: minmax(0, 1fr) 116px 122px 126px;
     }
@@ -49,9 +52,6 @@
     .crons .st {
       grid-column: 1 / -1;
       grid-row: 2;
-    }
-    .crons .strip {
-      min-height: 44px;
     }
   }
 
@@ -114,9 +114,7 @@
     .crons .st {
       grid-column: 1 / -1;
     }
-    /* taller than its bars: all of it is what a finger aims at */
     .crons .strip {
-      min-height: 44px;
       margin-top: -8px;
     }
     .crons .cr-r > .l {

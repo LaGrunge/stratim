@@ -15,8 +15,14 @@
 // The four themes: two dark, two light, a cold and a warm of each.
 import { Icon } from '../glyphs';
 import { Pop } from '../Sheet';
-import { setTheme, THEME_LABEL, THEMES, useTheme, type Theme } from '../../lib/prefs';
+import { setTheme, THEMES, useTheme, type Theme } from '../../lib/prefs';
 
+const LABEL: Record<Theme, string> = {
+  graphite: 'Graphite',
+  espresso: 'Espresso',
+  porcelain: 'Porcelain',
+  linen: 'Linen',
+};
 /** The swatch of a theme: its ground and its accent. */
 const SWATCH: Record<Theme, [string, string]> = {
   graphite: ['#17171f', '#71bae9'],
@@ -44,7 +50,7 @@ export default function ThemeList({ onClose }: { onClose: () => void }) {
             style={{ background: SWATCH[t][0], ['--dot' as string]: SWATCH[t][1] }}
             aria-hidden="true"
           />
-          <span className="pop-t">{THEME_LABEL[t]}</span>
+          <span className="pop-t">{LABEL[t]}</span>
           {t === theme && <Icon name="check" size={14} />}
         </button>
       ))}

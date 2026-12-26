@@ -393,6 +393,8 @@ test.describe('in a wide window', () => {
     };
     await lose('warm-cache');
     await page.locator('.stg').evaluate((e) => e.scrollTo(0, e.scrollHeight));
+    // it stays in the corner of the window, though the page is a container
+    await expect(note).toBeInViewport();
     await page.locator('.cr-g').getByRole('button', { name: 'Close' }).click();
     await expect(page.locator('.cr-g')).toHaveCount(0);
     await expect(page.getByTestId('crons')).toBeFocused();
@@ -565,6 +567,21 @@ for (const width of [700, 820, 1000, 1180, 1440])
     await open(page);
     expect(await faults(page)).toEqual([]);
   });
+
+test('the runs go to a line of their own by the room of the page, not of the window', async ({ page }) => {
+  // the sections are above
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await open(page);
+  const under = () =>
+    row(page, 'warm-cache').evaluate((r) => {
+      const [name, runs] = ['.n', '.st'].map((of) => r.querySelector(of)!.getBoundingClientRect());
+      return runs!.top >= name!.bottom;
+    });
+  await expect.poll(under).toBe(false);
+  await page.locator('.stg').evaluate((e) => (e.style.marginLeft = '260px'));
+  await expect.poll(under).toBe(true);
+  expect(await faults(page)).toEqual([]);
+});
 
 /** What is wider than its place, or lies over another part of its row. */
 const faults = (page: Page) =>

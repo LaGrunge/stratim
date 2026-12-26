@@ -39,7 +39,7 @@ import { CronItem, Place } from './CronItem';
 import narrow from './CronsPhone.css?url';
 import './CronsPage.css';
 
-const route = getRouteApi('/r/$owner/$repo/settings/crons');
+const route = getRouteApi('/_settings/r/$owner/$repo/settings/crons');
 
 /** When the reader last came back to the tab: what they have not seen may move. */
 function useReturned(): number {

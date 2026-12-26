@@ -20,7 +20,7 @@ import { CronsPage } from '../components/crons/CronsPage';
 import narrow from '../components/crons/CronsPhone.css?url';
 import frame from '../components/settings/SettingsPhone.css?url';
 
-export const Route = createFileRoute('/r/$owner/$repo/settings/crons')({
+export const Route = createFileRoute('/_settings/r/$owner/$repo/settings/crons')({
   validateSearch: validateCronsSearch,
   // the settings of the crons are read by the page: its code would be of every page here
   loader: ({ context, params }) =>

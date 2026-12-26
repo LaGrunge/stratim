@@ -112,9 +112,9 @@ const HELD: Partial<Record<string, typeof Secrets>> = {
   repositories: Repos,
 };
 
-const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
-const orgRoute = getRouteApi('/o/$org/settings/{-$section}');
-const ownRoute = getRouteApi('/settings_/$level/{-$section}');
+const repoRoute = getRouteApi('/_settings/r/$owner/$repo/settings/{-$section}');
+const orgRoute = getRouteApi('/_settings/o/$org/settings/{-$section}');
+const ownRoute = getRouteApi('/_settings/settings_/$level/{-$section}');
 
 /** What a wide page opens with. */
 const firstOf = (level: Level) => SECTIONS[level][0]!.key;

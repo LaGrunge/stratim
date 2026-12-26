@@ -13,13 +13,8 @@
 // limitations under the License.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { validateOrgSearch } from '../lib/settingsLinks';
-import { loadScreen } from '../lib/routeData';
-import { OrgSettings } from '../components/settings/LevelPages';
-import narrow from '../components/settings/SettingsPhone.css?url';
 
-export const Route = createFileRoute('/o/$org/settings/{-$section}')({
-  validateSearch: validateOrgSearch,
-  loader: () => loadScreen(narrow),
-  component: OrgSettings,
-});
+// Around all pages of settings, with no part in their addresses; the forms of a
+// cron and the page that turns on a repository are not under it. With no
+// component it is an <Outlet/>, and no chunk to wait for.
+export const Route = createFileRoute('/_settings')({});

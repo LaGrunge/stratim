@@ -42,7 +42,9 @@ export function stateWord(p: Pick<PipelineSummary, 'status' | 'canceled'>): stri
 const sentence = (key: string) => key.charAt(0).toUpperCase() + key.slice(1).replaceAll('-', ' ');
 
 /** What the title tells, the most telling first; undefined: the page tells it itself. */
-export function titleParts({ routeId, params, search }: Shown, p?: PipelineSummary): string[] | undefined {
+export function titleParts({ routeId: id, params, search }: Shown, p?: PipelineSummary): string[] | undefined {
+  // the frame of the settings is in the ids of its pages, not in their addresses
+  const routeId = id.replace('/_settings', '');
   const { owner, repo, number, section, org, level } = params;
   if (routeId === '/login' || routeId === '/cli/auth') return undefined;
   if (routeId.startsWith('/r/$owner/$repo/') && owner && repo) {

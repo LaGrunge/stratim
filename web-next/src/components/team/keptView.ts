@@ -12,12 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { createFileRoute } from '@tanstack/react-router';
-import { loadScreen } from '../lib/routeData';
-import { OwnSettings } from '../components/settings/LevelPages';
-import narrow from '../components/settings/SettingsPhone.css?url';
+// The view chosen last on this device. Apart from view.ts, which the route has
+// and so every page loads.
+import { viewOf, type View } from './view';
 
-export const Route = createFileRoute('/settings_/$level/{-$section}')({
-  loader: () => loadScreen(narrow),
-  component: OwnSettings,
-});
+const KEY = 'stratim.team.view';
+let tab: View | undefined; // no storage: the choice lasts for the tab
+
+export function loadView(): View {
+  try {
+    const v = viewOf(localStorage.getItem(KEY));
+    if (v) return v;
+  } catch {
+    // no storage
+  }
+  return tab ?? 'people';
+}
+
+export function saveView(v: View): void {
+  tab = v;
+  try {
+    localStorage.setItem(KEY, v);
+  } catch {
+    // no storage
+  }
+}

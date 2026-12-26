@@ -234,4 +234,26 @@
   .crons .sk .cr-r {
     min-height: 81px;
   }
+
+  /* the runs have a line of their own */
+  @container (width < 896px) {
+    .crons .cr-r {
+      grid-template-columns: minmax(0, 1fr) 116px 122px 126px;
+    }
+    .crons .cr-r:has(> .ex) {
+      grid-template-rows: auto auto 1fr;
+    }
+    .crons .a {
+      grid-column: 4;
+      grid-row: 1;
+    }
+    .crons .st {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    .crons .sb {
+      flex: 1;
+      width: auto;
+    }
+  }
 }
