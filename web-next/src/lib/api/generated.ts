@@ -1168,7 +1168,10 @@ export interface PullList {
   event_id?: number;
   items?: PullView[];
   moves?: number;
+  nobody?: number;
   reviewers_silent_after_s?: number;
+  reviews_unread?: number;
+  reviews_unsupported?: number;
 }
 
 export interface PullReviewer {

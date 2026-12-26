@@ -14695,8 +14695,19 @@ const docTemplate = `{
                     "description": "Moves are the pull requests in scope in which the user who asks has\nsomething to do, whatever was asked for: a review they owe, or the move. Not\ntold among them are the repair of a default branch, which HeadList tells,\nand the pipelines to approve.",
                     "type": "integer"
                 },
+                "nobody": {
+                    "description": "Nobody are those in scope that nobody will move, whatever was asked for:\neach tells why (orphan).",
+                    "type": "integer"
+                },
                 "reviewers_silent_after_s": {
                     "description": "ReviewersSilentAfterS is how long, in seconds, reviewers who were asked\nmay be silent before the group is reviewers_silent.",
+                    "type": "integer"
+                },
+                "reviews_unread": {
+                    "description": "ReviewsUnread are those in scope whose reviews are not read yet, so that\nmore moves may come of them; ReviewsUnsupported those of which the forge\ntells no reviews.",
+                    "type": "integer"
+                },
+                "reviews_unsupported": {
                     "type": "integer"
                 }
             }

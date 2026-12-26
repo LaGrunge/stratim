@@ -58,6 +58,8 @@ func TestPullListEncode(t *testing.T) {
 		"one less":     {func(l *PullList) { l.Items = l.Items[:1] }, false},
 		"the order":    {func(l *PullList) { l.Items[0], l.Items[1] = l.Items[1], l.Items[0] }, false},
 		"the counts":   {func(l *PullList) { l.Counts.Green = 1 }, false},
+		"nobody's":     {func(l *PullList) { l.Nobody++ }, false},
+		"the unread":   {func(l *PullList) { l.ReviewsUnread++ }, false},
 		"the moves":    {func(l *PullList) { l.Moves++ }, false},
 		"an error":     {func(l *PullList) { l.Errors = nil }, false},
 	} {

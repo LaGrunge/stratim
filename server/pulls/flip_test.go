@@ -159,14 +159,18 @@ func TestAnyFacts(t *testing.T) {
 		require.Contains(t, Groups(), v.Group)
 
 		want := model.PullOrphan("")
+		// their move, or theirs alone to end
+		ofAuthor := v.Role == model.PullRoleAuthor || v.Group == model.PullGroupDNM || v.Group == model.PullGroupCIOnly
 		switch {
-		case v.Role == model.PullRoleAuthor && f.Author == "":
+		case ofAuthor && f.Author == "":
 			want = model.PullOrphanNoAuthor
-		case v.Role == model.PullRoleAuthor && f.AuthorBot:
+		case ofAuthor && f.AuthorBot:
 			want = model.PullOrphanBotAuthor
 		case v.Role == model.PullRoleMainOwner && f.MainOwner == "":
 			want = model.PullOrphanNoMainOwner
 		case v.Group == model.PullGroupDNM && f.Reviews == ReviewsRead && f.LastAuthor == 0 && f.Reopened == 0:
+			want = model.PullOrphanParked
+		case v.Group == model.PullGroupDNM && f.Reviews == ReviewsUnsupported:
 			want = model.PullOrphanParked
 		}
 		require.Equal(t, want, v.Orphan, "%+v", f)

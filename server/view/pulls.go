@@ -175,8 +175,16 @@ type PullList struct {
 	// something to do, whatever was asked for: a review they owe, or the move. Not
 	// told among them are the repair of a default branch, which HeadList tells,
 	// and the pipelines to approve.
-	Moves  int         `json:"moves"`
-	Errors []RepoError `json:"errors,omitempty"`
+	Moves int `json:"moves"`
+	// Nobody are those in scope that nobody will move, whatever was asked for:
+	// each tells why (orphan).
+	Nobody int `json:"nobody,omitempty"`
+	// ReviewsUnread are those in scope whose reviews are not read yet, so that
+	// more moves may come of them; ReviewsUnsupported those of which the forge
+	// tells no reviews.
+	ReviewsUnread      int         `json:"reviews_unread,omitempty"`
+	ReviewsUnsupported int         `json:"reviews_unsupported,omitempty"`
+	Errors             []RepoError `json:"errors,omitempty"`
 	// ReviewersSilentAfterS is how long, in seconds, reviewers who were asked
 	// may be silent before the group is reviewers_silent.
 	ReviewersSilentAfterS int64 `json:"reviewers_silent_after_s"`
@@ -422,6 +430,16 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 			list.Counts.add(bucketOf(r.pull, r.head))
 			if pulls.HasMove(r.pull, me) {
 				list.Moves++
+			}
+			if r.pull.Orphan != "" {
+				list.Nobody++
+			}
+			switch r.pull.Reviews {
+			case model.PullReviewsRead:
+			case model.PullReviewsUnsupported:
+				list.ReviewsUnsupported++
+			default:
+				list.ReviewsUnread++
 			}
 			if (q.Author == "" || strings.EqualFold(r.pull.Author, q.Author)) && (q.Person == "" || concerns(r.pull, q.Person)) &&
 				(len(q.Numbers) == 0 || slices.Contains(q.Numbers, r.pull.Number)) {

@@ -288,7 +288,9 @@ func (l tally) check(t *testing.T, f *Facts) {
 		require.Failf(t, "told as not reviewed, or not", "%+v\n%+v", f, v)
 	}
 	why := drains(f, &v, &s, now)
-	if why == "" || v.Orphan != "" {
+	// on a forge without reviews nothing ends it: that is told
+	parked := v.Group == model.PullGroupDNM && f.Reviews == ReviewsUnsupported
+	if why == "" || (v.Orphan != "") != parked || parked && v.Orphan != model.PullOrphanParked {
 		require.Failf(t, "nobody's move", "%+v\n%+v", f, v)
 	}
 	l.groups[v.Group]++

@@ -419,12 +419,7 @@ func decide(f *Facts, now int64) Verdict {
 	v.Unreviewed = hasApprovedGroup(group) && f.unreviewed()
 	switch v.Role {
 	case model.PullRoleAuthor:
-		switch {
-		case f.Author == "":
-			v.Orphan = model.PullOrphanNoAuthor
-		case f.AuthorBot:
-			v.Orphan = model.PullOrphanBotAuthor
-		default:
+		if v.Orphan = f.orphanOfAuthor(); v.Orphan == "" {
 			v.Movers = []string{f.Author}
 		}
 	case model.PullRoleMainOwner:
@@ -441,10 +436,30 @@ func decide(f *Facts, now int64) Verdict {
 			v.Orphan = model.PullOrphanNoReviewer
 		}
 	}
-	if group == model.PullGroupDNM && f.Reviews == ReviewsRead && f.asleepAt(group) == 0 {
-		v.Orphan = model.PullOrphanParked
+	switch group {
+	case model.PullGroupDNM:
+		// the author is to take the mark away; while the reviews are not read
+		// it is not known when they fell asleep
+		v.Orphan = f.orphanOfAuthor()
+		if v.Orphan == "" && f.Reviews != ReviewsUnread && f.asleepAt(group) == 0 {
+			v.Orphan = model.PullOrphanParked
+		}
+	case model.PullGroupCIOnly:
+		// what is left to do CI does not know: the author does
+		v.Orphan = f.orphanOfAuthor()
 	}
 	return v
+}
+
+// orphanOfAuthor is why the author will make no move, "" when they may.
+func (f *Facts) orphanOfAuthor() model.PullOrphan {
+	switch {
+	case f.Author == "":
+		return model.PullOrphanNoAuthor
+	case f.AuthorBot:
+		return model.PullOrphanBotAuthor
+	}
+	return ""
 }
 
 // unexpectedAt is the first second at which no pipeline is expected any more of
