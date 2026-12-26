@@ -106,6 +106,14 @@ func TestRunningCellWithFailedStep(t *testing.T) {
 	}}}}}
 	assert.Equal(t, []string{"binaries", "docs", "test", "web"}, rowsOf(commits), "a failure goes first before its workflow ends")
 
+	// a restart runs only some of them: the others count by the attempt before
+	commits[0].Attempts = append(commits[0].Attempts,
+		PullAttempt{Workflows: []WorkflowCell{{Name: "binaries", Status: "success"}, {Name: "test", Status: "failure"}}},
+		PullAttempt{Workflows: []WorkflowCell{{Name: "test", Status: "killed"}}, Superseded: true})
+	assert.Equal(t, []string{"test", "docs", "binaries", "web"}, rowsOf(commits))
+	commits[0].Attempts = append(commits[0].Attempts, PullAttempt{Workflows: []WorkflowCell{{Name: "docs", Status: "success"}}})
+	assert.Equal(t, []string{"test", "docs", "binaries", "web"}, rowsOf(commits))
+
 	attempts := []PullAttempt{
 		{Workflows: []WorkflowCell{{Name: "binaries", Status: "running", FailedStep: red}, {Name: "test", Status: "running"}}},
 		{Workflows: []WorkflowCell{{Name: "binaries", Status: "success"}, {Name: "test", Status: "success"}}},

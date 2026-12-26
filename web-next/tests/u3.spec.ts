@@ -261,6 +261,21 @@ test.describe('pull request page', () => {
     await expect(row.locator('td:not(.vd)').last()).toHaveClass(/k-fail/);
   });
 
+  test('a check that a restart did not run again keeps its verdict', async ({ page }) => {
+    await page.route('**/api/v2/pulls/*/*/3312*', async (route) => {
+      const res = await route.fetch();
+      const d = (await res.json()) as PullDetail;
+      const attempts = d.commits.find((c) => c.is_head)!.attempts;
+      attempts.at(-1)!.workflows = attempts.at(-1)!.workflows.filter((w) => w.name !== 'ubuntu26.04-amd64');
+      await route.fulfill({ response: res, json: d });
+    });
+    await page.goto(`${REPO}/pull/3312`);
+    const row = page.getByTestId('matrix').locator('tbody tr').filter({ hasText: 'ubuntu26.04-amd64' });
+    // the first attempt of the head failed it, and it is what the check came to
+    await expect(row.locator('td:not(.vd)').last()).toHaveText('–');
+    await expect(row.locator('td.vd')).toHaveClass(/t-fail/);
+  });
+
   test('#3312: red since a commit, a flake, a killed check, the causes of the head', async ({ page }) => {
     await page.goto(`${REPO}/pull/3312`);
     const rows = page.getByTestId('matrix').locator('tbody tr');

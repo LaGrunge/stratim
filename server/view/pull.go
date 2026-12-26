@@ -19,6 +19,7 @@ package view
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -342,15 +343,27 @@ func markFlaky(attempts []PullAttempt) {
 }
 
 // rowsOf are the names of the workflows of the commits' attempts: those that
-// failed in the newest attempt on the head first, then the others in the
-// order they first ran.
+// failed on the head first, each by the newest attempt that ran it, as a
+// restart runs only some of them; then the others in the order they first ran.
 func rowsOf(commits []PullCommit) []string {
 	var first, rest []string
 	seen := make(map[string]bool)
 	if n := len(commits); n > 0 && commits[n-1].IsHead {
-		if attempts := commits[n-1].Attempts; len(attempts) > 0 {
-			for _, cell := range attempts[len(attempts)-1].Workflows {
-				if cell.failed() && !seen[cell.Name] {
+		failed := make(map[string]bool)
+		for _, a := range commits[n-1].Attempts {
+			if a.Superseded {
+				continue
+			}
+			again := make(map[string]bool)
+			for _, cell := range a.Workflows {
+				// the workflows of a matrix share a name: one that failed is enough
+				again[cell.Name] = again[cell.Name] || cell.failed()
+			}
+			maps.Copy(failed, again)
+		}
+		for _, a := range commits[n-1].Attempts {
+			for _, cell := range a.Workflows {
+				if failed[cell.Name] && !seen[cell.Name] {
 					seen[cell.Name] = true
 					first = append(first, cell.Name)
 				}

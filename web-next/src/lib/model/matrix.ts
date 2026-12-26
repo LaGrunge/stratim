@@ -82,14 +82,19 @@ export function buildMatrix(d: PullDetail): Matrix {
     }
   }
   const latest = columns.filter((c) => c.head && !c.superseded).at(-1);
-  const rows = d.rows.map((name) => ({ name, verdict: verdictOf(name, columns, latest) }));
+  const rows = d.rows.map((name) => ({ name, verdict: verdictOf(name, columns) }));
   // the column where a check that is red now turned red
   for (const name of d.rows) {
-    const at = latest && resultIn(latest, name) === 'fail' ? brokeAt(name, columns) : undefined;
+    const last = lastOnHead(name, columns);
+    const at = last && resultIn(last, name) === 'fail' ? brokeAt(name, columns) : undefined;
     if (at) at.brokeIt = true;
   }
   return { columns, rows, latest };
 }
+
+/** The newest attempt of the head that ran the check: a restart runs only those that failed, the others keep their result. */
+const lastOnHead = (name: string, cols: readonly MatrixColumn[]): MatrixColumn | undefined =>
+  cols.filter((c) => c.head && !c.superseded && c.cells.has(name)).at(-1);
 
 /** What the check came to in the column; undefined where it came to nothing: stopped, skipped, not run, superseded. */
 function resultIn(c: MatrixColumn, name: string): 'ok' | 'fail' | undefined {
@@ -138,7 +143,8 @@ function redVerdict(name: string, cols: readonly MatrixColumn[]): string {
   return failed === 2 ? 'failed on both runs' : `failed on all ${failed} runs`;
 }
 
-function verdictOf(name: string, cols: readonly MatrixColumn[], latest: MatrixColumn | undefined): Verdict {
+function verdictOf(name: string, cols: readonly MatrixColumn[]): Verdict {
+  const latest = lastOnHead(name, cols);
   const cell = latest?.cells.get(name);
   if (!latest || !cell) return { text: 'not run on the head', tone: 'idle' };
   const kind = kindOfCell(cell);
