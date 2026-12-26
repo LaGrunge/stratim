@@ -428,6 +428,45 @@ func stepNames(items []*builder.Item, workflow string) []string {
 	return names
 }
 
+// TestBinariesByChange: the UI is in the server alone, so a change of it does not
+// build the agent and the CLI; a release, or a change of how binaries are made, builds all.
+func TestBinariesByChange(t *testing.T) {
+	server := []string{"clone", "build-web-next", "prepare", "cross-compile-server", "build-tarball", "build-deb-rpm", "checksums"}
+	all := append([]string{"build-agent", "build-cli", "build-deb-rpm-tools"}, server...)
+	yamls, secrets := readConfig(t)
+	for _, tt := range []struct {
+		name    string
+		event   metadata.Event
+		changed []string
+		want    []string
+	}{
+		{"the UI", metadata.EventPull, []string{"web-next/src/main.tsx"}, server},
+		{"the UI and Go", metadata.EventPull, []string{"web-next/src/main.tsx", "agent/runner.go"}, server},
+		{"the Makefile", metadata.EventPull, []string{"Makefile"}, all},
+		{"the UI and the config", metadata.EventPull, []string{"web-next/src/main.tsx", ".woodpecker/binaries.jsonnet"}, all},
+		{"Go only", metadata.EventPull, []string{"agent/runner.go"}, nil},
+		{"a release", metadata.EventTag, nil, all},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := metadata.Metadata{}
+			m.Repo.Owner, m.Repo.Name, m.Repo.Branch = repoOwner, repoName, defaultBranch
+			m.Curr.Event, m.Curr.Commit.Branch, m.Curr.Commit.ChangedFiles = tt.event, defaultBranch, tt.changed
+			if tt.event == metadata.EventTag {
+				m.Curr.Commit.Ref = "refs/tags/v0.0.0"
+			}
+			b := builder.PipelineBuilder{
+				Yamls:               yamls,
+				RepoTrusted:         &metadata.TrustedConfiguration{},
+				CompilerOptions:     []compiler.Option{compiler.WithSecret(secrets...), workspace},
+				GetWorkflowMetadata: func(*builder.Workflow) metadata.Metadata { return m },
+			}
+			items, err := b.Build()
+			require.False(t, pipeline_errors.HasBlockingErrors(err), "build: %v", err)
+			assert.ElementsMatch(t, tt.want, stepNames(items, "binaries"))
+		})
+	}
+}
+
 // syntheticWorkflows are those the nightly synthetic cron runs.
 var syntheticWorkflows = []string{"synthetic-check", "synthetic-logs", "synthetic-parallel-a", "synthetic-parallel-b", "synthetic-stall", "synthetic-tests", "synthetic-timeout"}
 

@@ -89,6 +89,16 @@ steps:
       keep: 3d
       path: dist/*.{tar.gz,zip,deb,rpm}
       when: success
+  when:
+  - event: tag
+  - branch: ${CI_REPO_DEFAULT_BRANCH}
+    event: pull_request
+    path:
+    - Makefile
+    - .woodpecker/retry.sh
+    - .woodpecker/binaries.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
 - commands:
   - tar -xzf deps.tgz && rm deps.tgz
   - apt update
@@ -109,19 +119,53 @@ steps:
       keep: 3d
       path: dist/*.{tar.gz,zip,deb,rpm}
       when: success
+  when:
+  - event: tag
+  - branch: ${CI_REPO_DEFAULT_BRANCH}
+    event: pull_request
+    path:
+    - Makefile
+    - .woodpecker/retry.sh
+    - .woodpecker/binaries.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
 - commands:
-  - make bundle
+  - make bundle-server
   environment:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27.5
   inputs:
-  - '*/binary'
+  - cross-compile-server/binary
   name: build-deb-rpm
   outputs:
     packages:
       keep: 3d
       path: dist/*.{tar.gz,zip,deb,rpm}
       when: success
+- commands:
+  - make bundle-agent bundle-cli
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
+  image: docker.io/golang:1.27.5
+  inputs:
+  - build-agent/binary
+  - build-cli/binary
+  name: build-deb-rpm-tools
+  outputs:
+    packages:
+      keep: 3d
+      path: dist/*.{tar.gz,zip,deb,rpm}
+      when: success
+  when:
+  - event: tag
+  - branch: ${CI_REPO_DEFAULT_BRANCH}
+    event: pull_request
+    path:
+    - Makefile
+    - .woodpecker/retry.sh
+    - .woodpecker/binaries.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
 - commands:
   - make release-checksums
   - ls -la dist/*.*
@@ -143,8 +187,8 @@ when:
   event: pull_request
   path:
   - Makefile
-  - web-next/**
   - .woodpecker/retry.sh
+  - web-next/**
   - .woodpecker/binaries.jsonnet
   - .woodpecker/ci.libsonnet
   - .woodpecker/secrets.libsonnet

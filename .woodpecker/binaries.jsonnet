@@ -15,11 +15,17 @@ local ui = { inputs: ['build-web-next/dist'] };
 local packages = { packages: ci.kept('dist/*.{tar.gz,zip,deb,rpm}') };
 local built(what) = { outputs: packages { binary: ci.kept('dist/%s/linux_amd64' % what) } };
 
+// on(paths): a release, and a pull request that changes how binaries are made, or paths
+local on(paths) = [
+  s.when.tag(),
+  s.when.pull_request() + { branch: '${CI_REPO_DEFAULT_BRANCH}', path: ['Makefile', ci.retryScript] + paths + ci.config(std.thisFile) },
+];
+// The UI is in the server alone: a change of it does not build the agent and the CLI,
+// 22 builds that write 2 GB each.
+local tools = { when: on([]) };
+
 {
-  when: [
-    s.when.tag(),
-    s.when.pull_request() + { branch: '${CI_REPO_DEFAULT_BRANCH}', path: ['Makefile', 'web-next/**', ci.retryScript] + ci.config(std.thisFile) },
-  ],
+  when: on(['web-next/**']),
 
   steps: [
     buildUI,
@@ -36,12 +42,10 @@ local built(what) = { outputs: packages { binary: ci.kept('dist/%s/linux_amd64' 
       },
     } + ui + built('server')),
     goStep('build-tarball', ['make build-tarball'], ui { outputs: packages }),
-    goStep('build-agent', ['apt update', 'apt install -y zip', 'make release-agent'], built('agent')),
-    goStep('build-cli', ['apt update', 'apt install -y zip', 'make release-cli'], built('cli')),
-    ci.goStep('build-deb-rpm', ['make bundle'], {
-      inputs: ['*/binary'],
-      outputs: packages,
-    }),
+    goStep('build-agent', ['apt update', 'apt install -y zip', 'make release-agent'], built('agent') + tools),
+    goStep('build-cli', ['apt update', 'apt install -y zip', 'make release-cli'], built('cli') + tools),
+    ci.goStep('build-deb-rpm', ['make bundle-server'], { inputs: ['cross-compile-server/binary'], outputs: packages }),
+    ci.goStep('build-deb-rpm-tools', ['make bundle-agent bundle-cli'], { inputs: ['build-agent/binary', 'build-cli/binary'], outputs: packages } + tools),
     ci.goStep('checksums', ['make release-checksums', 'ls -la dist/*.*', 'cat dist/checksums.txt'], {
       inputs: ['*/packages'],
       outputs: { checksums: ci.kept('dist/checksums.txt') },
