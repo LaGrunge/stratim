@@ -42,8 +42,9 @@ import (
 
 const (
 	// How long the daemon may take to make a folder. It does nothing else while it
-	// removes a big volume, and what a step waits for may have taken hours.
-	folderEnd = 5 * time.Minute
+	// removes a big volume, and what a step waits for may have taken hours. While other
+	// steps keep the disk busy it takes minutes too: six were seen, beside three builds.
+	folderEnd = 15 * time.Minute
 	// How long it may take until that is told.
 	folderSlow = 10 * time.Second
 	// How long it may take to try whether it can.
