@@ -80,7 +80,7 @@ steps:
   depends_on: []
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs: []
   name: prepare
   outputs:
@@ -125,7 +125,7 @@ steps:
     WOODPECKER_DISABLE_UPDATE_CHECK: true
     WOODPECKER_LINT_STRICT: true
     WOODPECKER_PLUGINS_PRIVILEGED: docker.io/woodpeckerci/plugin-docker-buildx
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: lint-pipeline
@@ -165,7 +165,7 @@ steps:
     and commit"; exit 1; }
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: check-openapi
@@ -191,7 +191,7 @@ steps:
   depends_on: []
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs: []
   name: lint-license-header
   outputs: {}
@@ -218,7 +218,7 @@ steps:
   - make test-autoscaler
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: test
@@ -245,7 +245,7 @@ steps:
   - go test -timeout 300s -tags test ./server/pulls
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: test-pull-rules
@@ -269,7 +269,7 @@ steps:
   environment:
     E2E_FLAGS: -skip ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: test-e2e
@@ -297,7 +297,7 @@ steps:
   environment:
     E2E_FLAGS: -run ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: test-e2e-waiting
@@ -328,7 +328,7 @@ steps:
     E2E_FLAGS: -skip ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
     GOPROXY: https://proxy.golang.org|direct
     STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/e2e_test?parseTime=true
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: test-e2e-mariadb
@@ -361,7 +361,7 @@ steps:
     STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/e2e_waiting_test?parseTime=true
     STRATIM_E2E_HOOK_AWAY: 60s
     STRATIM_E2E_SERVER_AWAY: 3m
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: test-e2e-mariadb-waiting
@@ -389,7 +389,7 @@ steps:
   environment:
     FUZZ_TIME: 2s
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: test-fuzz
@@ -414,7 +414,7 @@ steps:
     GOPROXY: https://proxy.golang.org|direct
     WOODPECKER_DATABASE_DRIVER: sqlite3
   failure: ignore
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: sqlite
@@ -440,7 +440,7 @@ steps:
     WOODPECKER_DATABASE_DATASOURCE: host=postgres user=postgres dbname=postgres sslmode=disable
     WOODPECKER_DATABASE_DRIVER: postgres
   failure: ignore
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: postgres
@@ -469,7 +469,7 @@ steps:
     GOPROXY: https://proxy.golang.org|direct
     WOODPECKER_DATABASE_DATASOURCE: root@tcp(mariadb:3306)/test?parseTime=true
     WOODPECKER_DATABASE_DRIVER: mysql
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: mariadb
@@ -505,7 +505,7 @@ steps:
     GOPROXY: https://proxy.golang.org|direct
     STRATIM_TEST_S3_ENDPOINT: http://s3:7070
     STRATIM_TEST_SMALL_DIR: /dev/shm
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   inputs:
   - prepare/deps
   name: test-blob-s3

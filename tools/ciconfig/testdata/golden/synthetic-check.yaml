@@ -22,7 +22,7 @@ steps:
       from_secret: stratim_api_token
     STRATIM_API_URL:
       from_secret: stratim_api_url
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   name: check
 when:
 - cron: synthetic-check/nightly

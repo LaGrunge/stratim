@@ -16,7 +16,7 @@ steps:
       from_secret: stratim_api_token
     STRATIM_API_URL:
       from_secret: stratim_api_url
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   name: base-nightly
   when:
   - event:
@@ -27,7 +27,7 @@ steps:
   - ./scripts/perf-bases.sh perf-bases
   environment:
     GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   name: base
   when:
   - event:
@@ -44,7 +44,7 @@ steps:
     BASES_DIR: perf-bases
     GOPROXY: https://proxy.golang.org|direct
     PERF_OUT: perf-out
-  image: docker.io/golang:1.27
+  image: docker.io/golang:1.27.5
   name: bench
 - depends_on:
   - name: base
