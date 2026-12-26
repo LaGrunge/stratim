@@ -114,7 +114,8 @@ test('bots and what nobody will move are told by themselves', async ({ page }) =
   await person(page, '*bots').locator('.xp').click();
   await expect(page.locator('.dt .ln')).toHaveCount(2);
   await person(page, '*nobody').locator('.xp').click();
-  await expect(page.locator('.dt .ln')).toHaveCount(1);
+  // those of bots, which nobody will move either, are among them
+  await expect(page.locator('.dt .ln')).toHaveCount(3);
   // no name of the server's groups and roles comes to the page
   await expect(page.locator('main')).not.toContainText(/\w_\w/);
 });

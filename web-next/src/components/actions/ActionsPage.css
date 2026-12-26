@@ -553,6 +553,15 @@
     width: 8px;
     height: 8px;
   }
+  .act .nb {
+    color: var(--ink2);
+    text-decoration: underline;
+    text-decoration-color: var(--line2);
+    text-underline-offset: 3px;
+  }
+  .act .nb:hover {
+    color: var(--ink);
+  }
   .act .act-foot .r {
     margin-left: auto;
     color: var(--ink3);

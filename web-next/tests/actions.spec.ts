@@ -15,7 +15,8 @@
 // Whose move it is, on Actions: the groups and their order, how each move is
 // done, what is told of the others, and that Team and the menu tell the same.
 import { expect, test, type Page } from '@playwright/test';
-import type { HeadList, PipelinePage, PullList } from '../src/lib/api/types';
+import type { ApprovalList, HeadList, PipelinePage, PullList, PullView } from '../src/lib/api/types';
+import judged from '../fixtures/moves.json' with { type: 'json' };
 import { contrast } from './contrast';
 
 const COL = '/r/mariadb-corporation/mariadb-columnstore-engine';
@@ -44,13 +45,22 @@ async function restartable(page: Page): Promise<string[]> {
   });
   return asked;
 }
+/** Each page is read anew: nothing is kept from the last, and no event has a row read. */
+async function anew(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  await page.route('**/api/v2/events*', (route) => route.abort());
+}
 /** Changes the answer of an address. */
 const edit = <T>(page: Page, at: string, how: (x: T) => void) =>
   page.route(at, async (route) => {
     const response = await route.fetch();
     const json = (await response.json()) as T;
     how(json);
-    await route.fulfill({ response, json });
+    // without the tag of what it was: another change of it is another answer
+    await route.fulfill({ response, json, headers: { ...response.headers(), etag: '' } });
   });
 
 test.beforeEach(({ page }) => set(page));
@@ -246,7 +256,11 @@ test('a screen reader hears what to do, of which, and since when', async ({ page
   await expect(page.getByRole('heading', { level: 1, name: 'Actions' })).toBeVisible();
   for (const name of ['Your move', 'Others wait for you'])
     await expect(page.getByRole('region', { name })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'stable-23.10 is red since #4517' })).toBeVisible();
+  await expect(
+    page.getByRole('region', {
+      name: 'stable-23.10 is red since #4517 in mariadb-corporation/mariadb-columnstore-engine',
+    }),
+  ).toBeVisible();
   const list = page.getByRole('list', { name: 'Your move' });
   await expect(list.getByRole('listitem')).toHaveCount(5);
   const remind = row(page, 5109);
@@ -268,6 +282,108 @@ test('a base that failed once may be a flake: it is run again', async ({ page })
   await card.getByRole('button', { name: 'Rerun' }).click();
   await expect(card.getByTestId('restarted')).toBeVisible();
   expect(asked).toHaveLength(1);
+});
+
+test('the card is worked by keys: c opens the cause, r runs a flake again, but not while a run is under way', async ({
+  page,
+}) => {
+  await set(page, 'moves', 'once');
+  const asked = await restartable(page);
+  let runs = true;
+  await edit<HeadList>(page, '**/api/v2/heads*', (l) => {
+    for (const h of l.items) if (runs && h.name === 'stable-23.10') h.state = 'running';
+  });
+  await page.goto('/');
+  const card = page.getByTestId('broken');
+  await expect(card).toContainText('failed once');
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await expect(card.getByRole('link', { name: 'Fix the base' })).toBeVisible();
+  await page.keyboard.press('j');
+  await expect(card).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('r');
+  runs = false;
+  await page.reload();
+  await expect(card.getByRole('button', { name: 'Rerun' })).toBeVisible();
+  expect(asked).toEqual([]);
+  await page.keyboard.press('j');
+  await page.keyboard.press('r');
+  await expect(card.getByTestId('restarted')).toBeVisible();
+  expect(asked).toHaveLength(1);
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL(/\/p\/\d+/);
+});
+
+test('two broken bases of repositories with one tag are told apart, and heard', async ({ page }) => {
+  await edit<HeadList>(page, '**/api/v2/heads*', (l) => {
+    const h = l.items.find((x) => x.name === 'stable-23.10')!;
+    l.items.push({ ...h, repo: 'mariadb-corporation/columnstore-tools' });
+  });
+  await page.goto('/');
+  const cards = page.getByTestId('broken');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.locator('.repo-n')).toHaveText(['mariadb-columnstore-engine', 'columnstore-tools']);
+  for (const repo of ['mariadb-columnstore-engine', 'columnstore-tools'])
+    await expect(page.getByRole('region', { name: `is red since #4517 in mariadb-corporation/${repo}` })).toBeVisible();
+});
+
+test('how long it waits is marked on the runs to approve and on whom they wait for', async ({ page }) => {
+  const days = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  await edit<ApprovalList>(page, '**/api/v2/approvals*', (l) => {
+    l.items[0]!.created_at = days(4);
+  });
+  await edit<PullList>(page, '**/api/v2/pulls?*', (l) => {
+    for (const p of l.items) for (const r of p.reviewers ?? []) if (p.number === 5118 && r.task) r.task_since = days(8);
+  });
+  await page.goto('/');
+  const held = group(page, 'others').locator('.pr', { hasText: 'Approve the run' });
+  await expect(held.locator('.age')).toHaveText('4d');
+  await expect(held.locator('.age')).toHaveClass(/\blong\b/);
+  const waits = page.getByTestId('waits-for').locator('.wl', { hasText: '#5118' }).first();
+  await expect(waits.locator('.age')).toHaveText('8d');
+  await expect(waits.locator('.age')).toHaveClass(/\bover\b/);
+});
+
+test('a clock behind the server’s, a missing picture', async ({ page }) => {
+  await edit<PullList>(page, '**/api/v2/pulls?*', (l) => {
+    for (const p of l.items) {
+      if (p.number === 5113) p.waiting_since = new Date(Date.now() + 3_600_000).toISOString();
+      // of nobody else: the picture of one is taken from any of their pull requests
+      if (p.number === 5126) Object.assign(p, { author: 'no-picture', author_avatar: undefined });
+      if (p.number === 217) Object.assign(p, { author: 'lost', author_avatar: '/__fixture/avatar/missing-x.svg' });
+    }
+  });
+  await page.goto('/');
+  await expect(row(page, 5113).locator('.age')).toHaveText('now');
+  await expect(row(page, 5113).locator('.age')).toHaveAttribute('aria-label', /^waits 1 minute, /);
+  for (const n of [5126, 217]) {
+    const face = row(page, n).locator('.face').first();
+    await expect(face).toBeVisible();
+    expect((await face.boundingBox())!.width, `#${n}`).toBe(16);
+    await expect(face.locator('img')).toHaveCount(0);
+  }
+});
+
+test('a pull request that is closed while it is looked at goes, and the cursor stays in the list', async ({ page }) => {
+  await page.clock.install();
+  let closed = false;
+  await page.route('**/api/v2/events*', (route) => route.abort());
+  await edit<PullList>(page, '**/api/v2/pulls?*', (l) => {
+    if (!closed) return;
+    l.items = l.items.filter((p) => p.number !== 5109);
+    l.moves--;
+  });
+  await page.goto('/');
+  await expect(row(page, 5109)).toBeVisible();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('j');
+  await expect(row(page, 5109)).toHaveAttribute('aria-current', 'true');
+  closed = true;
+  await page.clock.runFor(61_000);
+  await expect(row(page, 5109)).toHaveCount(0);
+  await expect(said(page)).toContainText('9 moves are yours');
+  await page.keyboard.press('j');
+  await expect(page.locator('.act-l [aria-current="true"]')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/pull\/\d+$/);
 });
 
 test('with nothing to do it says so, and where the others wait', async ({ page }) => {
@@ -298,6 +414,126 @@ test('until the answers are in there is the shape of them, not a claim', async (
   go();
   await expect(row(page, 5121)).toBeVisible();
   await expect(page.locator('.act .sk')).toHaveCount(0);
+});
+
+test('nothing is claimed of what is not read, or not all of it', async ({ page }) => {
+  await set(page, 'alone', 'green');
+  await page.request.post('/__fixture/rights?mode=pull');
+  await anew(page);
+  let how: (l: PullList) => void = () => {};
+  let asking: string[] = [];
+  await edit<PullList>(page, '**/api/v2/pulls?*', (l) => {
+    Object.assign(l, { items: [], moves: 0 });
+    how(l);
+  });
+  await edit<ApprovalList>(page, '**/api/v2/approvals*', (l) => Object.assign(l, { items: [], total: 0, asking }));
+  const claim = page.locator('.act').getByText(/Nothing is waiting|You have no open/);
+  await page.goto('/');
+  await expect(claim.first()).toBeVisible();
+  const error = (code: string) => (l: PullList) => (l.errors = [{ repo: 'LaGrunge/stratim', code }]);
+  for (const [is, part] of [
+    [error('warming'), 'pulls-warming'],
+    [error('down'), 'pulls-down'],
+    [(l: PullList) => (l.reviews_unread = 1), 'reviews-unread'],
+  ] as const) {
+    how = is;
+    await page.reload();
+    await expect(page.getByTestId(part)).toBeVisible();
+    await expect(claim, part).toHaveCount(0);
+  }
+  how = () => {};
+  asking = ['LaGrunge/stratim'];
+  await page.reload();
+  await expect(page.getByTestId('approvals-asking')).toBeVisible();
+  await expect(claim).toHaveCount(0);
+});
+
+test('runs to approve that are long in coming hide none of the user’s own moves', async ({ page }) => {
+  await page.route('**/api/v2/approvals*', () => {});
+  await page.goto('/');
+  await expect(row(page, 5121)).toBeVisible({ timeout: 3000 });
+  await expect(page.locator('.act .act-l .sk')).toHaveCount(0);
+  await expect(page.locator('.act')).not.toContainText('Nothing is waiting');
+});
+
+for (const width of [1440, 390])
+  test(`what is hours old and cannot be read now says so, ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    await expect(row(page, 5121)).toBeVisible();
+    await expect(page.getByTestId('actions-old')).toHaveCount(0);
+    await page.route('**/api/v2/**', (route) =>
+      /whoami|events/.test(route.request().url()) ? route.fallback() : route.fulfill({ status: 503, json: {} }),
+    );
+    await page.clock.install({ time: Date.now() + 5 * 3_600_000 });
+    await page.reload();
+    await expect(page.getByTestId('actions-old')).toHaveText('As of 5 hours ago: it cannot be read now.');
+    await expect(row(page, 5121)).toBeVisible();
+    if (width > 700) await expect(page.getByTestId('actions-foot')).toContainText('updated 5h ago');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+
+/** Of each group the words the page has for the one who has the move, or for its author, and where they are. */
+const PLACES: Record<string, [place: 'broken' | 'mine' | 'others' | 'waits', words: string]> = {
+  main_red: ['broken', 'Fix the base'],
+  draft_red: ['mine', 'Fix CI'],
+  ready_red: ['mine', 'Fix CI'],
+  ci_blocked: ['waits', 'an admin to approve the run'],
+  no_ci: ['mine', 'Run CI'],
+  draft_no_ci: ['mine', 'Run CI'],
+  draft_green: ['mine', 'Mark ready'],
+  dormant: ['mine', 'Pick up'],
+  dnm: ['waits', 'nothing that is known here'],
+  reviews_unread: ['waits', 'not known yet the reviews are being read'],
+  retarget: ['mine', 'Retarget'],
+  conflicts: ['mine', 'Rebase'],
+  ci_only: ['waits', 'nothing that is known here'],
+  approved_behind: ['mine', 'Update'],
+  approved_merge: ['mine', 'Merge'],
+  approved_blocked: ['mine', 'Unblock'],
+  awaiting_author: ['mine', 'Answer'],
+  no_reviewer: ['mine', 'Ask a reviewer'],
+  reviewers_silent: ['mine', 'Remind'],
+  awaiting_review: ['others', 'Review'],
+  in_progress: ['waits', 'CI running'],
+  parked: ['waits', 'nobody it is nobody’s move'],
+};
+
+test('of each group the page tells who has the move, by the button that does it', async ({ page }) => {
+  test.slow();
+  await anew(page);
+  await set(page, 'alone', 'green');
+  await page.request.post('/__fixture/rights?mode=pull');
+  const all = judged.pulls as unknown as PullView[];
+  expect(Object.keys(PLACES).sort()).toEqual([...judged.words.Group, 'parked'].sort());
+  let one: PullView;
+  await edit<PullList>(page, '**/api/v2/pulls?*', (l) =>
+    Object.assign(l, { items: [one], nobody: one.orphan ? 1 : 0 }),
+  );
+  for (const [is, [place, words]] of Object.entries(PLACES)) {
+    const p = all.find((p) => (is === 'parked' ? p.orphan === is : p.group === is && !p.orphan))!;
+    // the page is that of who has the move, else of its author
+    const who = (p.movers?.[0] ?? p.author)!.toLowerCase();
+    one = JSON.parse(JSON.stringify(p), (_, v: unknown) =>
+      typeof v === 'string' && v.toLowerCase() === who ? 'LaGrunge' : v,
+    ) as PullView;
+    const failed = { id: 5, name: 's', workflow: 'w', workflow_id: 1, status: 'failure' };
+    const cause = { kind: 'mtr', title: 't', confidence: 'high' };
+    Object.assign(one, { url: 'https://forge.example/1', source_branch: 'fix', target_branch: 'main' });
+    if (one.bucket === 'fix_ci')
+      one.head = { id: 1, number: 1, repo: one.repo, status: 'failure', failed_steps: [{ ...failed, cause }] } as never;
+    await page.goto('/');
+    const at = {
+      broken: page.getByTestId('broken'),
+      waits: page.getByTestId('waits-for').locator('h3', { hasText: words }),
+    }[place as string];
+    const shown = at ?? group(page, place).locator('.pr');
+    await expect(shown, is).toHaveCount(1);
+    if (place !== 'waits') await expect(shown.locator('.btn'), is).toHaveText(new RegExp(`^${words}( on the forge)?$`));
+    // once, and nowhere else but for the reminder
+    await expect(page.locator('.act-l :is(.pr, .broke)'), is).toHaveCount(place === 'waits' ? 0 : 1);
+    await expect(page.getByTestId('of-nobody'), is).toHaveCount(is === 'parked' ? 1 : 0);
+  }
 });
 
 test('a queue that could not be read is told, and read again', async ({ page }) => {
@@ -331,6 +567,29 @@ test('of reviews that are not read, or never will be, it is told what is missing
     'This forge tells no reviews: only CI moves are shown.',
   );
   await expect(page.getByTestId('reviews-unread')).toHaveCount(0);
+});
+
+test('what is nobody’s move is told at the foot, and opens in Team', async ({ page }) => {
+  await edit<PullList>(page, '**/api/v2/pulls*', (l) => {
+    const p = l.items.find((p) => p.number === 5106);
+    if (p) Object.assign(p, { author: undefined, movers: undefined, orphan: 'no_author' });
+    l.nobody!++;
+  });
+  await page.goto('/');
+  const link = page.getByTestId('nobodys');
+  // of a bot, marked as not to be merged, and of one who has no account any more
+  await expect(link).toHaveText('3 are nobody’s move');
+  await link.click();
+  await expect(page).toHaveURL(/\/team\?view=people&open=nobody$/);
+  const open = page.locator('.it[data-person="*nobody"]');
+  await expect(open).toBeInViewport();
+  await expect(page.locator('.dt .ln')).toHaveCount(3);
+  await expect(page.locator('.dt .ln').last()).toBeInViewport({ ratio: 1 });
+  await set(page, 'alone');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.goto('/');
+  await expect(page.getByTestId('actions-foot')).toBeVisible();
+  await expect(page.getByTestId('nobodys')).toHaveCount(0);
 });
 
 test('Actions, Pull requests, Team and the menu tell the same of the same pull request', async ({ page }) => {
@@ -375,7 +634,7 @@ for (const theme of THEMES)
       await expect(row(page, 5121)).toBeVisible();
       const parts = [
         ...['.broke .btn', '.broke .tt', '.broke .by', '.broke .cl', '.broke .why', '.broke .x .i2'],
-        ...['.pr .btn', '.pr .id', '.pr .tt', '.pr .s', '.pr .s .also', '.bk .hint', '.bk .n'],
+        ...['.pr .btn', '.pr .id', '.pr .tt', '.pr .s', '.pr .s .also', '.bk .hint', '.bk .n', '.act-foot .nb'],
         ...['.age.long', '.age.over', '.pr .age:not(.long):not(.over)', '.who1 h3 .i3', '.wl .n', '.wl .more'],
       ];
       for (const part of parts)
@@ -411,7 +670,8 @@ for (const width of [390, 360])
             age &&
               Math.abs(age.top + age.height / 2 - (btn!.top + btn!.height / 2)) > 4 &&
               'its age is not beside the move',
-            s && s.height > 24 && 'the reason has two lines',
+            // what else stands in the way may have a second one
+            s && s.height > (r.querySelector('.also') ? 48 : 24) && 'the reason has too many lines',
             [...r.querySelectorAll('.tt, .s > *')].some((e) => e.getBoundingClientRect().right > row.right) &&
               'a part over the edge',
           ]
@@ -422,6 +682,60 @@ for (const width of [390, 360])
       expect(wrong).toEqual([]);
       // the card has the button and its title, then the cause
       expect((await page.getByTestId('broken').boundingBox())!.height).toBeLessThan(110);
+    });
+
+    test('three people and what else stands in the way have a place each, and whole names', async ({ page }) => {
+      const three = ['ines-corte', 'oskar-lind', 'tomasz-bir'];
+      await edit<PullList>(page, '**/api/v2/pulls?*', (l) => {
+        for (const p of l.items) {
+          const also = ['behind', 'open_threads'];
+          if (p.number === 223) Object.assign(p, { also, unanswered: three.map((login) => ({ login })) });
+          const owes = (login: string) => ({ login, team: false, requested: true, task: 'review' as const });
+          if (p.number === 5126) Object.assign(p, { also, reviewers: ['LaGrunge', ...three].map(owes) });
+        }
+      });
+      await page.goto('/');
+      for (const n of [223, 5126]) {
+        const s = row(page, n).locator('.s');
+        await expect(s).toContainText('also behind, open threads');
+        const parts = await s.locator('.nmi, .why, .also').evaluateAll((all) =>
+          all.map((e) => {
+            const { left, top, bottom } = e.getBoundingClientRect();
+            // with what stands out of it: a name over the face beside it
+            const all = [e, ...e.querySelectorAll('*')];
+            const right = Math.max(...all.map((x) => x.getBoundingClientRect().right));
+            return {
+              left,
+              right,
+              top,
+              bottom,
+              cut: all.some((x) => x.scrollWidth > x.clientWidth + 1 && x.clientWidth),
+            };
+          }),
+        );
+        expect(parts.length).toBeGreaterThanOrEqual(5);
+        const edge = await s.evaluate((e) => e.getBoundingClientRect().right);
+        for (const [i, a] of parts.entries()) {
+          expect(a.cut, `#${n}, part ${i}`).toBe(false);
+          expect(a.right).toBeLessThanOrEqual(edge + 0.5);
+          for (const b of parts.slice(i + 1))
+            expect(a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5).toBe(true);
+        }
+      }
+    });
+
+    test('what is nobody’s is told at the end of the page, not over its first rows', async ({ page }) => {
+      await page.goto('/');
+      const link = page.getByTestId('nobodys');
+      await expect(link).not.toBeInViewport();
+      await link.scrollIntoViewIfNeeded();
+      const box = (await link.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(43.5);
+      expect(box.y).toBeGreaterThan((await page.getByTestId('side-heads').boundingBox())!.y);
+      await link.tap();
+      await expect(page).toHaveURL(/open=nobody/);
+      await expect(page.locator('.dt .ln')).toHaveCount(2);
+      await expect(page.locator('.dt .ln').first()).toBeInViewport();
     });
 
     test('with nothing to do the button has its own line', async ({ page }) => {

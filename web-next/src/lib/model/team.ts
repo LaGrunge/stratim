@@ -72,7 +72,7 @@ export interface Team {
   free: Person[];
   /** the pull requests of bots, whoever has the move */
   bots: PullView[];
-  /** those of people that nobody will move */
+  /** those that nobody will move, of bots as well */
   nobody: PullView[];
   total: number;
   /** of how many the reviews are not read yet */
@@ -271,7 +271,7 @@ export function teamOf(
     const author = p.author && !p.author_bot ? person(p.author, p.author_avatar) : undefined;
     author?.pulls.push(p);
     if (p.author_bot) bots.push(p);
-    else if (p.orphan) nobody.push(p);
+    if (p.orphan) nobody.push(p);
     const waits = (kind: Wait['kind'], what = '', on?: Person) =>
       author?.waits.push({ p, of: 'move', kind, on, what, since: p.waiting_since });
 

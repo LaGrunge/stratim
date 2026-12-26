@@ -64,6 +64,10 @@
     .act .act-foot {
       display: none;
     }
+    .act .act-cols > .nb {
+      padding: 12px 4px;
+      line-height: 20px;
+    }
     .act .bk h2 {
       font-size: 16px;
       line-height: 24px;

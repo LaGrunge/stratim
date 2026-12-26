@@ -163,6 +163,7 @@ export function TeamPage() {
           view={view}
           onView={pick}
           told={told}
+          asked={search.open}
           notes={
             <>
               <ListNotes list={list} auto={!repo.length} />
@@ -266,6 +267,7 @@ function Body({
   onView,
   told,
   notes,
+  asked,
 }: {
   list: PullList;
   people: PeopleList | undefined;
@@ -277,6 +279,8 @@ function Body({
   onView: (v: View) => void;
   told: boolean;
   notes: React.ReactNode;
+  /** what the address asks to have open */
+  asked: 'nobody' | undefined;
 }) {
   const navigate = useNavigate();
   const layout = useLayout();
@@ -343,6 +347,16 @@ function Body({
     },
     [select],
   );
+  // a link to what nobody will move: it is there open, and in view
+  useEffect(() => {
+    if (!asked) return;
+    select(NOBODY);
+    setOpen(NOBODY);
+    setMoved(1);
+  }, [asked, select]);
+  useEffect(() => {
+    if (asked && open === NOBODY) document.querySelector('.team .dt')?.scrollIntoView({ block: 'nearest' });
+  }, [asked, open]);
   const fold = () => {
     if (open !== undefined) select(open);
     setOpen(undefined);

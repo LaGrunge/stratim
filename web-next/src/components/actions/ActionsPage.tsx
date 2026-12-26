@@ -325,6 +325,7 @@ export function ActionsPage() {
               <MainAndCrons list={headsQ.data} now={now} />
             </aside>
           )}
+          {layout === 'phone' && <Nobodys n={list?.nobody} />}
         </div>
         {list && layout !== 'phone' && <Footer list={list} now={now} at={pullsAt(pullsQ)} />}
       </div>
@@ -559,6 +560,14 @@ const TONE: Record<string, string> = {
  * count. Those that wait for an approval are in the total alone: "to approve" on this
  * page is what the user may approve.
  */
+/** What nobody will move is told here to everybody: Team has the list. */
+const Nobodys = ({ n = 0 }: { n: number | undefined }) =>
+  n > 0 && (
+    <Link to="/team" search={{ view: 'people', open: 'nobody' }} className="nb" data-testid="nobodys">
+      {n} {n === 1 ? 'is' : 'are'} nobody’s move
+    </Link>
+  );
+
 function Footer({ list, now, at }: { list: PullList; now: number; at: number }) {
   const c = list.counts;
   const parts = (['fix_ci', 'rerun_ci', 'running', 'green'] as const).filter((b) => c[b] > 0);
@@ -578,6 +587,7 @@ function Footer({ list, now, at }: { list: PullList; now: number; at: number }) 
           <b>{c[b]}</b> {FOOT_LABEL[b]}
         </span>
       ))}
+      <Nobodys n={list.nobody} />
       <span className="r">computed on the server · updated {shortAgo(new Date(at).toISOString(), now)}</span>
     </div>
   );

@@ -138,7 +138,8 @@ describe('who has the move and who waits for whom', () => {
     ]);
     expect(t.people.map((p) => p.login)).toEqual(['oskar']);
     expect(t.bots).toHaveLength(2);
-    expect(t.nobody).toEqual([]);
+    // what nobody will move of them is among all that nobody will
+    expect(t.nobody).toEqual(t.bots.filter((p) => p.orphan));
     expect(nobodyWhy(t.bots.find((p) => p.orphan)!)).toBe('opened by a bot');
   });
 
