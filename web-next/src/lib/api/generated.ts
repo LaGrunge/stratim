@@ -2044,6 +2044,7 @@ export interface UnfinishedPipeline {
   canceled?: boolean;
   id?: number;
   number?: number;
+  repo?: string;
 }
 
 export interface UserContents {

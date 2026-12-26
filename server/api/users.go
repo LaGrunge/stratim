@@ -257,10 +257,13 @@ func DeleteUser(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := deleteUser(c, user); errors.Is(err, types.ErrLastAdmin) {
+	err := deleteUser(c, user)
+	// what was done of it is told first
+	if _, part := errors.AsType[*deletedPart](err); !part && errors.Is(err, types.ErrLastAdmin) {
 		c.String(http.StatusConflict, lastAdmin, user.Login)
 		return
-	} else if err != nil {
+	}
+	if err != nil {
 		abortWithoutOrg(c, err, user.Login, "Their", "the user")
 		return
 	}
@@ -284,9 +287,9 @@ func deleteUser(c *gin.Context, user *model.User) error {
 		return err
 	}
 	if org == nil {
-		return _store.DeleteUser(user)
+		return _store.DeleteUser(user, nil)
 	}
-	return withoutOrg(c, org, func() error { return _store.DeleteUser(user) })
+	return withoutOrg(c, org, func(repoIDs []int64) error { return _store.DeleteUser(user, repoIDs) })
 }
 
 // DeleteUserToken

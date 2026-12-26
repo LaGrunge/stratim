@@ -170,6 +170,6 @@ func RepoContentsV2(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, view.RepoContents{
-		Pipelines: has.Pipelines, Secrets: has.Secrets, Registries: has.Registries, Crons: has.Crons, Unfinished: view.Unfinished(left),
+		Pipelines: has.Pipelines, Secrets: has.Secrets, Registries: has.Registries, Crons: has.Crons, Unfinished: view.Unfinished(left, nil),
 	})
 }

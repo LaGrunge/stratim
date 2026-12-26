@@ -19176,6 +19176,10 @@ const docTemplate = `{
                 },
                 "number": {
                     "type": "integer"
+                },
+                "repo": {
+                    "description": "Repo is the name of its repo, without the owner; absent where all are of one repo.",
+                    "type": "string"
                 }
             }
         },

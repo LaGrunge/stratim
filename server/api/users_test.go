@@ -458,6 +458,118 @@ func TestDeleteOrgWhileItsReposMove(t *testing.T) {
 	}
 }
 
+// storeDeletes has something happen as the organization, or the user, is deleted.
+type storeDeletes struct {
+	store.Store
+	happens func()
+	err     error
+}
+
+func (s *storeDeletes) OrgDelete(id int64, repoIDs []int64) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.happens()
+	return s.Store.OrgDelete(id, repoIDs)
+}
+
+func (s *storeDeletes) DeleteUser(*model.User, []int64) error { return s.err }
+
+// TestDeleteOrgWhileARepoComesLate: one that comes once the repos of the organization were
+// looked at stays with its logs, and so does the organization.
+func TestDeleteOrgWhileARepoComesLate(t *testing.T) {
+	for name, holds := range map[string]bool{"of none": false, "of some": true} {
+		t.Run(name, func(t *testing.T) {
+			services := server.Config.Services
+			t.Cleanup(func() { server.Config.Services = services })
+			s, dir := newTestStore(t), t.TempDir()
+			logs, err := file.NewLogStore(dir)
+			require.NoError(t, err)
+			server.Config.Services.LogStore = logs
+			from, to := &model.Org{Name: "from", ForgeID: 1}, &model.Org{Name: "to", ForgeID: 1}
+			require.NoError(t, s.OrgCreate(from))
+			require.NoError(t, s.OrgCreate(to))
+			add := func(name string, org *model.Org) *model.Repo {
+				repo := &model.Repo{ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(name), Owner: org.Name, Name: name, FullName: org.Name + "/" + name, OrgID: org.ID, IsActive: true}
+				require.NoError(t, s.CreateRepo(repo))
+				return repo
+			}
+			comes := add("comes", from)
+			step := &model.Step{PID: 1, Name: "build"}
+			require.NoError(t, s.CreatePipeline(&model.Pipeline{RepoID: comes.ID, Number: 1, Status: model.StatusSuccess}, step))
+			require.NoError(t, logs.LogAppend(t.Context(), step, []*model.LogEntry{{StepID: step.ID, Line: 1, Data: []byte("said")}}))
+			if holds {
+				add("held", to)
+			}
+
+			tc := newTestContext(t, &storeDeletes{Store: s, happens: func() {
+				require.NoError(t, s.RepoMove(comes.ID, model.RepoPlace{Owner: "to", Name: "comes", FullName: "to/comes", OrgID: to.ID}, model.ChangedBy{}))
+			}})
+			withRequest(http.MethodDelete, nil)(tc)
+			tc.Ctx.Set("org", to)
+			DeleteOrg(tc.Ctx)
+			code, says := http.StatusConflict, "The repositories changed meanwhile: try again."
+			if holds {
+				code, says = http.StatusInternalServerError, "Its repositories are turned off, and deleted only in part: another repository came meanwhile. Delete it once more."
+			}
+			assert.Equal(t, code, tc.Ctx.Writer.Status())
+			assert.Equal(t, says, tc.Recorder.Body.String())
+			_, err = s.OrgGet(to.ID)
+			require.NoError(t, err)
+			is, err := s.GetRepo(comes.ID)
+			require.NoError(t, err)
+			assert.Equal(t, []any{true, to.ID}, []any{is.IsActive, is.OrgID})
+			assert.NotEmpty(t, filesOf(t, dir, step))
+		})
+	}
+}
+
+// TestDeleteOrgWhileTheDatabaseFails: that the repos are turned off is told, unless there
+// are none.
+func TestDeleteOrgWhileTheDatabaseFails(t *testing.T) {
+	s := newTestStore(t)
+	org := &model.Org{Name: "acme", ForgeID: 1}
+	require.NoError(t, s.OrgCreate(org))
+	deletes := func() (int, string) {
+		tc := newTestContext(t, &storeDeletes{Store: s, err: errors.New("gone away")})
+		withRequest(http.MethodDelete, nil)(tc)
+		tc.Ctx.Set("org", org)
+		DeleteOrg(tc.Ctx)
+		return tc.Ctx.Writer.Status(), tc.Recorder.Body.String()
+	}
+	code, says := deletes()
+	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.NotContains(t, says, "turned off")
+
+	repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "r", Owner: "acme", Name: "r", FullName: "acme/r", OrgID: org.ID, IsActive: true}
+	require.NoError(t, s.CreateRepo(repo))
+	code, says = deletes()
+	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.Equal(t, "Its repositories are turned off, and deleted only in part: the database failed. Delete it once more.", says)
+	is, err := s.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.False(t, is.IsActive)
+}
+
+// TestLastAdminOnceReposAreOff: that the repos are turned off is told, not only why the user
+// stays.
+func TestLastAdminOnceReposAreOff(t *testing.T) {
+	s := newTestStore(t)
+	for i, login := range []string{"ann", "bob"} {
+		require.NoError(t, s.CreateUser(&model.User{Login: login, ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(i + 1)), Hash: login, Admin: true}))
+	}
+	ann, err := s.GetUserByLogin(1, "ann")
+	require.NoError(t, err)
+	require.NoError(t, s.OrgSetRemoteID(ann.OrgID, ann.ForgeRemoteID))
+	require.NoError(t, s.CreateRepo(&model.Repo{ForgeID: 1, ForgeRemoteID: "r", Owner: "ann", Name: "r", FullName: "ann/r", OrgID: ann.OrgID, IsActive: true}))
+	tc := newTestContext(t, &storeDeletes{Store: s, err: types.ErrLastAdmin})
+	withRequest(http.MethodDelete, nil)(tc)
+	withParam("login", "ann")(tc)
+	DeleteUser(tc.Ctx)
+	assert.Equal(t, http.StatusInternalServerError, tc.Ctx.Writer.Status())
+	assert.Equal(t, "Their repositories are turned off, and deleted only in part: no other admin has signed in. Delete the user once more.", tc.Recorder.Body.String())
+}
+
 // storeBegins has a pipeline begin as a repo is turned off.
 type storeBegins struct {
 	store.Store

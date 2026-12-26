@@ -54,8 +54,9 @@ type Store interface {
 	// (unix seconds), at once: it returns the new secret.
 	UserResetSecret(userID, now int64) (string, error)
 	// DeleteUser deletes a user account. ErrLastAdmin when nobody who
-	// has signed in would be an admin any more.
-	DeleteUser(*model.User) error
+	// has signed in would be an admin any more. With it goes OrgLostWithUser, as OrgDelete
+	// deletes it, or nothing does.
+	DeleteUser(user *model.User, repoIDs []int64) error
 	// OrgLostWithUser is the organization that DeleteUser deletes with the user, nil for
 	// none.
 	OrgLostWithUser(*model.User) (*model.Org, error)
@@ -668,7 +669,9 @@ type Store interface {
 	// another user has the login.
 	OrgOfUser(*model.User) (*model.Org, error)
 	// OrgDelete deletes the organization with its repos, secrets, registries and agents.
-	OrgDelete(int64) error
+	// The repos are those of the IDs, which the caller holds: ErrOrgReposChanged when it has
+	// another one, and that one stays, as does the organization.
+	OrgDelete(orgID int64, repoIDs []int64) error
 	// RepoCountsByOrg counts the repos of each organization, by its ID.
 	RepoCountsByOrg() (map[int64]model.RepoCounts, error)
 	// OrgContents counts what is of the organization.

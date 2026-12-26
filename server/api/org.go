@@ -254,7 +254,7 @@ func DeleteOrg(c *gin.Context) {
 	_store := store.FromContext(c)
 	org := session.Org(c)
 
-	if err := withoutOrg(c, org, func() error { return _store.OrgDelete(org.ID) }); err != nil {
+	if err := withoutOrg(c, org, func(repoIDs []int64) error { return _store.OrgDelete(org.ID, repoIDs) }); err != nil {
 		abortWithoutOrg(c, err, org.Name, "Its", "it")
 		return
 	}
@@ -270,11 +270,12 @@ type deletedPart struct {
 
 func (e *deletedPart) Unwrap() error { return e.error }
 
-// withoutOrg has deletes delete the organization in the store, and all of it that is not
-// there: before, the logs of its repos, which are turned off; after, the work of its agents.
+// withoutOrg has deletes delete the organization with those repos in the store, and all of
+// it that is not there: before, the logs of its repos, which are turned off; after, the
+// work of its agents.
 // Nothing is touched while a pipeline of them is not over, see refuseUnfinished. The error
 // is a *deletedPart once something is.
-func withoutOrg(c *gin.Context, org *model.Org, deletes func() error) error {
+func withoutOrg(c *gin.Context, org *model.Org, deletes func(repoIDs []int64) error) error {
 	_store := store.FromContext(c)
 	repos, unlock, err := lockReposOf(c, _store, org)
 	if err != nil {
@@ -295,13 +296,20 @@ func withoutOrg(c *gin.Context, org *model.Org, deletes func() error) error {
 		}
 		return &deletedPart{what, err}
 	}
+	ids := make([]int64, 0, len(repos))
 	for _, repo := range repos {
 		if err := deleteStoredRepoLogs(c, _store, repo); err != nil {
-			return part("the store of the logs", err)
+			return part("the store of the logs failed", err)
 		}
+		ids = append(ids, repo.ID)
 	}
-	if err := deletes(); err != nil {
-		return part("the database", err)
+	switch err := deletes(ids); {
+	case errors.Is(err, types.ErrOrgReposChanged):
+		return part("another repository came meanwhile", err)
+	case errors.Is(err, types.ErrLastAdmin):
+		return part("no other admin has signed in", err)
+	case err != nil:
+		return part("the database failed", err)
 	}
 	for _, agent := range agents {
 		server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
@@ -354,7 +362,7 @@ func lockReposOf(c *gin.Context, _store store.Store, org *model.Org) (held []*mo
 		return nil, nil, err
 	}
 	if slices.ContainsFunc(now, func(repo *model.Repo) bool { return !ids[repo.ID] }) {
-		return nil, nil, view.Errorf(view.Conflict, "The repositories changed meanwhile: try again.")
+		return nil, nil, types.ErrOrgReposChanged
 	}
 	return held, unlockAll, nil
 }
@@ -400,6 +408,11 @@ func turnOffFinished(_store store.Store, repos []*model.Repo) (err error) {
 func abortWithoutOrg(c *gin.Context, err error, name, whose, again string) {
 	if part, ok := errors.AsType[*deletedPart](err); ok {
 		deletedInPart(c, name, whose+" repositories are turned off", again, part, part.what)
+		return
+	}
+	if errors.Is(err, types.ErrOrgReposChanged) {
+		c.String(http.StatusConflict, "The repositories changed meanwhile: try again.")
+		c.Abort()
 		return
 	}
 	if _, refused := errors.AsType[*view.Error](err); refused {

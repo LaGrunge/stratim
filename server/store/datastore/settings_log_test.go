@@ -206,7 +206,7 @@ func TestSettingsLogDeleted(t *testing.T) {
 	require.NoError(t, l.DeleteRepo(l.repo))
 	assert.Empty(t, l.log(t, model.SettingsRepo, l.repo.ID, nil))
 	assert.Equal(t, []string{"repo", "org", "server"}, left())
-	require.NoError(t, l.OrgDelete(l.org.ID))
+	require.NoError(t, l.OrgDelete(l.org.ID, orgRepoIDs(t, l.storage, l.org.ID)))
 	assert.Equal(t, []string{"server"}, left())
 }
 
@@ -331,7 +331,7 @@ func TestOrgDeleteWhileChanged(t *testing.T) {
 				}
 			})
 		}
-		both.Go(func() { assert.NoError(t, l.OrgDelete(org.ID)) })
+		both.Go(func() { assert.NoError(t, l.OrgDelete(org.ID, orgRepoIDs(t, l.storage, org.ID))) })
 		both.Wait()
 		assert.Empty(t, l.log(t, model.SettingsOrg, org.ID, nil))
 	}

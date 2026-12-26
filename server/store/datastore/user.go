@@ -298,14 +298,14 @@ func (s storage) lockUser(sess *xorm.Session, userID int64) (*model.User, error)
 	return user, nil
 }
 
-func (s storage) DeleteUser(user *model.User) error {
+func (s storage) DeleteUser(user *model.User, repoIDs []int64) error {
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
 		if err := sess.Begin(); err != nil {
 			return lockErr(err)
 		}
-		if err := s.userDelete(sess, user); err != nil {
+		if err := s.userDelete(sess, user, repoIDs); err != nil {
 			return lockErr(err)
 		}
 		return lockErr(sess.Commit())
@@ -339,7 +339,7 @@ func orgOfUserAlone(sess *xorm.Session, user *model.User) (bool, error) {
 // userDelete deletes the user in the transaction of sess, and the organization that is
 // theirs alone. Their row is locked first, as
 // permWrite does: in another order the two would wait for each other.
-func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
+func (s storage) userDelete(sess *xorm.Session, user *model.User, repoIDs []int64) error {
 	now, err := s.lockUser(sess, user.ID)
 	if err != nil {
 		return fmt.Errorf("failed to lock user: %w", err)
@@ -355,7 +355,7 @@ func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
 			return fmt.Errorf("failed to tell whose the org is: %w", err)
 		}
 		if own {
-			if err := s.orgDelete(sess, now.OrgID); err != nil {
+			if err := s.orgDelete(sess, now.OrgID, repoIDs); err != nil {
 				return fmt.Errorf("failed to delete org: %w", err)
 			}
 		}

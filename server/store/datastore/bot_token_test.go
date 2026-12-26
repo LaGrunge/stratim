@@ -358,7 +358,7 @@ func TestDeleteUserDeletesBotTokens(t *testing.T) {
 	token, _ := newBotToken(t, s, user.ID, "watcher")
 	kept, _ := newBotToken(t, s, keeper.ID, "someone else's")
 
-	require.NoError(t, s.DeleteUser(user))
+	require.NoError(t, s.DeleteUser(user, nil))
 	_, err := s.BotTokenGet(token.ID)
 	assert.ErrorIs(t, err, types.ErrRecordNotExist)
 	_, err = s.BotTokenGet(kept.ID)

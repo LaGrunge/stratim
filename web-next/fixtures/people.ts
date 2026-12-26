@@ -63,10 +63,12 @@ let repos: Repo[] = [];
 let last = 100;
 /** the answers to the next changes: lost: done, with no answer; away: not done, with none */
 let answers = '';
+/** the pipelines that are not over cannot be canceled yet */
+let created = false;
 /** the repositories nobody they are handed over to administers on the forge */
 let refuses = new Set<number>();
 /** the pipelines of each organization that are not over; until: when the agent of one has stopped */
-let unfinished: { id: number; number: number; canceled: boolean; until?: number }[] = [];
+let unfinished: { id: number; number: number; repo: string; canceled: boolean; until?: number }[] = [];
 const left = () => (unfinished = unfinished.filter((p) => !p.until || p.until > Date.now()));
 
 const user = (id: number, login: string, more: Partial<User> = {}): User => ({
@@ -100,6 +102,7 @@ export function setPeople(to?: PeopleMode, given: Record<string, string> = {}) {
     answers = '';
     refuses = new Set();
     unfinished = [];
+    created = false;
     last = 100;
     users = [
       user(1, ME, { admin: true, admin_by_config: true, tokens: 3 }),
@@ -157,9 +160,11 @@ export function setPeople(to?: PeopleMode, given: Record<string, string> = {}) {
   if (given.running !== undefined)
     unfinished = Array.from({ length: Number(given.running) }, (_, i) => ({
       id: 980_001 + i,
-      number: 71 + i,
+      number: 412,
+      repo: ['notes', 'attic'][i % 2]!,
       canceled: false,
     }));
+  created = given.created === '1';
   if (given.refuses !== undefined) {
     refuses = new Set(given.refuses.split(',').filter(Boolean).map(Number));
   }
@@ -168,6 +173,7 @@ export function setPeople(to?: PeopleMode, given: Record<string, string> = {}) {
 /** A cancel of one of them: the first waits for its agent. */
 export function cancelOfOrg(id: number): number | undefined {
   const p = unfinished.find((p) => p.id === id);
+  if (p && created) return 409;
   if (p) Object.assign(p, { canceled: true, until: Date.now() + (p === unfinished[0] ? 4000 : 0) });
   return p && 200;
 }

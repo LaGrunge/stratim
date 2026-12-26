@@ -227,9 +227,10 @@ func (s *Service) OrgContents(a *Access, org *model.Org) (*OrgContents, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]int64, 0, len(repos))
+	ids, names := make([]int64, 0, len(repos)), make(map[int64]string, len(repos))
 	for _, repo := range repos {
 		ids = append(ids, repo.ID)
+		names[repo.ID] = repo.Name
 	}
 	left, err := a.Store().PipelinesUnfinished(ids...)
 	if err != nil {
@@ -237,7 +238,7 @@ func (s *Service) OrgContents(a *Access, org *model.Org) (*OrgContents, error) {
 	}
 	return &OrgContents{
 		Name: org.Name, Repos: has.Repos, Pipelines: has.Pipelines, Secrets: has.Secrets, Registries: has.Registries, Agents: has.Agents,
-		Unfinished: Unfinished(left),
+		Unfinished: Unfinished(left, names),
 	}, nil
 }
 

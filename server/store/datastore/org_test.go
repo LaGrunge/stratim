@@ -92,6 +92,6 @@ func TestOrgCRUD(t *testing.T) {
 	assert.Len(t, repos, 2)
 
 	// delete an org and check if it's gone
-	assert.NoError(t, store.OrgDelete(org1.ID))
-	assert.Error(t, store.OrgDelete(org1.ID))
+	assert.NoError(t, store.OrgDelete(org1.ID, orgRepoIDs(t, store, org1.ID)))
+	assert.Error(t, store.OrgDelete(org1.ID, nil))
 }

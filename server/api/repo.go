@@ -572,12 +572,12 @@ func DeleteRepo(c *gin.Context) {
 
 	if remove {
 		if err := deleteStoredRepoLogs(c, _store, repo); err != nil {
-			deletedInPart(c, repo.FullName, "It is turned off", "it", err, "the store of the logs")
+			deletedInPart(c, repo.FullName, "It is turned off", "it", err, "the store of the logs failed")
 			return
 		}
 
 		if err := _store.DeleteRepo(repo); err != nil && !errors.Is(err, types.ErrRecordNotExist) {
-			deletedInPart(c, repo.FullName, "It is turned off", "it", err, "the database")
+			deletedInPart(c, repo.FullName, "It is turned off", "it", err, "the database failed")
 			return
 		}
 	} else if err := _store.CronsOweNone(repo); err != nil {
@@ -612,11 +612,11 @@ func abortUnfinished(c *gin.Context, err error) {
 	_ = c.AbortWithError(http.StatusInternalServerError, err)
 }
 
-// deletedInPart answers that what did not delete all that it has of the one of the name;
+// deletedInPart answers that not all of the one of the name is deleted, and what happened;
 // off tells what is turned off already, and again what is to be deleted once more.
 func deletedInPart(c *gin.Context, name, off, again string, err error, what string) {
 	log.Error().Err(err).Str("name", name).Msg("a repo, an organization or a user is deleted only in part")
-	c.String(http.StatusInternalServerError, "%s, and deleted only in part: %s failed. Delete %s once more.", off, what, again)
+	c.String(http.StatusInternalServerError, "%s, and deleted only in part: %s. Delete %s once more.", off, what, again)
 	c.Abort()
 }
 

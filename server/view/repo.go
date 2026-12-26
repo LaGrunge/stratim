@@ -271,16 +271,19 @@ func newestPipelines(repoIDs []int64, read func(repoIDs []int64) ([]*model.Pipel
 type UnfinishedPipeline struct {
 	ID     int64 `json:"id"`
 	Number int64 `json:"number"`
+	// Repo is the name of its repo, without the owner; absent where all are of one repo.
+	Repo string `json:"repo,omitempty"`
 	// Canceled: only the agents that run it are still to stop.
 	Canceled bool `json:"canceled"`
 } //	@name	UnfinishedPipeline
 
-// Unfinished tells of the pipelines the store has as unfinished.
-func Unfinished(left []*model.Pipeline) []UnfinishedPipeline {
+// Unfinished tells of the pipelines the store has as unfinished; repos are the names of
+// their repos by the ID, nil when all are of one.
+func Unfinished(left []*model.Pipeline, repos map[int64]string) []UnfinishedPipeline {
 	list := make([]UnfinishedPipeline, 0, len(left))
 	for _, pl := range left {
 		list = append(list, UnfinishedPipeline{
-			ID: pl.ID, Number: pl.Number, Canceled: pl.Status == model.StatusKilled || pl.Status == model.StatusCanceled,
+			ID: pl.ID, Number: pl.Number, Repo: repos[pl.RepoID], Canceled: pl.Status == model.StatusKilled || pl.Status == model.StatusCanceled,
 		})
 	}
 	return list

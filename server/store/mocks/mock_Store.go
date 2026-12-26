@@ -3447,16 +3447,16 @@ func (_c *MockStore_DeleteRepo_Call) RunAndReturn(run func(repo *model.Repo) err
 }
 
 // DeleteUser provides a mock function for the type MockStore
-func (_mock *MockStore) DeleteUser(user *model.User) error {
-	ret := _mock.Called(user)
+func (_mock *MockStore) DeleteUser(user *model.User, repoIDs []int64) error {
+	ret := _mock.Called(user, repoIDs)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteUser")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.User) error); ok {
-		r0 = returnFunc(user)
+	if returnFunc, ok := ret.Get(0).(func(*model.User, []int64) error); ok {
+		r0 = returnFunc(user, repoIDs)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -3470,18 +3470,24 @@ type MockStore_DeleteUser_Call struct {
 
 // DeleteUser is a helper method to define mock.On call
 //   - user *model.User
-func (_e *MockStore_Expecter) DeleteUser(user any) *MockStore_DeleteUser_Call {
-	return &MockStore_DeleteUser_Call{Call: _e.mock.On("DeleteUser", user)}
+//   - repoIDs []int64
+func (_e *MockStore_Expecter) DeleteUser(user any, repoIDs any) *MockStore_DeleteUser_Call {
+	return &MockStore_DeleteUser_Call{Call: _e.mock.On("DeleteUser", user, repoIDs)}
 }
 
-func (_c *MockStore_DeleteUser_Call) Run(run func(user *model.User)) *MockStore_DeleteUser_Call {
+func (_c *MockStore_DeleteUser_Call) Run(run func(user *model.User, repoIDs []int64)) *MockStore_DeleteUser_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.User
 		if args[0] != nil {
 			arg0 = args[0].(*model.User)
 		}
+		var arg1 []int64
+		if args[1] != nil {
+			arg1 = args[1].([]int64)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -3492,7 +3498,7 @@ func (_c *MockStore_DeleteUser_Call) Return(err error) *MockStore_DeleteUser_Cal
 	return _c
 }
 
-func (_c *MockStore_DeleteUser_Call) RunAndReturn(run func(user *model.User) error) *MockStore_DeleteUser_Call {
+func (_c *MockStore_DeleteUser_Call) RunAndReturn(run func(user *model.User, repoIDs []int64) error) *MockStore_DeleteUser_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9491,16 +9497,16 @@ func (_c *MockStore_OrgCreate_Call) RunAndReturn(run func(org *model.Org) error)
 }
 
 // OrgDelete provides a mock function for the type MockStore
-func (_mock *MockStore) OrgDelete(n int64) error {
-	ret := _mock.Called(n)
+func (_mock *MockStore) OrgDelete(orgID int64, repoIDs []int64) error {
+	ret := _mock.Called(orgID, repoIDs)
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64) error); ok {
-		r0 = returnFunc(n)
+	if returnFunc, ok := ret.Get(0).(func(int64, []int64) error); ok {
+		r0 = returnFunc(orgID, repoIDs)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -9513,19 +9519,25 @@ type MockStore_OrgDelete_Call struct {
 }
 
 // OrgDelete is a helper method to define mock.On call
-//   - n int64
-func (_e *MockStore_Expecter) OrgDelete(n any) *MockStore_OrgDelete_Call {
-	return &MockStore_OrgDelete_Call{Call: _e.mock.On("OrgDelete", n)}
+//   - orgID int64
+//   - repoIDs []int64
+func (_e *MockStore_Expecter) OrgDelete(orgID any, repoIDs any) *MockStore_OrgDelete_Call {
+	return &MockStore_OrgDelete_Call{Call: _e.mock.On("OrgDelete", orgID, repoIDs)}
 }
 
-func (_c *MockStore_OrgDelete_Call) Run(run func(n int64)) *MockStore_OrgDelete_Call {
+func (_c *MockStore_OrgDelete_Call) Run(run func(orgID int64, repoIDs []int64)) *MockStore_OrgDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
 			arg0 = args[0].(int64)
 		}
+		var arg1 []int64
+		if args[1] != nil {
+			arg1 = args[1].([]int64)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -9536,7 +9548,7 @@ func (_c *MockStore_OrgDelete_Call) Return(err error) *MockStore_OrgDelete_Call 
 	return _c
 }
 
-func (_c *MockStore_OrgDelete_Call) RunAndReturn(run func(n int64) error) *MockStore_OrgDelete_Call {
+func (_c *MockStore_OrgDelete_Call) RunAndReturn(run func(orgID int64, repoIDs []int64) error) *MockStore_OrgDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }

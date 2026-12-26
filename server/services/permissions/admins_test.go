@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -100,6 +101,21 @@ func TestAdminsRevokeIsOfTheLoginToo(t *testing.T) {
 	assert.True(t, a.IsAdmin(first))
 	assert.True(t, a.IsAdmin(renamed))
 	assert.False(t, a.IsAdmin(far))
+}
+
+// TestAdminsRestoreAfterARename: the login of then goes with the revoke.
+func TestAdminsRestoreAfterARename(t *testing.T) {
+	a := NewAdmins([]string{"root", "boss"})
+	a.Revoke(&model.User{Login: "root", ForgeID: 1, ForgeRemoteID: "7"})
+	renamed := &model.User{Login: "boss", ForgeID: 1, ForgeRemoteID: "7"}
+	next := &model.User{Login: "root", ForgeID: 1, ForgeRemoteID: "8"}
+	require.False(t, a.IsAdmin(renamed))
+	require.False(t, a.IsAdmin(next))
+
+	a.Restore(renamed)
+	assert.True(t, a.IsAdmin(renamed))
+	assert.True(t, a.IsAdmin(next))
+	assert.False(t, a.IsRevoked(next))
 }
 
 // A revoke in the admin settings can run while other users sign in.

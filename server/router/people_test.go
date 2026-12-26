@@ -97,6 +97,9 @@ func TestServerLists(t *testing.T) {
 		State: model.ForgeNoAccess, Reason: "The forge refused.", CheckedAt: "1970-01-01T00:01:00Z", ActsAs: "owner",
 	}}, repos[1])
 	assert.Equal(t, view.OrgContents{Name: "acme", Repos: 1, Unfinished: []view.UnfinishedPipeline{}}, tell[view.OrgContents](t, env, paths[4], auth))
+	running := &model.Pipeline{RepoID: off.ID, Status: model.StatusRunning}
+	require.NoError(t, env.store.CreatePipeline(running))
+	assert.Equal(t, []view.UnfinishedPipeline{{ID: running.ID, Number: running.Number, Repo: "off"}}, tell[view.OrgContents](t, env, paths[4], auth).Unfinished)
 }
 
 // TestHandOver: a repo is handed over by an admin of the server alone, and to one whom the

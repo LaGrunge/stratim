@@ -279,6 +279,20 @@ for (const of of [
     await expect(button(page, 'Cancel it')).toBeVisible();
   });
 
+for (const of of [
+  { path: ORGS, name: ACME },
+  { path: USERS, name: 'bob' },
+])
+  test(`${of.name} is told whose pipelines were not canceled`, async ({ page }) => {
+    await fixture(page, 'running=2&created=1');
+    await open(page, of.path);
+    await pick(page, of.name, 'Delete…');
+    await button(page, 'Cancel them').click();
+    await expect(question(page).getByRole('alert').filter({ hasText: 'not canceled' })).toHaveText(
+      /^notes #412, attic #412 were not canceled\. The pipeline is created/,
+    );
+  });
+
 test('a deletion that went halfway is told, and goes on once more', async ({ page }) => {
   await open(page, ORGS);
   await pick(page, ACME, 'Delete…');

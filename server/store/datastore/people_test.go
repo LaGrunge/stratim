@@ -72,7 +72,7 @@ func TestLastAdminStays(t *testing.T) {
 		for n, user := range admins {
 			both.Go(func() {
 				if (i+n)%2 == 0 {
-					errs[n] = store.DeleteUser(user)
+					errs[n] = store.DeleteUser(user, nil)
 				} else {
 					errs[n] = store.UpdateUserCols(&model.User{ID: user.ID}, "admin")
 				}
@@ -89,7 +89,7 @@ func TestLastAdminStays(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, is.Admin)
 		require.NoError(t, store.CreateUser(&model.User{Login: fmt.Sprint("next", i), ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint("next", i)), Hash: fmt.Sprint("next", i), Admin: true}))
-		require.NoError(t, store.DeleteUser(is))
+		require.NoError(t, store.DeleteUser(is, nil))
 		next, err := store.GetUserByLogin(1, fmt.Sprint("next", i))
 		require.NoError(t, err)
 		_, err = store.engine.Exec("DELETE FROM users WHERE id = ?", next.ID)
@@ -127,7 +127,7 @@ func TestOrgDeleteLeavesNothing(t *testing.T) {
 	}
 	all := map[string]int64{"secrets": 1, "registries": 1, "agents": 1, "repos": 1}
 	require.Equal(t, all, count(one.ID))
-	require.NoError(t, store.OrgDelete(one.ID))
+	require.NoError(t, store.OrgDelete(one.ID, orgRepoIDs(t, store, one.ID)))
 	assert.Empty(t, count(one.ID))
 	assert.Equal(t, all, count(other.ID))
 }
@@ -223,4 +223,82 @@ func TestActiveBotTokens(t *testing.T) {
 	count, err := store.ActiveBotTokens(100)
 	require.NoError(t, err)
 	assert.Equal(t, map[int64]int64{1: 2}, count)
+}
+
+func orgRepoIDs(t *testing.T, store *storage, orgID int64) []int64 {
+	t.Helper()
+	repos, err := store.OrgRepoList(&model.Org{ID: orgID}, &model.ListOptionsWithAll{All: true})
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(repos))
+	for _, repo := range repos {
+		ids = append(ids, repo.ID)
+	}
+	return ids
+}
+
+// TestOrgOfOtherReposStays: with a repo that the caller does not hold nothing is deleted,
+// neither the organization nor the user whose it is.
+func TestOrgOfOtherReposStays(t *testing.T) {
+	store, _ := NewTestStoreOfEnv(t).(*storage)
+	ann := &model.User{ForgeID: 1, ForgeRemoteID: "9", Login: "ann", Hash: "a"}
+	require.NoError(t, store.CreateUser(ann))
+	var ids []int64
+	for _, name := range []string{"a", "b"} {
+		repo := &model.Repo{ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "ann", Name: name, FullName: "ann/" + name, OrgID: ann.OrgID}
+		require.NoError(t, store.CreateRepo(repo))
+		ids = append(ids, repo.ID)
+	}
+	require.NoError(t, store.OrgSetRemoteID(ann.OrgID, "9"))
+	require.ErrorIs(t, store.OrgDelete(ann.OrgID, ids[:1]), types.ErrOrgReposChanged)
+	require.ErrorIs(t, store.DeleteUser(ann, ids[:1]), types.ErrOrgReposChanged)
+	assert.Equal(t, ids, orgRepoIDs(t, store, ann.OrgID))
+	_, err := store.GetUser(ann.ID)
+	require.NoError(t, err)
+	require.NoError(t, store.DeleteUser(ann, ids))
+	_, err = store.OrgGet(ann.OrgID)
+	require.ErrorIs(t, err, types.ErrRecordNotExist)
+}
+
+// TestRepoMovesToAnOrgThatIsDeleted: either the repo is there and the organization stays, or
+// that is gone and the repo is where it was.
+func TestRepoMovesToAnOrgThatIsDeleted(t *testing.T) {
+	store, _ := NewTestStoreOfEnv(t).(*storage)
+	from := &model.Org{Name: "from", ForgeID: 1}
+	require.NoError(t, store.OrgCreate(from))
+	for i := range 20 {
+		name := fmt.Sprint("r", i)
+		user := &model.User{ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(name), Login: name, Hash: name}
+		require.NoError(t, store.CreateUser(user))
+		require.NoError(t, store.OrgSetRemoteID(user.OrgID, user.ForgeRemoteID))
+		held := &model.Repo{ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID("h" + name), Owner: name, Name: "held", FullName: name + "/held", OrgID: user.OrgID}
+		repo := &model.Repo{ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "from", Name: name, FullName: "from/" + name, OrgID: from.ID}
+		require.NoError(t, store.CreateRepo(held))
+		require.NoError(t, store.CreateRepo(repo))
+		var both sync.WaitGroup
+		var moved, deleted error
+		both.Go(func() {
+			moved = store.RepoMove(repo.ID, model.RepoPlace{Owner: name, Name: name, FullName: name + "/" + name, OrgID: user.OrgID}, model.ByServer)
+		})
+		both.Go(func() {
+			if i%2 == 0 {
+				deleted = store.OrgDelete(user.OrgID, []int64{held.ID})
+			} else {
+				deleted = store.DeleteUser(user, []int64{held.ID})
+			}
+		})
+		both.Wait()
+		is, err := store.GetRepo(repo.ID)
+		require.NoError(t, err)
+		_, orgErr := store.OrgGet(user.OrgID)
+		if moved == nil {
+			require.ErrorIs(t, deleted, types.ErrOrgReposChanged)
+			require.NoError(t, orgErr)
+			assert.Equal(t, user.OrgID, is.OrgID)
+			continue
+		}
+		require.ErrorIs(t, moved, types.ErrRecordNotExist)
+		require.NoError(t, deleted)
+		require.ErrorIs(t, orgErr, types.ErrRecordNotExist)
+		assert.Equal(t, []any{from.ID, "from/" + name}, []any{is.OrgID, is.FullName})
+	}
 }

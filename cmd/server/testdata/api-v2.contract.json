@@ -10653,6 +10653,9 @@
         },
         "number": {
           "type": "integer"
+        },
+        "repo": {
+          "type": "string"
         }
       }
     },

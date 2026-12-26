@@ -27,14 +27,16 @@ func NewAdmins(admins []string) *Admins {
 	for i, a := range admins {
 		adminsLowercase[i] = strings.ToLower(a)
 	}
-	return &Admins{admins: utils.SliceToBoolMap(adminsLowercase), revoked: make(map[person]bool)}
+	return &Admins{admins: utils.SliceToBoolMap(adminsLowercase), revoked: make(map[person]person)}
 }
 
 type Admins struct {
 	mu sync.RWMutex
 	// admins is the list read at server start, it never changes
-	admins  map[string]bool
-	revoked map[person]bool
+	admins map[string]bool
+	// revoked has with each person the login they had then, none once another who has it
+	// was granted admin
+	revoked map[person]person
 }
 
 // person is one user of one forge: by the ID there, or by the login.
@@ -61,7 +63,16 @@ func (a *Admins) isListed(user *model.User) bool {
 
 // isRevoked finds who was revoked by the ID under any login, and any other of the login.
 func (a *Admins) isRevoked(user *model.User) bool {
-	return a.revoked[personOf(user)] || a.revoked[byLogin(user)]
+	if _, is := a.revoked[personOf(user)]; is {
+		return true
+	}
+	login := byLogin(user)
+	for _, of := range a.revoked {
+		if of == login {
+			return true
+		}
+	}
+	return false
 }
 
 // IsAdmin reports whether the user gets admin at sign in: listed and not revoked.
@@ -87,16 +98,22 @@ func (a *Admins) Revoke(user *model.User) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.isListed(user) {
-		a.revoked[personOf(user)] = true
-		a.revoked[byLogin(user)] = true
+		a.revoked[personOf(user)] = byLogin(user)
 	}
 }
 
 // Restore undoes Revoke: the user is granted admin at sign in again while listed.
-// Who had the login before stays revoked by the ID.
+// The login they had when it was revoked is free too. Who had their login of now before
+// stays revoked by the ID.
 func (a *Admins) Restore(user *model.User) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	login := byLogin(user)
 	delete(a.revoked, personOf(user))
-	delete(a.revoked, byLogin(user))
+	delete(a.revoked, login)
+	for who, of := range a.revoked {
+		if of == login {
+			a.revoked[who] = person{}
+		}
+	}
 }

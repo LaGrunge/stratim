@@ -16,6 +16,8 @@
 package storetest
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -24,6 +26,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // SetSettings has the repo set the settings, as its admin would.
@@ -38,9 +41,13 @@ func SetSettings(t testing.TB, s store.Store, repo *model.Repo, patches ...model
 	repo.Settings = stored.Settings
 }
 
-// SetPlace writes the owner, the name and the organization the repo has.
+// SetPlace writes the owner, the name and the organization the repo has, which is made if
+// there is none of the ID.
 func SetPlace(t testing.TB, s store.Store, repo *model.Repo) {
 	t.Helper()
+	if _, err := s.OrgGet(repo.OrgID); repo.OrgID != 0 && errors.Is(err, types.ErrRecordNotExist) {
+		require.NoError(t, s.OrgCreate(&model.Org{ID: repo.OrgID, ForgeID: repo.ForgeID, Name: fmt.Sprint("org-", repo.OrgID)}))
+	}
 	to := model.RepoPlace{Owner: repo.Owner, Name: repo.Name, FullName: repo.FullName, OrgID: repo.OrgID}
 	require.NoError(t, s.RepoMove(repo.ID, to, model.ByServer))
 }

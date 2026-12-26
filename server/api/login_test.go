@@ -972,7 +972,7 @@ func TestSignInAfterTheOrgWasDeleted(t *testing.T) {
 	require.Equal(t, "/", signInAnn(t, s).String())
 	user, err := s.GetUserByRemoteID(1, "9")
 	require.NoError(t, err)
-	require.NoError(t, s.OrgDelete(user.OrgID))
+	require.NoError(t, s.OrgDelete(user.OrgID, nil))
 	require.Equal(t, "/", signInAnn(t, s).String())
 	user, err = s.GetUserByRemoteID(1, "9")
 	require.NoError(t, err)
@@ -1118,7 +1118,7 @@ func TestSignInOfAnAdminMadeOneAgain(t *testing.T) {
 	assert.False(t, admins.IsRevoked(ann))
 
 	// who is deleted then comes in though the registration is closed
-	require.NoError(t, s.DeleteUser(ann))
+	require.NoError(t, s.DeleteUser(ann, nil))
 	server.Config.Permissions.Open = false
 	assert.Empty(t, signInAnn(t, s).Query().Get("error"))
 	ann, err = s.GetUserByLogin(1, "ann")

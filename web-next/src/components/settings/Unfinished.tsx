@@ -71,8 +71,8 @@ export function Unfinished({
       )}
       {!busy && failed.length > 0 && (
         <span className="er" role="alert">
-          {failed.map((p) => '#' + p.number).join(', ')} {failed.length === 1 ? 'was' : 'were'} not canceled.{' '}
-          {not.get(failed[0]!.id!)}
+          {failed.map((p) => (p.repo ? p.repo + ' ' : '') + '#' + p.number).join(', ')}{' '}
+          {failed.length === 1 ? 'was' : 'were'} not canceled. {not.get(failed[0]!.id!)}
         </span>
       )}
     </>
