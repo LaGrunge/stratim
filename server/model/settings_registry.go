@@ -20,13 +20,17 @@ import "slices"
 // server: no setting is set there.
 const SettingsServer SettingsLevel = "server"
 
+// SettingsYou is the level of what each user has of their own, as their tokens: only
+// lists are of it too.
+const SettingsYou SettingsLevel = "you"
+
 // SettingRight is what somebody needs to see or to change a setting, at the
 // level it is of.
 type SettingRight string
 
 const (
 	// SettingForReaders: who may read the repo, is a member of the organization, or
-	// is a user of the server.
+	// is a user of the server. Of their own: every user.
 	SettingForReaders SettingRight = "read"
 	// SettingForPushers: who may push to the repo.
 	SettingForPushers SettingRight = "push"
@@ -36,10 +40,11 @@ const (
 	SettingForServerAdmins SettingRight = "server_admin"
 )
 
-// Within tells whether somebody with the right given has this one too.
+// Within tells whether somebody with the right given has this one too. None is nobody's.
 func (r SettingRight) Within(given SettingRight) bool {
 	order := []SettingRight{SettingForReaders, SettingForPushers, SettingForAdmins, SettingForServerAdmins}
-	return slices.Index(order, r) <= slices.Index(order, given)
+	needs := slices.Index(order, r)
+	return needs >= 0 && needs <= slices.Index(order, given)
 }
 
 // SettingType is the kind of the values of a setting.
@@ -76,21 +81,23 @@ type SettingOption struct {
 
 // SettingsAt is a level something is set at, and by whom.
 type SettingsAt struct {
-	// Level is repo, org or server.
+	// Level is repo, org, server or you, what a user has of their own.
 	Level SettingsLevel `json:"level" swaggertype:"string"`
 	// See and Change are who sees it there and who changes it: read, push, admin or
-	// server_admin.
-	See    SettingRight `json:"see"    swaggertype:"string"`
-	Change SettingRight `json:"change" swaggertype:"string"`
+	// server_admin. No change: there is nothing to change.
+	See    SettingRight `json:"see"              swaggertype:"string"`
+	Change SettingRight `json:"change,omitempty" swaggertype:"string"`
 } //	@name	SettingsAt
 
 // SettingsSection is a page of settings, or a list of things that are kept by
 // name, as secrets are.
 type SettingsSection struct {
+	// Key names it, and is in the address of its page.
 	Key   string `json:"key"`
 	Title string `json:"title"`
 	About string `json:"about"`
-	// Words are others it is searched by.
+	// Words are others it is searched by: what else it is called, here before or in
+	// other CI systems, in lower case. What its key and title have is not repeated.
 	Words []string `json:"words"`
 	// Levels are where it is.
 	Levels []SettingsAt `json:"levels"`
@@ -103,7 +110,8 @@ type SettingSpec struct {
 	Section string `json:"section"`
 	Title   string `json:"title"`
 	About   string `json:"about"`
-	// Words are others it is searched by.
+	// Words are others it is searched by, as those of a section; what its options have
+	// is not repeated either.
 	Words []string `json:"words"`
 	// Type is bool, one_of, some_of (any of the options, a list), minutes, text, list
 	// (of words, changed as a whole) or map (changed entry by entry). More may come.
@@ -135,7 +143,7 @@ type SettingsSchema struct {
 
 // The keys of the sections of settings.
 const (
-	sectionPulls      = "pull_requests"
+	sectionPulls      = "pull-requests"
 	sectionBuilds     = "builds"
 	sectionAccess     = "access"
 	sectionExtensions = "extensions"
@@ -173,21 +181,97 @@ func (s *SettingSpec) at(level SettingsLevel) *SettingsAt {
 func NewSettingsSchema(server *ServerSettings, orgAgents bool) *SettingsSchema {
 	ofPushers := SettingsAt{Level: SettingsRepo, See: SettingForPushers, Change: SettingForPushers}
 	ofOrgAdmins := SettingsAt{Level: SettingsOrg, See: SettingForAdmins, Change: SettingForAdmins}
-	everywhere := []SettingsAt{ofPushers, ofOrgAdmins, {Level: SettingsServer, See: SettingForReaders, Change: SettingForServerAdmins}}
-	agents := []SettingsAt{{Level: SettingsServer, See: SettingForServerAdmins, Change: SettingForServerAdmins}}
+	ofYou := SettingsAt{Level: SettingsYou, See: SettingForReaders, Change: SettingForReaders}
+	ofServerAdmins := SettingsAt{Level: SettingsServer, See: SettingForServerAdmins, Change: SettingForServerAdmins}
+	everywhere := []SettingsAt{ofPushers, ofOrgAdmins, ofYou, {Level: SettingsServer, See: SettingForReaders, Change: SettingForServerAdmins}}
+	onServer := []SettingsAt{ofServerAdmins}
+	agents := onServer
 	if orgAgents {
-		agents = append([]SettingsAt{ofOrgAdmins}, agents...)
+		agents = []SettingsAt{ofOrgAdmins, ofYou, ofServerAdmins}
 	}
 
+	// the web UI has the same: a test of web-next/src/lib/model/settings.ts compares them
 	schema := &SettingsSchema{Sections: []SettingsSection{
-		{Key: sectionPulls, Title: "Pull requests", About: "What a pull request waits for before it is merged, and where its tickets are.", Words: []string{"pr", "merge", "review", "tickets"}, Levels: ofPulls},
-		{Key: sectionBuilds, Title: "Builds", About: "What starts a pipeline, where its configuration is and when it is ended.", Words: []string{"pipeline", "timeout", "config", "cancel"}, Levels: ofBuilds},
-		{Key: sectionAccess, Title: "Access", About: "Who sees the pipelines, whose wait for an approval and what containers may do.", Words: []string{"visibility", "approval", "trusted", "permissions"}, Levels: ofAccess},
-		{Key: SectionSecrets, Title: "Secrets", About: "Values that steps get by name.", Words: []string{"password", "token", "key", "variable", "environment"}, Levels: everywhere},
-		{Key: SectionRegistries, Title: "Registries", About: "Logins that steps pull their images with.", Words: []string{"docker", "image", "login", "password", "pull"}, Levels: everywhere},
-		{Key: SectionCrons, Title: "Crons", About: "Pipelines that start by the clock.", Words: []string{"schedule", "nightly", "timer", "time zone"}, Levels: []SettingsAt{ofPushers}},
-		{Key: sectionExtensions, Title: "Extensions", About: "Services of your own that are asked when a pipeline starts.", Words: []string{"http", "service", "webhook", "endpoint"}, Levels: ofExtensions},
-		{Key: "agents", Title: "Agents", About: "Machines that run the pipelines.", Words: []string{"runner", "worker", "machine", "labels", "platform", "capacity"}, Levels: agents},
+		{
+			Key: sectionPulls, Title: "Pull requests", Levels: ofPulls,
+			About: "What a pull request waits for before it is merged, and where its tickets are.",
+			Words: []string{"pr", "mr", "merge", "review", "tickets"},
+		},
+		{
+			Key: sectionBuilds, Title: "Builds", Levels: ofBuilds,
+			About: "What starts a pipeline, where its configuration is and when it is ended.",
+			Words: []string{"pipeline", "timeout", "config", "cancel", "general", "trigger"},
+		},
+		{
+			Key: sectionAccess, Title: "Access", Levels: ofAccess,
+			About: "Who sees the pipelines, whose wait for an approval and what containers may do.",
+			Words: []string{"visibility", "approval", "trusted", "permissions", "security", "protected"},
+		},
+		{
+			Key: "queue", Title: "Queue", Levels: onServer,
+			About: "What runs on the server and what waits for an agent.",
+			Words: []string{"waiting", "running", "pending", "pause", "resume", "stuck", "priority", "jobs", "tasks"},
+		},
+		{
+			Key: "tokens", Title: "Tokens", Levels: []SettingsAt{ofYou},
+			About: "Tokens for bots and agents, each with its own rights, repositories and end.",
+			Words: []string{"bot", "api", "mcp", "ai", "pat", "personal access", "credentials", "scopes", "cli"},
+		},
+		{
+			Key: SectionSecrets, Title: "Secrets", Levels: everywhere,
+			About: "Values that steps get by name.",
+			Words: []string{"password", "token", "key", "variable", "environment", "parameters", "credentials"},
+		},
+		{
+			Key: SectionRegistries, Title: "Registries", Levels: everywhere,
+			About: "Logins that steps pull their images with.",
+			Words: []string{"registry", "docker", "container", "image", "login", "password", "pull", "credentials"},
+		},
+		{
+			Key: SectionCrons, Title: "Crons", Levels: []SettingsAt{ofPushers},
+			About: "Pipelines that start by the clock.",
+			Words: []string{"schedule", "nightly", "timer", "periodic", "trigger", "time zone"},
+		},
+		{
+			Key: sectionExtensions, Title: "Extensions", Levels: ofExtensions,
+			About: "Services of your own that are asked when a pipeline starts.",
+			Words: []string{"http", "service", "webhook", "endpoint", "plugin", "public key", "signature"},
+		},
+		{
+			Key: "repository", Title: "Repository", Levels: ofRepoBuilds,
+			About: "How the repository is connected to its forge, its badge, and turning it off or deleting it.",
+			Words: []string{"project", "badge", "webhook", "hook", "repair", "rename", "move", "transfer", "owner", "disable", "enable", "turn off", "delete", "remove", "danger"},
+		},
+		{
+			Key: "agents", Title: "Agents", Levels: agents,
+			About: "Machines that run the pipelines.",
+			Words: []string{"runner", "worker", "machine", "node", "executor", "pool", "autoscaler", "labels", "platform", "capacity"},
+		},
+		{
+			Key: "users", Title: "Users", Levels: onServer,
+			About: "Who has signed in to the server, and who administers it.",
+			Words: []string{"people", "members", "accounts", "logins", "admin", "permissions"},
+		},
+		{
+			Key: "organizations", Title: "Organizations", Levels: onServer,
+			About: "The owners of the repositories on the server.",
+			Words: []string{"groups", "teams", "owners", "namespace"},
+		},
+		{
+			Key: "repositories", Title: "Repositories", Levels: onServer,
+			About: "All on the server, and whose access to the forge each uses.",
+			Words: []string{"repository", "projects", "webhook", "owner", "hand over", "chown"},
+		},
+		{
+			Key: "forges", Title: "Forges", Levels: onServer,
+			About: "Where the code is: the systems that users sign in with and repositories come from.",
+			Words: []string{"github", "gitlab", "gitea", "forgejo", "bitbucket", "git", "vcs", "scm", "oauth", "login", "connections", "integrations"},
+		},
+		{
+			Key: "about", Title: "About", Levels: []SettingsAt{{Level: SettingsServer, See: SettingForReaders}},
+			About: "What this server is.",
+			Words: []string{"version", "uptime", "address"},
+		},
 	}}
 	for _, of := range settings {
 		spec := of.spec

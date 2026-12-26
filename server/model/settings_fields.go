@@ -61,7 +61,7 @@ var (
 var ReviewBeforeMerge = judges(oneOf(SettingSpec{
 	Key: "review_before_merge", Section: sectionPulls, Title: "Review before merge", Levels: ofPulls, Holds: HoldsAtOnce, Token: true,
 	About: "Whether a pull request nobody was asked to review waits for a reviewer.",
-	Words: []string{"approve", "reviewer", "merge", "required"},
+	Words: []string{"approve", "approvals", "reviewer", "mandatory"},
 	Options: []SettingOption{
 		{Value: string(ReviewRequired), Title: "Required", About: "somebody is asked, and approves"},
 		{Value: string(ReviewNotRequired), Title: "Not required", About: "its author may merge it"},
@@ -77,33 +77,33 @@ var (
 	TimeoutMinutes = timeout(SettingSpec{
 		Key: "timeout_minutes", Section: sectionBuilds, Title: "Timeout", Levels: ofBuilds, Holds: HoldsNextPipeline, Token: true,
 		About: "How many minutes a workflow may run before it is ended. A workflow may set a shorter time itself.",
-		Words: []string{"limit", "minutes", "time", "hang"},
+		Words: []string{"limit", "max", "duration", "hang", "stuck"},
 	})
 	// ConfigFile is where the config is, empty for the usual places.
 	ConfigFile = text(SettingSpec{
 		Key: "config_file", Section: sectionBuilds, Title: "Configuration file", Levels: ofRepoBuilds, Holds: HoldsNextPipeline,
 		About: "The file, or with a slash at its end the folder, of the workflows.", // and usualPlaces
-		Words: []string{"path", "yaml", "woodpecker", "folder", "config"},
+		Words: []string{"path", "yaml", "yml", "woodpecker", "folder", "directory", "workflows"},
 	}, nil)
 	AcceptPulls = boolean(SettingSpec{
 		Key: "accept.pull_requests", Section: sectionBuilds, Title: "Run pull requests", Levels: ofBuilds, Holds: HoldsNextPipeline, Token: true,
 		About: "Whether pull requests start pipelines.",
-		Words: []string{"pr", "allow", "webhook", "event"},
+		Words: []string{"pr", "mr", "allow", "webhook", "trigger", "event"},
 	}, true)
 	AcceptDeployments = boolean(SettingSpec{
 		Key: "accept.deployments", Section: sectionBuilds, Title: "Allow deployments", Levels: ofRepoBuilds, Holds: HoldsAtOnce, Token: true,
 		About: "Whether who may push may start a deployment from a pipeline that passed, or restart a deployment, one that the forge made too. A deployment gets the secrets of deployments.",
-		Words: []string{"deploy", "allow", "event", "production"},
+		Words: []string{"release", "promote", "event", "production", "environment"},
 	}, false)
 	CancelPreviousEvents = events(SettingSpec{
 		Key: "cancel_previous.events", Section: sectionBuilds, Title: "Cancel previous pipelines", Levels: ofBuilds, Holds: HoldsNextPipeline, Token: true,
 		About: "The events whose new pipeline cancels the older ones of the same branch or pull request. A push to the default branch cancels none, unless that is set too.",
-		Words: []string{"supersede", "abort", "stop", "push", "duplicate"},
+		Words: []string{"supersede", "abort", "stop", "duplicate", "concurrency", "outdated", "redundant"},
 	}, []WebhookEvent{EventPush, EventPull})
 	CancelPreviousMain = boolean(SettingSpec{
 		Key: "cancel_previous.default_branch", Section: sectionBuilds, Title: "Cancel on the default branch too", Levels: ofBuilds, Holds: HoldsNextPipeline, Token: true,
 		About: "Whether a push to the default branch cancels the older pipelines there: then not each of its commits has a result.",
-		Words: []string{"main", "master", "supersede", "abort"},
+		Words: []string{"main", "master", "supersede", "abort", "concurrency"},
 	}, false)
 )
 
@@ -115,7 +115,7 @@ var (
 	Visibility = visibility(oneOf(SettingSpec{
 		Key: "visibility", Section: sectionAccess, Title: "Who sees the pipelines", Levels: ofRepoAccess, Holds: HoldsAtOnce,
 		About: "Who sees the pipelines, their logs and artifacts. When not set, as on the forge.",
-		Words: []string{"public", "private", "guest", "read", "anonymous"},
+		Words: []string{"hidden", "guest", "read", "anonymous"},
 		Options: []SettingOption{
 			{Value: string(VisibilityPublic), Title: "Public", About: "everybody, even without a login"},
 			{Value: string(VisibilityInternal), Title: "Internal", About: "every user of this server"},
@@ -125,7 +125,7 @@ var (
 	ApprovalRequiredFor = unreadIs(RequireApprovalAllEvents, oneOf(SettingSpec{
 		Key: "approval.required_for", Section: sectionAccess, Title: "Wait for approval", Levels: ofAccess, Holds: HoldsNextPipeline,
 		About: "Whose pipelines wait until somebody who may push approves them.",
-		Words: []string{"approve", "gated", "fork", "blocked"},
+		Words: []string{"approve", "gated", "protected", "blocked", "manual", "outside"},
 		Options: []SettingOption{
 			{Value: string(RequireApprovalNone), Title: "No one's", About: "every pipeline runs at once, also of pull requests of anybody, with what the repository gives its pipelines"},
 			{Value: string(RequireApprovalForks), Title: "Pull requests from forks"},
@@ -136,27 +136,27 @@ var (
 	ApprovalNeverFor = list(SettingSpec{
 		Key: "approval.never_for", Section: sectionAccess, Title: "Never wait for approval", Levels: ofAccess, Holds: HoldsNextPipeline,
 		About: "The logins on the forge whose pipelines never wait for an approval.",
-		Words: []string{"approve", "users", "allowed", "trusted", "bot"},
+		Words: []string{"approve", "users", "allowlist", "whitelist", "trusted", "bot", "skip"},
 	})
 	TrustedNetwork = boolean(SettingSpec{
 		Key: "trusted.network", Section: sectionAccess, Title: "Containers may use networks of the host", Levels: ofTrusted, Holds: HoldsNextPipeline,
 		About: "Whether a step may join networks of the machine it runs on, and set its DNS.",
-		Words: []string{"trusted", "network", "dns", "host"},
+		Words: []string{"dns"},
 	}, false)
 	TrustedVolumes = boolean(SettingSpec{
 		Key: "trusted.volumes", Section: sectionAccess, Title: "Containers may mount volumes of the host", Levels: ofTrusted, Holds: HoldsNextPipeline,
 		About: "Whether a step may mount folders of the machine it runs on.",
-		Words: []string{"trusted", "volumes", "mount", "docker socket", "cache"},
+		Words: []string{"docker socket", "cache", "bind"},
 	}, false)
 	TrustedSecurity = boolean(SettingSpec{
 		Key: "trusted.security", Section: sectionAccess, Title: "Containers may run privileged", Levels: ofTrusted, Holds: HoldsNextPipeline,
 		About: "Whether a step may run with all rights on the machine it runs on.",
-		Words: []string{"trusted", "privileged", "security", "root"},
+		Words: []string{"root", "docker in docker", "dind"},
 	}, false)
 	GitCredentialsFor = list(SettingSpec{
 		Key: "git_credentials.images", Section: sectionAccess, Title: "Images that get the Git login", Levels: ofAccess, Holds: HoldsNextPipeline,
 		About: "The images of clone steps that get the login the repository is cloned with, beside those of the server.",
-		Words: []string{"netrc", "clone", "plugin", "trusted"},
+		Words: []string{"netrc", "clone", "plugin", "trusted", "checkout", "token"},
 	})
 )
 
@@ -166,37 +166,37 @@ var (
 	ConfigExtensionURL = service(SettingSpec{
 		Key: "extensions.config.url", Title: "Configuration service",
 		About: "The address of a service of yours that gives the configuration of a pipeline.",
-		Words: []string{"extension", "config", "endpoint", "http"},
+		Words: []string{"endpoint", "http", "dynamic", "external"},
 	})
 	ConfigExtensionOnly = ofService(SettingSpec{
 		Key: "extensions.config.only", Title: "Only the configuration service",
 		About: "Whether the files of the repository are not read: the service alone gives the configuration.",
-		Words: []string{"extension", "config", "exclusive"},
+		Words: []string{"exclusive", "override"},
 	})
 	ConfigExtensionNetrc = ofService(SettingSpec{
 		Key: "extensions.config.netrc", Title: "Git login for the configuration service",
 		About: "Whether the service is sent the login the repository is cloned with.",
-		Words: []string{"extension", "config", "netrc", "credentials"},
+		Words: []string{"credentials", "token"},
 	})
 	RegistryExtensionURL = service(SettingSpec{
 		Key: "extensions.registry.url", Title: "Registry service",
 		About: "The address of a service of yours that gives logins of image registries.",
-		Words: []string{"extension", "registry", "docker", "endpoint", "http"},
+		Words: []string{"docker", "endpoint", "http", "external"},
 	})
 	RegistryExtensionNetrc = ofService(SettingSpec{
 		Key: "extensions.registry.netrc", Title: "Git login for the registry service",
 		About: "Whether the service is sent the login the repository is cloned with.",
-		Words: []string{"extension", "registry", "netrc", "credentials"},
+		Words: []string{"credentials", "token"},
 	})
 	SecretExtensionURL = service(SettingSpec{
 		Key: "extensions.secrets.url", Title: "Secret service",
 		About: "The address of a service of yours that gives secrets.",
-		Words: []string{"extension", "secrets", "vault", "endpoint", "http"},
+		Words: []string{"vault", "endpoint", "http", "external"},
 	})
 	SecretExtensionNetrc = ofService(SettingSpec{
 		Key: "extensions.secrets.netrc", Title: "Git login for the secret service",
 		About: "Whether the service is sent the login the repository is cloned with.",
-		Words: []string{"extension", "secrets", "netrc", "credentials"},
+		Words: []string{"credentials", "token"},
 	})
 )
 

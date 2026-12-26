@@ -638,10 +638,10 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 {
   "sections": [
     {
-      "key": "pull_requests",
+      "key": "pull-requests",
       "title": "Pull requests",
       "about": "What a pull request waits for before it is merged, and where its tickets are.",
-      "words": ["pr", "merge", "review", "tickets"],
+      "words": ["pr", "mr", "merge", "review", "tickets"],
       "levels": [
         { "level": "repo", "see": "read", "change": "admin" },
         { "level": "org", "see": "read", "change": "admin" }
@@ -651,10 +651,10 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
   "settings": [
     {
       "key": "review_before_merge",
-      "section": "pull_requests",
+      "section": "pull-requests",
       "title": "Review before merge",
       "about": "Whether a pull request nobody was asked to review waits for a reviewer.",
-      "words": ["approve", "reviewer", "merge", "required"],
+      "words": ["approve", "approvals", "reviewer", "mandatory"],
       "type": "one_of",
       "options": [
         { "value": "required", "title": "Required", "about": "somebody is asked, and approves" },
@@ -675,9 +675,10 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 - `type` is `bool`; `one_of` the `options`, or `some_of` them, a list; `minutes`, a whole number, for others than the admins of the server at most `max`; `text`; `list`, of words; or `map`, entries by key. More types, sections and settings may come.
 - `default` is what holds when nobody sets it, as the server is set to; `visibility` has none, as it is then as on the forge.
 - `holds` is from when a change holds: `at_once`, or `next_pipeline`, from the next pipeline or restart on.
-- `see` and `change` are who may at the `level`, a `repo`, an `org` or the `server`: `read`, who may read the repository, is a member of the organization or has logged in to the server; `push`, who may push to the repository; `admin`, who administers the repository or the organization; `server_admin`. Compare them with the `rights` that [the repositories](#repositories) and [the organizations](#organizations) have for you, and leave out what you may not see.
+- `see` and `change` are who may at the `level`, a `repo`, an `org`, the `server`, or `you`, what each user has of their own: `read`, who may read the repository, is a member of the organization or has logged in to the server; `push`, who may push to the repository; `admin`, who administers the repository or the organization; `server_admin`. Compare them with the `rights` that [the repositories](#repositories) and [the organizations](#organizations) have for you, and leave out what you may not see. Without `change` there is nothing to change there.
 - `token` is whether a [bot token](./96-bot-tokens.md) with the `settings` scope may change it, of a repository its owner administers.
-- `words` are others to search by. A section without settings is a list, as `secrets` is.
+- `words` are others to search by: what else a section or a setting is called, here or in other CI systems. What its key, title and options say is not repeated.
+- The `key` of a section is in the address of its page. One without settings is a list, as `secrets` is, or a page of its own, as `queue` is.
 
 ### Who changed what
 

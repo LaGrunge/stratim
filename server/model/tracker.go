@@ -81,7 +81,7 @@ func trackersSetting() *setting {
 		spec: SettingSpec{
 			Key: SettingTrackers, Section: sectionPulls, Title: "Task links", Type: SettingMap, Levels: ofPulls, Holds: HoldsAtOnce, Token: true,
 			About: "A ticket named in the title or the branch of a pull request becomes a link: the address of the tracker by the prefix of its keys.",
-			Words: []string{"tracker", "jira", "ticket", "issue", "link"},
+			Words: []string{"jira", "ticket", "issue", "bug"},
 		},
 		judges:  true,
 		entries: trackersInForce,

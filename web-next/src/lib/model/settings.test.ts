@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
+import schema from '../../../fixtures/settings-schema.json';
 import type { HeadView, LevelSettings } from '../api/types';
 import {
   brokenCrons,
@@ -23,6 +24,7 @@ import {
   PULLS_KEYS,
   repoCount,
   reviewWord,
+  SECTIONS,
   setHere,
   summaryOf,
 } from './settings';
@@ -35,6 +37,16 @@ const of = (own?: string, inherited = 'required'): LevelSettings => ({
   settings: {
     review_before_merge: { value: own ?? inherited, from: own ? 'repo' : 'default', own, inherited, can_change: true },
   },
+});
+
+// a test of server/model keeps the fixture as the server tells it: one added in one place only fails here
+it('has the sections of the server, by the same keys and titles', () => {
+  const byLevel = (level: string) =>
+    schema.sections.flatMap((s) => (s.levels.some((l) => l.level === level) ? [`${s.key}: ${s.title}`] : [])).sort();
+  const levels = new Set(schema.sections.flatMap((s) => s.levels.map((l) => l.level)));
+  expect([...levels].sort()).toEqual(Object.keys(SECTIONS).sort());
+  for (const [level, here] of Object.entries(SECTIONS))
+    expect(here.map((s) => `${s.key}: ${s.title}`).sort(), level).toEqual(byLevel(level));
 });
 
 describe('summaryOf', () => {

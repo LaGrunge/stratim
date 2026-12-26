@@ -70,8 +70,9 @@ func RepoSettingsV2(views *view.Service) gin.HandlerFunc {
 //
 //	@Summary		The settings there are
 //	@Description	Each setting of repos and organizations with its key, type, levels, default and words to search it by,
-//	@Description	and the sections they are shown in, those that are lists too, as secrets. Each level tells who sees and who
-//	@Description	changes it there: whether that is the user follows from their rights, as /v2/repos and /v2/orgs tell them.
+//	@Description	and all sections of the settings of a repo, an organization, the user (you) and the server, those that are
+//	@Description	lists too, as secrets. Each level tells who sees and who changes it there: whether that is the user follows
+//	@Description	from their rights, as /v2/repos and /v2/orgs tell them.
 //	@Description	The same for everybody, and no values. With If-None-Match and the ETag of a schema that did not change, 304.
 //	@Router			/v2/settings/schema [get]
 //	@Produce		json

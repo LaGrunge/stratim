@@ -8561,7 +8561,7 @@ const docTemplate = `{
         },
         "/v2/settings/schema": {
             "get": {
-                "description": "Each setting of repos and organizations with its key, type, levels, default and words to search it by,\nand the sections they are shown in, those that are lists too, as secrets. Each level tells who sees and who\nchanges it there: whether that is the user follows from their rights, as /v2/repos and /v2/orgs tell them.\nThe same for everybody, and no values. With If-None-Match and the ETag of a schema that did not change, 304.",
+                "description": "Each setting of repos and organizations with its key, type, levels, default and words to search it by,\nand all sections of the settings of a repo, an organization, the user (you) and the server, those that are\nlists too, as secrets. Each level tells who sees and who changes it there: whether that is the user follows\nfrom their rights, as /v2/repos and /v2/orgs tell them.\nThe same for everybody, and no values. With If-None-Match and the ETag of a schema that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -16890,7 +16890,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "words": {
-                    "description": "Words are others it is searched by.",
+                    "description": "Words are others it is searched by, as those of a section; what its options have\nis not repeated either.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -16949,11 +16949,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "level": {
-                    "description": "Level is repo, org or server.",
+                    "description": "Level is repo, org, server or you, what a user has of their own.",
                     "type": "string"
                 },
                 "see": {
-                    "description": "See and Change are who sees it there and who changes it: read, push, admin or\nserver_admin.",
+                    "description": "See and Change are who sees it there and who changes it: read, push, admin or\nserver_admin. No change: there is nothing to change.",
                     "type": "string"
                 }
             }
@@ -17134,6 +17134,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "key": {
+                    "description": "Key names it, and is in the address of its page.",
                     "type": "string"
                 },
                 "levels": {
@@ -17147,7 +17148,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "words": {
-                    "description": "Words are others it is searched by.",
+                    "description": "Words are others it is searched by: what else it is called, here before or in\nother CI systems, in lower case. What its key and title have is not repeated.",
                     "type": "array",
                     "items": {
                         "type": "string"

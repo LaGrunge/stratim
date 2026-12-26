@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -39,7 +40,11 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
+	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
+	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/registry"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/secret"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
@@ -417,6 +422,13 @@ func TestSettingsSchema(t *testing.T) {
 			t.Cleanup(func() { server.Config.Agent.DisableUserRegisteredAgentRegistration = orig })
 			server.Config.Agent.DisableUserRegisteredAgentRegistration = !orgAgents
 			env := newBotRouterEnv(t)
+			q := queue_mocks.NewMockQueue(t)
+			q.EXPECT().Line().Return(new(queue.Line)).Maybe()
+			q.EXPECT().Pause().Return().Maybe()
+			q.EXPECT().Info(mock.Anything).Return(queue.InfoT{}).Maybe()
+			server.Config.Services.Scheduler = scheduler.NewScheduler(q)
+			server.Config.Permissions.Admins = permissions.NewAdmins(nil)
+			env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", env.store) })
 			env.mine.IsActive = true
 			acme := &model.Org{Name: "acme"}
 			require.NoError(t, env.store.OrgCreate(acme))
@@ -426,7 +438,7 @@ func TestSettingsSchema(t *testing.T) {
 			server.Config.Services.Membership = cache.NewMembershipService()
 			members := map[string]*model.OrgPerm{"repo admin": {Member: true, Admin: true}, "writer": {Member: true}}
 			f := env.forge(t)
-			f.EXPECT().OrgMembership(mock.Anything, mock.Anything, "acme").
+			f.EXPECT().OrgMembership(mock.Anything, mock.Anything, mock.Anything).
 				RunAndReturn(func(_ context.Context, u *model.User, _ string) (*model.OrgPerm, error) { return members[u.Login], nil }).Maybe()
 			manager, ok := server.Config.Services.Manager.(*manager_mocks.MockManager)
 			require.True(t, ok)
@@ -437,37 +449,38 @@ func TestSettingsSchema(t *testing.T) {
 
 			now := time.Now().Unix()
 			people := []struct {
-				auth http.Header
+				user *model.User
 				// at a repo, its organization and the server; "" sees nothing
 				rights map[model.SettingsLevel]model.SettingRight
 			}{
 				{
-					personalAuth(t, env.person(t, "stranger", false, &model.Perm{Synced: now})),
+					env.person(t, "stranger", false, &model.Perm{Synced: now}),
 					map[model.SettingsLevel]model.SettingRight{model.SettingsServer: model.SettingForReaders},
 				},
 				{
-					personalAuth(t, env.person(t, "reader", false, &model.Perm{Synced: now, Pull: true})),
+					env.person(t, "reader", false, &model.Perm{Synced: now, Pull: true}),
 					map[model.SettingsLevel]model.SettingRight{model.SettingsRepo: model.SettingForReaders, model.SettingsServer: model.SettingForReaders},
 				},
 				{
-					personalAuth(t, env.person(t, "writer", false, &model.Perm{Synced: now, Pull: true, Push: true})),
+					env.person(t, "writer", false, &model.Perm{Synced: now, Pull: true, Push: true}),
 					map[model.SettingsLevel]model.SettingRight{model.SettingsRepo: model.SettingForPushers, model.SettingsOrg: model.SettingForReaders, model.SettingsServer: model.SettingForReaders},
 				},
 				{
-					personalAuth(t, env.person(t, "repo admin", false, &model.Perm{Synced: now, Pull: true, Push: true, Admin: true})),
+					env.person(t, "repo admin", false, &model.Perm{Synced: now, Pull: true, Push: true, Admin: true}),
 					map[model.SettingsLevel]model.SettingRight{model.SettingsRepo: model.SettingForAdmins, model.SettingsOrg: model.SettingForAdmins, model.SettingsServer: model.SettingForReaders},
 				},
 				{
-					personalAuth(t, env.person(t, "root", true, nil)),
+					env.person(t, "root", true, nil),
 					map[model.SettingsLevel]model.SettingRight{model.SettingsRepo: model.SettingForServerAdmins, model.SettingsOrg: model.SettingForServerAdmins, model.SettingsServer: model.SettingForServerAdmins},
 				},
 			}
 
-			schema := tell[model.SettingsSchema](t, env, path, people[0].auth)
-			assert.Equal(t, schema, tell[model.SettingsSchema](t, env, path, people[4].auth))
+			schema := tell[model.SettingsSchema](t, env, path, personalAuth(t, people[0].user))
+			assert.Equal(t, schema, tell[model.SettingsSchema](t, env, path, personalAuth(t, people[4].user)))
 			assert.Equal(t, schema, tell[model.SettingsSchema](t, env, path, http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}))
 			allowed := func(method, path string, auth http.Header) bool {
 				code := env.doBody(method, path, "{", auth).Code
+				assert.Less(t, code, http.StatusInternalServerError, "%s %s", method, path)
 				switch code {
 				case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
 					return false
@@ -476,44 +489,90 @@ func TestSettingsSchema(t *testing.T) {
 			}
 			for _, section := range schema.Sections {
 				for _, at := range section.Levels {
-					of, change := map[model.SettingsLevel]string{
-						model.SettingsRepo: fmt.Sprintf("/api/repos/%d", env.mine.ID), model.SettingsOrg: fmt.Sprintf("/api/orgs/%d", acme.ID), model.SettingsServer: "/api",
-					}[at.Level]+"/", http.MethodPost
-					switch section.Key {
-					case "pull_requests", "builds", "access", "extensions":
-						of = map[model.SettingsLevel]string{
-							model.SettingsRepo: fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), model.SettingsOrg: fmt.Sprintf("/api/v2/orgs/%d/settings", acme.ID),
-						}[at.Level]
-						change = http.MethodPatch
-					case "crons":
-						of = fmt.Sprintf("/api/v2/repos/%d/crons", env.mine.ID)
-					default:
-						of += section.Key
-					}
 					for _, who := range people {
 						right, some := who.rights[at.Level]
-						name := fmt.Sprintf("%s of %s, %q", section.Key, at.Level, right)
-						seen := of
-						if section.Key == "agents" && at.Level == model.SettingsOrg {
-							seen = fmt.Sprintf("/api/v2/orgs/%d/agents", acme.ID)
+						if at.Level == model.SettingsYou {
+							right, some = model.SettingForReaders, true
 						}
-						sees := allowed(http.MethodGet, seen, who.auth)
+						name := fmt.Sprintf("%s of %s, %q", section.Key, at.Level, right)
+						auth := personalAuth(t, who.user)
+						see, method, change := sectionRoutes(t, env, section.Key, at.Level, acme.ID, who.user)
+						sees := allowed(http.MethodGet, see, auth)
 						if i := slices.IndexFunc(schema.Settings, func(s model.SettingSpec) bool {
 							return s.Section == section.Key && s.Sees(at.Level, model.SettingForServerAdmins)
 						}); i >= 0 {
-							sees = strings.Contains(env.do(http.MethodGet, of, who.auth).Body.String(), `"`+schema.Settings[i].Key+`"`)
+							sees = strings.Contains(env.do(http.MethodGet, see, auth).Body.String(), `"`+schema.Settings[i].Key+`"`)
 						}
-						assert.Equal(t, some && at.See.Within(right), sees, "see %s: %s", name, seen)
-						assert.Equal(t, some && at.Change.Within(right), allowed(change, of, who.auth), "change %s: %s", name, of)
+						assert.Equal(t, some && at.See.Within(right), sees, "see %s: %s", name, see)
+						if at.Change == "" {
+							assert.Empty(t, change, name)
+							continue
+						}
+						if section.Key == "tokens" { // made in a web browser only
+							auth = sessionAuth(t, who.user)
+						}
+						assert.Equal(t, some && at.Change.Within(right), allowed(method, change, auth), "change %s: %s", name, change)
 					}
 				}
 			}
 
-			auth := people[0].auth
+			auth := personalAuth(t, people[0].user)
 			w := env.do(http.MethodGet, path, auth)
 			auth.Set("If-None-Match", w.Header().Get("ETag"))
 			assert.Equal(t, http.StatusNotModified, env.do(http.MethodGet, path, auth).Code)
 			assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, path, nil).Code)
 		})
 	}
+}
+
+// sectionRoutes are what a section of the settings at a level is read by, and changed by:
+// nothing if there is nothing to change.
+func sectionRoutes(t *testing.T, env *botRouterEnv, section string, level model.SettingsLevel, orgID int64, user *model.User) (see, method, change string) {
+	t.Helper()
+	repo, method := fmt.Sprint(env.mine.ID), http.MethodPost
+	if level == model.SettingsYou {
+		orgID = user.OrgID // each has an organization of their own
+	}
+	org := fmt.Sprint(orgID)
+	switch section {
+	case "pull-requests", "builds", "access", "extensions":
+		of := "/api/v2/repos/" + repo + "/settings"
+		if level == model.SettingsOrg {
+			of = "/api/v2/orgs/" + org + "/settings"
+		}
+		return of, http.MethodPatch, of
+	case "secrets", "registries":
+		of := map[model.SettingsLevel]string{
+			model.SettingsRepo: "/api/repos/" + repo, model.SettingsOrg: "/api/orgs/" + org, model.SettingsYou: "/api/orgs/" + org, model.SettingsServer: "/api",
+		}[level] + "/" + section
+		return of, method, of
+	case "agents":
+		if level == model.SettingsServer {
+			return "/api/v2/agents", method, "/api/agents"
+		}
+		return "/api/v2/orgs/" + org + "/agents", method, "/api/orgs/" + org + "/agents"
+	case "crons":
+		return "/api/v2/repos/" + repo + "/crons", method, "/api/v2/repos/" + repo + "/crons"
+	case "repository":
+		return "/api/repos/" + repo, method, "/api/repos/" + repo + "/move"
+	case "tokens":
+		return "/api/v2/bot-tokens", method, "/api/v2/bot-tokens"
+	case "queue":
+		return "/api/v2/queue", method, "/api/queue/pause"
+	case "users":
+		return "/api/v2/users", method, "/api/users"
+	case "organizations":
+		// one may be deleted there: another each time
+		gone := &model.Org{Name: fmt.Sprintf("gone-%s-%d", user.Login, time.Now().UnixNano())}
+		require.NoError(t, env.store.OrgCreate(gone))
+		return "/api/v2/server/orgs", http.MethodDelete, fmt.Sprintf("/api/orgs/%d", gone.ID)
+	case "repositories":
+		return "/api/v2/server/repos", http.MethodPut, "/api/v2/repos/" + repo + "/acts-as"
+	case "forges":
+		return "/api/v2/forges", method, "/api/forges"
+	case "about":
+		return "/api/v2/meta", "", ""
+	}
+	require.Fail(t, "tell here how the section is read and changed", section)
+	return "", "", ""
 }
