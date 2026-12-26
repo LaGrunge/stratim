@@ -45,6 +45,11 @@
     height: 48px;
     flex: none;
   }
+  .logo {
+    position: relative;
+    flex: none;
+    cursor: pointer;
+  }
   .live {
     display: flex;
     align-items: center;

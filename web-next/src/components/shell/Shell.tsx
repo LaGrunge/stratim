@@ -20,7 +20,7 @@ import { useRouterState } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { useLiveState, useLost, useNotLive } from '../../lib/live/useLive';
 import { useMe, useMyAvatar, typing } from '../../lib/hooks';
-import { APP_BASE, ROUTER_BASE } from '../../lib/base';
+import { ROUTER_BASE } from '../../lib/base';
 import { useRailCounts } from './railCounts';
 import { ScopeSwitch } from './ScopeSwitch';
 import { ThemeList, ThemeMenu } from './ThemeMenu';
@@ -30,6 +30,7 @@ import { useLayout } from '../../lib/layout';
 import { setRail, useRail } from '../../lib/prefs';
 import { COUNTED, currentScreen, IN_BAR, NAV, NavLink, type NavItem } from './nav';
 import { lazyPart } from '../lazyPart';
+import { Logo } from './Logo';
 import { NotLive } from './NotLive';
 import { NotSaved } from './NotSaved';
 import { TabBar } from './TabBar';
@@ -104,13 +105,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const rail = (
     <>
       <div className="brand">
-        <img src={APP_BASE + 'logo.svg'} width={48} height={48} alt="" data-testid="logo" />
+        <Logo />
         <span className="lbl">Stratim</span>
         <span className={'live ' + live} title={'Event stream: ' + live} data-testid="live">
           <i />
           <span className="lbl">{lost || live === 'down' ? 'offline' : notLive ? 'not live' : live}</span>
         </span>
-        {phone && <Close onClick={() => setMenu(false)} />}
+        {phone && <Close first onClick={() => setMenu(false)} />}
       </div>
       <button
         className="cmd"

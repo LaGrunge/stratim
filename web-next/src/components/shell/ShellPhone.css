@@ -413,6 +413,12 @@ body {
       width: 36px;
       height: 36px;
     }
+    /* as large to a finger as the rest */
+    .rail .logo::after {
+      content: '';
+      position: absolute;
+      inset: -8px -4px;
+    }
     .rail .cmd {
       height: 48px;
       margin: 8px 0;
